@@ -4,11 +4,14 @@ import {
   createLocalPowerShellOperations,
   createPowerShellToolDefinition,
   getAgentDir,
+  getShellConfig,
   type BashOperations,
   type InlineExtension,
   type LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { accessSync, constants } from "node:fs";
+import { join, win32 } from "node:path";
 
 const HOST_EXTENSION_NAME = "pi-web-project-command-environment";
 const HOST_EXTENSION_PATH = `<inline:${HOST_EXTENSION_NAME}>`;
@@ -73,6 +76,40 @@ function withAgentBinDirectory(
   return environment;
 }
 
+function resolveWindowsGitBashFallback(): string | undefined {
+  if (process.platform !== "win32") return undefined;
+  try {
+    getShellConfig();
+    return undefined;
+  } catch {
+    // pi 1.7.0 queries `git var GIT_SHELL_PATH` (Git 2.47+); older Git for
+    // Windows installs outside %ProgramFiles% still ship `<root>\bin\bash.exe`
+    // beside `<root>\cmd\git.exe`.
+  }
+  try {
+    const result = spawnSync("where", ["git.exe"], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    if (result.status !== 0 || !result.stdout) return undefined;
+    for (const rawMatch of result.stdout.trim().split(/\r?\n/)) {
+      let current = win32.dirname(rawMatch.trim());
+      for (let depth = 0; depth < 3; depth++) {
+        const parent = win32.dirname(current);
+        if (parent === current) break;
+        current = parent;
+        const candidate = win32.join(current, "bin", "bash.exe");
+        try {
+          accessSync(candidate, constants.F_OK);
+          return candidate;
+        } catch {
+          // Keep walking up (e.g. `<root>\mingw64\bin\git.exe` -> `<root>`).
+        }
+      }
+    }
+  } catch {
+    // Let pi report its own error when no Git Bash exists.
+  }
+  return undefined;
+}
+
 export function createProjectCommandBashOperations(
   options: ProjectCommandBashOperationsOptions = {},
 ): BashOperations {
@@ -80,12 +117,15 @@ export function createProjectCommandBashOperations(
     abortSettleGraceMs = ABORT_SETTLE_GRACE_MS,
     agentBinDir = join(getAgentDir(), "bin"),
     baseEnvironment = process.env,
-    localOperations = createLocalBashOperations({ shellPath: options.shellPath }),
     platform = process.platform,
   } = options;
+  let localOperations = options.localOperations;
 
   return {
     exec(command, cwd, executionOptions) {
+      localOperations ??= createLocalBashOperations({
+        shellPath: options.shellPath ?? resolveWindowsGitBashFallback(),
+      });
       const environment = withAgentBinDirectory(
         sanitizeProjectCommandEnvironment(executionOptions.env ?? baseEnvironment, platform),
         agentBinDir,

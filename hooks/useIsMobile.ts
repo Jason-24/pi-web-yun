@@ -6,6 +6,9 @@ import { useSyncExternalStore } from "react";
 const MOBILE_QUERY = "(max-width: 640px)";
 // Narrow phones keep secondary toolbar actions behind the More button.
 const NARROW_MOBILE_QUERY = "(max-width: 480px)";
+// Touch-sized rows: a phone, or any screen whose pointer is a finger. The
+// row-size switch of app/globals.css (--row-height and the rest).
+export const TOUCH_ROWS_QUERY = "(max-width: 640px), (pointer: coarse)";
 
 function subscribeToQuery(query: string, cb: () => void): () => void {
   if (typeof window === "undefined" || !window.matchMedia) return () => {};
@@ -23,6 +26,8 @@ const subscribeMobile = (cb: () => void) => subscribeToQuery(MOBILE_QUERY, cb);
 const getMobileSnapshot = () => queryMatches(MOBILE_QUERY);
 const subscribeNarrowMobile = (cb: () => void) => subscribeToQuery(NARROW_MOBILE_QUERY, cb);
 const getNarrowMobileSnapshot = () => queryMatches(NARROW_MOBILE_QUERY);
+const subscribeTouchRows = (cb: () => void) => subscribeToQuery(TOUCH_ROWS_QUERY, cb);
+const getTouchRowsSnapshot = () => queryMatches(TOUCH_ROWS_QUERY);
 
 function getServerSnapshot(): boolean {
   return false;
@@ -42,7 +47,6 @@ export function useIsNarrowMobile(): boolean {
   return useSyncExternalStore(subscribeNarrowMobile, getNarrowMobileSnapshot, getServerSnapshot);
 }
 
-
 const WORKBENCH_QUERY = "(min-width: 1200px)";
 const subscribeWorkbench = (cb: () => void) => subscribeToQuery(WORKBENCH_QUERY, cb);
 const getWorkbenchSnapshot = () => queryMatches(WORKBENCH_QUERY);
@@ -50,4 +54,13 @@ const getWorkbenchSnapshot = () => queryMatches(WORKBENCH_QUERY);
 /** Wide screens have room for navigation, chat, preview and the file tree. */
 export function useIsWorkbenchDesktop(): boolean {
   return useSyncExternalStore(subscribeWorkbench, getWorkbenchSnapshot, getServerSnapshot);
+}
+
+/**
+ * Returns true while the sidebar's lists use touch-sized rows (the CSS row
+ * tokens' media query), so JS row heights agree with the CSS. SSR-safe as
+ * useIsMobile.
+ */
+export function useTouchRows(): boolean {
+  return useSyncExternalStore(subscribeTouchRows, getTouchRowsSnapshot, getServerSnapshot);
 }
