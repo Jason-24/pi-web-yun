@@ -320,6 +320,8 @@ export interface SessionSidebarControl {
   /** Opens a listed session as picking it from the list does (a side chat as
    *  its parent's tab, as a search hit opens it); false when it is not listed. */
   openSession(sessionId: string): boolean;
+  /** Opens and focuses the sidebar's session search input (Ctrl/Cmd+K). */
+  focusSessionSearch(): void;
 }
 
 type WorktreeEntry = WorktreeChoice;
@@ -1652,6 +1654,8 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     return true;
   };
 
+  const focusSessionSearchRef = useRef<() => void>(() => {});
+
   useImperativeHandle(controlRef, () => ({
     restoreArchivedSession: (sessionId) => restoreArchivedSessionRef.current(sessionId),
     deleteArchivedSession: (sessionId) => deleteArchivedSessionRef.current(sessionId),
@@ -1659,6 +1663,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     refreshArchive: refreshUiState,
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
     openSession: (sessionId) => openSessionRef.current(sessionId),
+    focusSessionSearch: () => focusSessionSearchRef.current(),
     openFolderForNewSession: (onPicked, returnFocusTo) => {
       folderPickRef.current = onPicked;
       folderReturnFocusRef.current = returnFocusTo;
@@ -3192,6 +3197,15 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   // the head has no search of its own. Below the sessions it is the
   // sessions' search alone; the files section's header has the files'.
   const sessionsShown = filesDocked || stacked || sidebarTab === "sessions";
+  focusSessionSearchRef.current = () => {
+    if (!sessionsShown) switchTab("sessions");
+    setSessionSearchOpen(true);
+    requestAnimationFrame(() => {
+      const input = document.getElementById("session-search-input") as HTMLInputElement | null;
+      input?.focus();
+      input?.select();
+    });
+  };
   const searchesFiles = !filesDocked && !stacked && sidebarTab === "files" && explorerCwd !== null;
   // Sort by date is pressed while the recent list is in view: not on the
   // files tab, nor under the archive view.
@@ -3241,6 +3255,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
         if (stacked && filesCollapsed) setFilesSectionCollapsed(false);
         // The new folder's row is in the tree: the changes view gives way.
         setChangesCollapsed(true);
+        if (explorerScrollRef.current) explorerScrollRef.current.scrollTop = 0;
         fileExplorerRef.current?.createFolder();
       }}
       disabled={!explorerCwd}
@@ -3705,6 +3720,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
                 onToast={showFileToast}
                 fileManager={fileManagerReveal}
                 mobile={isMobile}
+                touchRows={touchRows}
                 onEntryMoved={onFileEntryMoved}
                 onEntryDeleted={onFileEntryDeleted}
                 refreshKey={explorerKey}

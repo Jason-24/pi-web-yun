@@ -55,5 +55,18 @@
 .model-reasoning-saveDefault:hover:not(:disabled) { color: var(--text); }
 .model-reasoning-saveDefault:disabled { color: var(--text-dim); cursor: default; }
 :is(html.dark, [data-theme="dark"], [data-theme="pine"], [data-theme="dusk"], [data-theme="ember"], [data-theme="slate"], [data-theme="contrast-dark"], [data-theme="zenburn"]) .model-reasoning-card { --reasoning-fill: #4b8dff; --reasoning-ink: #93baff; }
+[data-theme^="sunbeam"] .model-reasoning-trigger,
+[data-theme^="sunbeam"] .model-reasoning-reset,
+[data-theme^="sunbeam"] .model-reasoning-modes button,
+[data-theme^="sunbeam"] .model-reasoning-single button { border-radius: 2px; }
+[data-theme^="sunbeam"] .model-reasoning-card { --reasoning-fill: var(--workspace-chrome); --reasoning-ink: var(--accent); border-color: var(--workspace-outline); border-radius: 6px; box-shadow: none; }
+[data-theme^="sunbeam"] .model-reasoning-modes button[aria-pressed="true"],
+[data-theme^="sunbeam"] .model-reasoning-single button[aria-pressed="true"] { background: var(--workspace-chrome); color: var(--text); box-shadow: inset 0 0 0 1px var(--workspace-outline); }
+[data-theme^="sunbeam"] .model-reasoning-track { border-radius: 3px; }
+[data-theme^="sunbeam"] .model-reasoning-track::before { box-shadow: inset 0 0 0 1px var(--workspace-outline); }
+[data-theme^="sunbeam"] .model-reasoning-fill { background: var(--workspace-chrome); box-shadow: inset 0 0 0 1px var(--workspace-outline); }
+[data-theme^="sunbeam"] .model-reasoning-fill::after { display: none; }
+[data-theme^="sunbeam"] .model-reasoning-dots span { border-radius: 1px; }
+[data-theme^="sunbeam"] .model-reasoning-thumb { border-radius: 3px; border-color: var(--workspace-outline); box-shadow: none; }
 @media (pointer: coarse) { .model-reasoning-modes button, .model-reasoning-single button, .model-reasoning-reset { min-height: 36px; } .model-reasoning-trigger { min-height: 36px; } }
 @media (prefers-reduced-motion: reduce) { .model-reasoning-fill, .model-reasoning-thumb, .model-reasoning-scale span { transition: none; } .model-reasoning-fill::after { animation: none; } }

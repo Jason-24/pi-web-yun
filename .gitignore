@@ -25,6 +25,8 @@
 .DS_Store
 *.pem
 /.agents/
+/.idea/
+/.pi/
 /skills-lock.json
 
 # debug

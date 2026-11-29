@@ -639,14 +639,80 @@
 [data-theme^="sunbeam"] .session-sidebar .sidebar-icon-pixel { display: inline; }
 [data-theme^="sunbeam"] .workspace-shell .session-sidebar :is(
   .sidebar-brand, .sidebar-search-toggle, .sidebar-new-button, .sidebar-tab, .sidebar-archive-entry,
+  .sidebar-archive-back, .sidebar-archive-menu-button, .sidebar-search-input,
   .session-tree-session, .session-tree-recent, .session-tree-subagent, .session-tree-group,
-  .session-tree-section-toggle, .session-tree-section-action, .session-tree-group-action, .session-tree-action
+  .session-tree-section-toggle, .session-tree-section-action, .session-tree-group-action, .session-tree-action,
+  .session-tree-confirm-delete, .session-tree-confirm-cancel
 ) { border-radius: 2px; }
+[data-theme^="sunbeam"] .workspace-shell :is(
+  .sidebar-files-section-toggle, .sidebar-tool-button, .sidebar-files-keys .sidebar-tool-button,
+  .file-tree-action, .file-tree-view-toggle
+) { border-radius: 2px; }
+[data-theme^="sunbeam"] .workspace-shell .file-tree-row { border-radius: 2px !important; }
+[data-theme^="sunbeam"] .workspace-shell .file-tree-row.is-menu-open { background: var(--bg-selected); }
+[data-theme^="sunbeam"] .workspace-shell .file-tree-action.is-active {
+  background-color: var(--workspace-chrome);
+  color: var(--text);
+}
+[data-theme^="sunbeam"] :is(.file-tree-rename, .session-tree-rename) {
+  border-color: var(--workspace-outline);
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px var(--bg-selected);
+}
+[data-theme^="sunbeam"] .workspace-shell .sidebar-tool-button.is-active,
+[data-theme^="sunbeam"] .workspace-shell .sidebar-tool-button.is-active:not(:disabled):hover {
+  background: var(--workspace-chrome);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--workspace-outline);
+}
 [data-theme^="sunbeam"] .workspace-shell .sidebar-header .sidebar-new-button:hover {
   box-shadow: inset 0 0 0 1px var(--workspace-outline);
 }
-[data-theme^="sunbeam"] .session-sidebar :is(.session-tree-group-name, .session-tree-section-count, .sidebar-archive-entry-count) {
+[data-theme^="sunbeam"] .workspace-shell :is(
+  .session-tree-group-name, .session-tree-section-count, .sidebar-archive-entry-count,
+  .sidebar-files-section-label, .sidebar-files-section-count, .file-explorer-tree-heading
+) {
   font-family: var(--font-mono);
+}
+[data-theme^="sunbeam"] .sidebar-toast {
+  border-color: var(--workspace-outline);
+  border-radius: 4px;
+  box-shadow: none;
+}
+[data-theme^="sunbeam"] .workbench-file-tree .sidebar-files-toast-region .sidebar-toast {
+  background: var(--bg-panel);
+}
+[data-theme^="sunbeam"] :is(.sidebar-toast-action, .sidebar-toast-dismiss) {
+  border-radius: 2px;
+}
+[data-theme^="sunbeam"] .sidebar-toast-action:hover {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+[data-theme^="sunbeam"] .sidebar-menu {
+  border-color: var(--workspace-outline);
+  border-radius: 4px;
+  box-shadow: none;
+}
+[data-theme^="sunbeam"] :is(
+  .sidebar-menu-item,
+  .sidebar-menu-secondary,
+  .sidebar-menu-filter-input,
+  .sidebar-menu-question-confirm,
+  .sidebar-menu-question-cancel,
+  .sidebar-worktree-input,
+  .sidebar-worktree-create,
+  .sidebar-worktree-cancel
+) {
+  border-radius: 2px;
+}
+[data-theme^="sunbeam"] .sidebar-menu-item:not([aria-disabled="true"]):not(.is-danger):hover,
+[data-theme^="sunbeam"] .sidebar-menu-item:not(.is-danger):focus-visible {
+  background: var(--bg-selected);
+}
+[data-theme^="sunbeam"] :is(.sidebar-menu-filter-input, .sidebar-worktree-input):focus {
+  border-color: var(--workspace-outline);
+  box-shadow: 0 0 0 2px var(--bg-selected);
 }
 [data-theme^="sunbeam"] .workspace-shell .session-tree-session.is-selected:not(.is-confirming):not(.is-renaming),
 [data-theme^="sunbeam"] .workspace-shell .session-tree-subagent.is-selected {

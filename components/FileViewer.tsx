@@ -37,7 +37,8 @@ import { FileSearch } from "./FileSearch";
 import { FileBreadcrumb } from "./FileBreadcrumb";
 import { MentionIcon } from "./SidebarIcons";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffRow, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
-import type { GitFileDiffResponse } from "@/lib/git-types";
+import { getChangedFileNavigation } from "@/lib/diff-navigation";
+import type { GitFileDiffResponse, GitStatusResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
 import {
   resolveInitialFileDisplayMode,
@@ -53,6 +54,8 @@ interface Props {
   cwd?: string;
   sourceSessionId?: string | null;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
+  /** Open another changed file directly in diff view (prev/next diff navigation). */
+  onOpenDiffFile?: (filePath: string) => void;
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   /** Insert this file's relative path into the chat input (@ mention). */
   onAtMention?: (relativePath: string, isDir: boolean) => void;
@@ -78,6 +81,7 @@ interface FileData {
 }
 
 const SOURCE_HIGHLIGHT_MAX_LINES = 1_000;
+const changedFilesCache = new Map<string, readonly { filePath: string }[]>();
 const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
   source: "Source",
   preview: "Preview",
@@ -1469,6 +1473,7 @@ export function FileViewer({
   cwd,
   sourceSessionId,
   onOpenFile,
+  onOpenDiffFile,
   onMentionLines,
   onAtMention,
   gitRefreshKey,
@@ -1502,6 +1507,7 @@ export function FileViewer({
       cwd={cwd}
       sourceSessionId={sourceSessionId}
       onOpenFile={onOpenFile}
+      onOpenDiffFile={onOpenDiffFile}
       onMentionLines={onMentionLines}
       onAtMention={onAtMention}
       gitRefreshKey={gitRefreshKey}
@@ -1519,6 +1525,7 @@ function TextFileViewer({
   cwd,
   sourceSessionId,
   onOpenFile,
+  onOpenDiffFile,
   onMentionLines,
   onAtMention,
   gitRefreshKey,
@@ -1534,6 +1541,7 @@ function TextFileViewer({
   const [gitDiff, setGitDiff] = useState<GitFileDiffResponse | null>(null);
   const [gitDiffLoading, setGitDiffLoading] = useState(false);
   const [gitDiffResolved, setGitDiffResolved] = useState(false);
+  const [changedFiles, setChangedFiles] = useState<readonly { filePath: string }[]>(() => (cwd ? changedFilesCache.get(cwd) ?? [] : []));
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1844,6 +1852,27 @@ function TextFileViewer({
     ? !!data && (!data.truncated || data.size <= HTML_PREVIEW_MAX_BYTES)
     : isMarkdown && !data?.truncated);
   const effectiveDisplayMode = isDeletedDiff ? "diff" : displayMode;
+  useEffect(() => {
+    if (effectiveDisplayMode !== "diff" || !cwd || !onOpenDiffFile) return;
+    const cached = changedFilesCache.get(cwd);
+    if (cached) setChangedFiles(cached);
+    const controller = new AbortController();
+    fetch(`/api/git/status?cwd=${encodeURIComponent(cwd)}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const status = await response.json() as GitStatusResponse;
+        if (controller.signal.aborted) return;
+        const nextFiles = status.isGitRepository && Array.isArray(status.files) ? status.files : [];
+        changedFilesCache.set(cwd, nextFiles);
+        setChangedFiles(nextFiles);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [cwd, effectiveDisplayMode, gitRefreshKey, onOpenDiffFile]);
+  const diffNav = useMemo(
+    () => (effectiveDisplayMode === "diff" && onOpenDiffFile ? getChangedFileNavigation(changedFiles, filePath) : null),
+    [changedFiles, effectiveDisplayMode, filePath, onOpenDiffFile],
+  );
   useSurfaceTransition(contentRef, effectiveDisplayMode);
   const rawHtml = data?.truncated ? htmlFull?.text : viewerContent;
   const htmlPreview = useMemo(
@@ -2154,6 +2183,41 @@ function TextFileViewer({
         )}
 
         <div className="file-viewer-controls">
+          {diffNav && onOpenDiffFile && (
+            <div
+              className="file-diff-nav"
+              role="group"
+              aria-label={t("files.changedFileProgress", { current: diffNav.index + 1, total: diffNav.total })}
+            >
+              <button
+                type="button"
+                className="file-diff-nav-button"
+                disabled={!diffNav.prev}
+                onClick={() => { if (diffNav.prev) onOpenDiffFile(diffNav.prev); }}
+                title={diffNav.prev ? `${t("files.prevChangedFile")}: ${getRelativeFilePath(diffNav.prev, cwd)}` : t("files.prevChangedFile")}
+                aria-label={t("files.prevChangedFile")}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+              </button>
+              <span className="file-diff-nav-count">
+                {diffNav.index + 1} / {diffNav.total}
+              </span>
+              <button
+                type="button"
+                className="file-diff-nav-button"
+                disabled={!diffNav.next}
+                onClick={() => { if (diffNav.next) onOpenDiffFile(diffNav.next); }}
+                title={diffNav.next ? `${t("files.nextChangedFile")}: ${getRelativeFilePath(diffNav.next, cwd)}` : t("files.nextChangedFile")}
+                aria-label={t("files.nextChangedFile")}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+          )}
           {displayModes.length > 1 && (
             <div className="file-viewer-mode-switch" aria-label={t("i18n.fileViewMode")}>
               {displayModes.map((mode) => {

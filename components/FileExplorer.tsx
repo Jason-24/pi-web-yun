@@ -84,8 +84,10 @@ interface Props {
   onFileSearchOpenChange?: (open: boolean) => void;
   /** Also list what Git ignores, dimmed (the explorer bar's switch). */
   showHidden?: boolean;
-  /** Phone layout (the sidebar's `isMobile`): ⋯ always shown, the menu a bottom sheet. */
+  /** Phone layout (the sidebar's `isMobile`): bottom-sheet menus and touch rows by default. */
   mobile?: boolean;
+  /** Touch row layout (phones and coarse-pointer tablets): tall rows with ⋯ always shown. */
+  touchRows?: boolean;
   /** Shows a notice in the sidebar's toast (the one session archive uses). */
   onToast?: (toast: FileExplorerToast) => void;
   /**
@@ -174,6 +176,7 @@ function InlineNameInput({
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
+    input.scrollIntoView?.({ block: "nearest" });
     input.focus();
     // The name without its extension, as Finder and VS Code select it.
     const dot = isDir ? -1 : initial.lastIndexOf(".");
@@ -1042,6 +1045,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   onToast,
   fileManager,
   mobile = false,
+  touchRows,
 }, ref) {
   const { t } = useI18n();
   const [roots, setRoots] = useState<FileNode[]>([]);
@@ -1383,10 +1387,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   const performMoveRef = useRef(performMove);
   performMoveRef.current = performMove;
 
+  const useTouchRowLayout = touchRows ?? mobile;
   const manageApi = useMemo<FileManageApi>(() => ({
     menuPath,
     openMenu: (node, anchor, opener) => setMenu({ node, anchor, opener }),
-    mobile,
+    mobile: useTouchRowLayout,
     renamingPath,
     creatingIn,
     startRename: (path) => { setCreatingIn(null); setRenamingPath(path); },
@@ -1424,7 +1429,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       setDropTargetPath(null);
       if (from) void performMove(from, directory, getFileName(from), false);
     },
-  }), [creatingIn, cwd, draggingPath, handleToggleExpanded, menuPath, mobile, notify, performMove, renamingPath]);
+  }), [creatingIn, cwd, draggingPath, handleToggleExpanded, menuPath, notify, performMove, renamingPath, useTouchRowLayout]);
 
   const deleteNode = useCallback((node: FileNode) => {
     deleteFileEntry(node.fullPath)
@@ -1705,7 +1710,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   return (
     <FileManageContext.Provider value={manageApi}>
     <div
-      className={`file-tree${mobile ? " is-mobile" : ""}`}
+      className={`file-tree${useTouchRowLayout ? " is-mobile" : ""}`}
       // A column at least the panel's height, so the drop hint's auto margin
       // can push it to the panel's bottom while the tree is shorter.
       style={{ display: "flex", flexDirection: "column", minHeight: "100%" }}

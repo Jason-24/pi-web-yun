@@ -34,7 +34,7 @@ import { AgentSessionPanel } from "./AgentSessionPanel";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { SessionOverview } from "./SessionOverview";
 import { PanelChanges, PanelTabSwitcher, PanelToolLauncher } from "./PanelTools";
-import { PANEL_CHANGES_ID, PANEL_FILES_ID, PANEL_LAUNCHER_ID, isFileWorkspaceTab, panelToolShortcut, type PanelTool } from "@/lib/panel-tools";
+import { PANEL_CHANGES_ID, PANEL_FILES_ID, PANEL_LAUNCHER_ID, isFileWorkspaceTab, panelToolShortcut, workspaceShortcut, type PanelTool } from "@/lib/panel-tools";
 import { SessionChatPanel } from "./SessionChatPanel";
 import { SessionHistoryViewer } from "./SessionHistoryViewer";
 import { SessionExportButton } from "./SessionExportButton";
@@ -1891,9 +1891,28 @@ export function AppShell() {
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"]')).some(node => node.getClientRects().length > 0)) return;
-      const tool = panelToolShortcut({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+      const shortcutInput = {
+        key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
         altKey: event.altKey, shiftKey: event.shiftKey, isComposing: event.isComposing, keyCode: event.keyCode,
-        altGraph: event.getModifierState("AltGraph") });
+        altGraph: event.getModifierState("AltGraph"),
+      };
+      const workspaceAction = workspaceShortcut(shortcutInput);
+      if (workspaceAction) {
+        const inTerminal = event.target instanceof Element && Boolean(event.target.closest(".xterm"));
+        // Keep Ctrl+B (tmux) and Ctrl+K (kill line) working inside the terminal.
+        if (event.ctrlKey && !event.metaKey && inTerminal) return;
+        event.preventDefault();
+        if (workspaceAction === "toggle-sidebar") {
+          handleSidebarToggle();
+        } else {
+          dismissSidebarPeek();
+          setSidebarOpen(true);
+          if (!isMobile) desktopSidebarOpenRef.current = true;
+          sidebarControlRef.current?.focusSessionSearch();
+        }
+        return;
+      }
+      const tool = panelToolShortcut(shortcutInput);
       if (!tool || !(selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd) || (tool === "side" && sideToolDisabled)) return;
       event.preventDefault();
       void openPanelTool(tool);
@@ -1902,7 +1921,7 @@ export function AppShell() {
     // workspace shortcuts. Open menus and dialogs keep their own keys.
     window.addEventListener("keydown", keyDown, true);
     return () => window.removeEventListener("keydown", keyDown, true);
-  }, [openPanelTool, selectedSession?.cwd, effectiveNewSessionCwd, activeCwd, sideToolDisabled]);
+  }, [dismissSidebarPeek, handleSidebarToggle, isMobile, openPanelTool, selectedSession?.cwd, effectiveNewSessionCwd, activeCwd, sideToolDisabled]);
 
   useEffect(() => {
     const syncWindowTitle = () => {
@@ -3363,6 +3382,11 @@ export function AppShell() {
                 filePath,
                 getFileName(filePath),
                 { sourceSessionId: activeFileTab.sourceSessionId, target },
+              )}
+              onOpenDiffFile={(targetPath) => handleOpenFile(
+                targetPath,
+                getFileName(targetPath),
+                { modeHint: "diff", sourceSessionId: activeFileTab.sourceSessionId },
               )}
             />
           ) : !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab ? (
