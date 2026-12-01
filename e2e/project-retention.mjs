@@ -23,7 +23,6 @@ try {
     const context = await browser.newContext({ viewport: { width, height: 960 } });
     await context.addInitScript(() => {
       localStorage.setItem("pi-locale", "zh-CN");
-      localStorage.setItem("pi-web:pet-visible", "false");
     });
     const page = await context.newPage();
     page.on("pageerror", error => errors.push(error.message));

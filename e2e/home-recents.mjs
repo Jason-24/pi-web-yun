@@ -68,8 +68,6 @@ try {
   const archiveEntry = page.locator(".sidebar-archive-entry");
   const sessionColumns = row => row.evaluate(el => {
     const box = el.getBoundingClientRect();
-    const avatar = el.querySelector(".session-tree-session-avatar");
-    const avatarStyle = getComputedStyle(avatar);
     const link = el.querySelector(".session-tree-main");
     const actionWidth = el.querySelector(".session-tree-actions")?.getBoundingClientRect().width ?? 0;
     return {
@@ -78,17 +76,13 @@ try {
       height: box.height,
       title: el.querySelector(".session-tree-title").getBoundingClientRect().left,
       trailingEdge: link.getBoundingClientRect().right + actionWidth,
-      avatar: avatar.getBoundingClientRect().left,
-      avatarWidth: avatar.getBoundingClientRect().width,
-      image: avatarStyle.backgroundImage,
-      frame: avatarStyle.backgroundPosition,
     };
   });
-  const checkSessionColumns = async (pixels) => {
+  const checkSessionColumns = async () => {
     if (await projectToggle.getAttribute("aria-expanded") === "false") await projectToggle.click();
     await page.mouse.move(0, 0);
     const project = await sessionColumns(projectRow);
-    assert.deepEqual(await sessionColumns(recentRow), project, "project and recent rows share the title and avatar columns");
+    assert.deepEqual(await sessionColumns(recentRow), project, "project and recent rows share the title column");
     for (const row of [projectRow, recentRow]) {
       assert.equal(await row.locator(".session-tree-meta").count(), 0, "an idle row leaves the trailing space to its title");
       assert.match(await row.locator(".session-tree-main").getAttribute("title"), / · .+(前|后)$/);
@@ -97,15 +91,6 @@ try {
     assert.ok(project.title > projectLabel.x, "session titles are indented under their project");
     const archiveCount = await archiveEntry.locator(".sidebar-archive-entry-count").boundingBox();
     assert.equal(archiveCount.x + archiveCount.width, project.trailingEdge, "archive counts and session rows share a trailing edge");
-    assert.equal(project.avatarWidth, pixels ? 16 : 0);
-    if (pixels) assert.match(project.image, /sunbeam-avatars\.png/);
-    for (const section of [projectToggle, toggle]) {
-      const visible = await section.locator("svg").first().evaluate(svg => ({
-        pixel: getComputedStyle(svg.querySelector(".sidebar-icon-pixel")).display !== "none",
-        stroke: getComputedStyle(svg.firstElementChild).display !== "none",
-      }));
-      assert.deepEqual(visible, { pixel: pixels, stroke: !pixels }, "section icons follow the active palette");
-    }
     assert.equal(await recentRow.locator(".session-tree-actions").count(), 0, "the shortcut keeps its single session link");
   };
   const columns = async button => button.evaluate(el => {
@@ -140,12 +125,8 @@ try {
   await toggle.press("Space");
   assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   await toggle.press("Enter");
-  await checkSessionColumns(false);
+  await checkSessionColumns();
   await page.screenshot({ path: resolve(artifacts, "desktop.png") });
-  await page.evaluate(() => { document.documentElement.dataset.theme = "sunbeam"; });
-  assert.deepEqual(await columns(projectToggle), await columns(toggle), "Pixel disclosure columns align");
-  await checkSessionColumns(true);
-  await page.screenshot({ path: resolve(artifacts, "desktop-sunbeam.png"), animations: "disabled" });
 
   const more = home.getByRole("button", { name: "查看更多", exact: true });
   await more.press("Enter");
@@ -166,11 +147,7 @@ try {
   assert.deepEqual(await columns(projectToggle), await columns(toggle), "mobile disclosure columns align");
   await checkCreateProjectColumn();
   assert.ok((await toggle.boundingBox()).x >= 0, "mobile disclosure stays inside the viewport");
-  await checkSessionColumns(false);
-  await page.evaluate(() => { document.documentElement.dataset.theme = "sunbeam-pink"; });
-  await checkSessionColumns(true);
-  await page.screenshot({ path: resolve(artifacts, "mobile-sidebar-pixel.png"), animations: "disabled" });
-  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await checkSessionColumns();
   await page.locator(".sidebar-overlay-backdrop").click({ position: { x: 380, y: 450 } });
   await more.click();
   assert.equal(await home.locator(".home-session").count(), 16);

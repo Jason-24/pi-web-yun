@@ -31,7 +31,6 @@
     "!.next/dev",
     "!.next/**/*.js.map",
     "public",
-    "!public/pets/candidates",
     "next.config.ts",
     "package.json"
   ],
@@ -83,7 +82,6 @@
     "@types/react-dom": "^19",
     "@types/react-syntax-highlighter": "^15.5.13",
     "@types/semver": "7.8.0",
-    "@types/three": "0.186.0",
     "@types/web-push": "^3.6.4",
     "ansi_up": "^6.0.6",
     "eslint": "^9",
@@ -104,7 +102,6 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "tailwindcss": "^4.2.2",
-    "three": "0.186.1",
     "typescript": "^5"
   }
 }

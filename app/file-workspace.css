@@ -196,7 +196,7 @@
 }
 .workspace-unified-bar {
   position: absolute; inset: 0 0 auto; height: var(--workspace-header-height);
-  background: var(--workspace-chrome, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: var(--bg); border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   pointer-events: none;
 }
 .has-unified-header:not(.is-files-open) > .workspace-unified-bar { border-bottom: 0; }
@@ -223,69 +223,6 @@
 .has-unified-header.is-panel-resizing .workspace-chat-header,
 .workspace-shell .has-unified-header.is-panel-resizing #file-panel > .file-panel-header { transition: none; }
 .has-unified-header .right-panel-closed > .file-panel-header { display: none !important; }
-
-[data-theme^="sunbeam"] .workbench-file-tree .project-picker-button { border-radius: 4px; }
-[data-theme^="sunbeam"] .workbench-file-tree .project-picker-button:hover,
-[data-theme^="sunbeam"] .workbench-file-tree .project-picker-button[aria-expanded="true"] {
-  border-color: var(--workspace-outline);
-}
-[data-theme^="sunbeam"] .workbench-file-tree .file-explorer-search-input,
-[data-theme^="sunbeam"] .file-explorer-search-input {
-  border-radius: 4px !important;
-}
-[data-theme^="sunbeam"] .workbench-file-tree .file-explorer-search-input:focus,
-[data-theme^="sunbeam"] .file-explorer-search-input:focus {
-  border-color: var(--workspace-outline) !important;
-  box-shadow: 0 0 0 2px var(--bg-selected);
-}
-[data-theme^="sunbeam"] .workbench-tree-collapse {
-  border-radius: 3px;
-  border-color: var(--workspace-outline);
-}
-[data-theme^="sunbeam"] .workbench-tree-restore {
-  border-radius: 4px 0 0 4px;
-  border-color: var(--workspace-outline);
-}
-[data-theme^="sunbeam"] .file-breadcrumb {
-  border-radius: 4px;
-  border-color: var(--workspace-outline);
-}
-[data-theme^="sunbeam"] .file-viewer-mode-switch {
-  border: 1px solid var(--workspace-outline);
-  border-radius: 4px;
-}
-[data-theme^="sunbeam"] .file-viewer-mode-switch .file-viewer-mode-button {
-  border-radius: 2px;
-}
-[data-theme^="sunbeam"] .file-diff-nav {
-  border-color: var(--workspace-outline);
-  border-radius: 4px;
-}
-[data-theme^="sunbeam"] .file-diff-nav-button {
-  border-radius: 2px;
-}
-[data-theme^="sunbeam"] .file-viewer-toolbar .file-viewer-icon-button {
-  border-radius: 3px;
-}
-@media (min-width: 641px) {
-  [data-theme^="sunbeam"] .workspace-shell #file-panel > .file-panel-header { min-height: 0; }
-  [data-theme^="sunbeam"] .workspace-main:not(.has-unified-header) #file-panel > .file-panel-header {
-    height: var(--sunbeam-header-height) !important;
-    background: var(--workspace-chrome) !important;
-    border-bottom-color: var(--sunbeam-rule) !important;
-  }
-  [data-theme^="sunbeam"] .has-unified-header.is-files-open .workspace-chat-header::after {
-    top: calc(11px + env(safe-area-inset-top));
-    bottom: 11px;
-  }
-  [data-theme^="sunbeam"] .file-tab-strip { padding-block: 5px; }
-  [data-theme^="sunbeam"] .file-tab { border-radius: 6px; }
-}
-@media (min-width: 960px) {
-  [data-theme^="sunbeam"] .workspace-main:not(.has-unified-header) #file-panel > .file-panel-header {
-    border-bottom-color: transparent !important;
-  }
-}
 
 /* Expanded panes share the main content area while their header entries remain
    available. Keep both content trees mounted, at the same full-area geometry. */

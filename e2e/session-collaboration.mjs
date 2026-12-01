@@ -25,7 +25,7 @@ const usage = (tokens, modelId = "fixture-model", thinkingLevel = "high") => ({ 
 const stats = { [root.id]: usage(930000), [side.id]: usage(1200, "Jfclaw-1.0", "max"), [worker.id]: usage(5200), [failed.id]: usage(400) };
 const commands = [], detailReads = [], forks = [], deletes = [], statsRequests = [], errors = [];
 let failFork = true, failDelete = true;
-await context.addInitScript(() => { localStorage.setItem("pi-locale", "zh-CN"); localStorage.setItem("pi-yun-pet-visible", "0"); });
+await context.addInitScript(() => { localStorage.setItem("pi-locale", "zh-CN"); });
 await context.route("**/api/**", async route => {
   const request = route.request(), path = new URL(request.url()).pathname;
   const reply = json => route.fulfill({ json });
@@ -89,14 +89,6 @@ try {
   await open();
   await panel.getByRole("heading", { name: "会话协作", exact: true }).waitFor();
   await detail.getByText("930k tokens", { exact: true }).waitFor();
-  const avatarAppearance = locator => locator.evaluate(el => {
-    const css = getComputedStyle(el);
-    return { image: css.backgroundImage, position: css.backgroundPosition, rendering: css.imageRendering };
-  });
-  const mainAvatar = inspect(root.id).locator('[data-agent-avatar="main"]');
-  assert.deepEqual(await avatarAppearance(mainAvatar), await avatarAppearance(detail.locator('[data-agent-avatar="main"]')));
-  assert.equal((await avatarAppearance(mainAvatar)).image, "none");
-  assert.equal(await mainAvatar.locator("svg").isVisible(), true);
   assert.ok(statsRequests.some(ids => sessions.every(session => ids.includes(session.id))));
   assert.match(await panel.innerText(), /1 个主会话 · 1 个侧聊 · 3 个子 Agent/);
   const readsBefore = [...detailReads], commandsBefore = [...commands];
@@ -148,25 +140,6 @@ try {
   await inspect(worker.id).click();
   await detail.getByRole("heading", { name: worker.name, exact: true }).waitFor();
   assert.match(await inspect(worker.id).innerText(), new RegExp(worker.name));
-  const workerAvatar = inspect(worker.id).locator('[data-agent-avatar="subagent"]');
-  await page.evaluate(() => { document.documentElement.dataset.theme = "sunbeam"; });
-  const mainSidebarAvatar = page.locator(`[data-row-key="session:group:${root.id}"] .session-tree-session-avatar`);
-  assert.equal((await avatarAppearance(mainAvatar)).position, (await avatarAppearance(mainSidebarAvatar)).position, "main avatar matches the sidebar");
-  const workerAppearance = await avatarAppearance(workerAvatar);
-  assert.match(workerAppearance.image, /sunbeam-avatars\.png/);
-  assert.equal(workerAppearance.rendering, "pixelated");
-  assert.deepEqual(workerAppearance, await avatarAppearance(detail.locator('[data-agent-avatar="subagent"]')));
-  assert.equal(await workerAvatar.locator("svg").isVisible(), false);
-  await page.screenshot({ path: resolve(artifacts, "desktop-sunbeam-avatars.png"), animations: "disabled" });
-  for (const theme of ["light", "dark", "breeze", "sunbeam", "sunbeam-pink"]) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-    const pixel = theme === "sunbeam" || theme === "sunbeam-pink";
-    for (const avatar of [mainAvatar, workerAvatar, detail.locator('[data-agent-avatar="subagent"]')]) {
-      assert.equal((await avatarAppearance(avatar)).image !== "none", pixel, `${theme}: pixel avatar follows the palette`);
-      assert.equal(await avatar.locator("svg").isVisible(), !pixel, `${theme}: original line icon restored`);
-      assert.equal((await avatar.boundingBox()).width, pixel ? 32 : 18);
-    }
-  }
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
   await page.screenshot({ path: resolve(artifacts, "desktop-light.png") });
   await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; document.documentElement.classList.add("dark"); });

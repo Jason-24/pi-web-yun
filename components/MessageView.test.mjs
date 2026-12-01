@@ -520,7 +520,7 @@ test("shows the task name and side-panel button in the subagent tool call", () =
   assert.match(html, />Agent</);
   assert.match(html, />Find parser</);
   assert.match(html, /aria-label="View sub-agent work in side panel"/);
-  assert.match(html, /class="tool-call-subagent-open"[^>]*style="--chat-subagent-avatar-position:(?:25|50|75|100)%"/);
+  assert.match(html, /class="tool-call-subagent-open"/);
   assert.doesNotMatch(html, />completed</);
 
   const ordinaryHtml = renderMessage({

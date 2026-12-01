@@ -1,6 +1,6 @@
 # PI-YUN
 
-PI-YUN は [Pi Web](https://github.com/agegr/pi-web) をベースにした、[pi コーディングエージェント](https://github.com/earendil-works/pi)のブラウザー向けワークスペースです。会話やプロジェクトの管理に加え、サイドチャット、コンパニオン、集中タイマーを利用できます。
+PI-YUN は [Pi Web](https://github.com/agegr/pi-web) をベースにした、[pi コーディングエージェント](https://github.com/earendil-works/pi)のブラウザー向けワークスペースです。会話やプロジェクトの管理に加え、サイドチャットやワークスペースナビゲーションを利用できます。
 
 Node.js 22.19.0 以降が必要です。
 

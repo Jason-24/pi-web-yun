@@ -273,8 +273,8 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await scroller.evaluate(element => { element.scrollTop = 120; });
     const scrollPosition = await scroller.evaluate(element => element.scrollTop);
     const positions = await nav.locator("button").evaluateAll(elements => elements.map(el => ({ view: el.dataset.workspaceView ?? el.dataset.workspaceAction, y: el.getBoundingClientRect().y })));
-    // Four view entries, plus the update, companion and Settings controls.
-    assert.equal(positions.length, 7);
+    // Four view entries, plus the update and Settings controls.
+    assert.equal(positions.length, 6);
     const originalReads = sessionReads;
     const checkEmbedded = async id => {
       if (Object.hasOwn(sessionViews, id)) await openSessionView(id);
@@ -441,30 +441,6 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await filePanel.getByRole("tab", { name: "打开文件", exact: true }).waitFor();
     await filePanel.getByRole("button", { name: "隐藏文件面板", exact: true }).click();
 
-    // The companion is a floating utility, never a workspace destination.
-    const petToggle = nav.locator('[data-workspace-action="pet"]');
-    const pet = page.locator("body > [data-pet-companion]");
-    await petToggle.click();
-    await pet.waitFor();
-    await pet.locator("canvas").waitFor({ state: "attached" });
-    assert.equal(await view("chat").getAttribute("aria-current"), "page");
-    assert.equal(await petToggle.getAttribute("aria-pressed"), "true");
-    assert.equal(await input.getAttribute("data-instance"), "original");
-    assert.equal(await input.inputValue(), "切换视图后仍然保留的草稿");
-    assert.equal(await page.locator('[data-workspace-page="pet"]').count(), 0);
-    assert.equal(await pet.evaluate(el => getComputedStyle(el).position), "fixed");
-    const petBox = await pet.boundingBox();
-    await pet.getByRole("button", { name: "与小云互动", exact: true }).press("ArrowLeft");
-    assert.ok((await pet.boundingBox()).x < petBox.x);
-    await pet.getByRole("button", { name: "桌宠互动", exact: true }).click();
-    await pet.getByRole("button", { name: "打招呼", exact: true }).click();
-    await page.screenshot({ path: resolve(artifacts, "workspace-companion.png") });
-    await view("settings").click();
-    assert.equal(await pet.isVisible(), true, "the floating companion survives view switching");
-    await view("chat").click();
-    await petToggle.click();
-    assert.equal(await pet.count(), 0);
-    assert.equal(await petToggle.getAttribute("aria-pressed"), "false");
     const after = await nav.locator("button").evaluateAll(elements => elements.map(el => ({ view: el.dataset.workspaceView ?? el.dataset.workspaceAction, y: el.getBoundingClientRect().y })));
     assert.deepEqual(after, positions, "navigation positions are stable across views");
     await toggleSidebar();
@@ -476,7 +452,7 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await toggleSidebar();
     await view("home").click();
     await page.locator(".home-view").waitFor();
-    assert.equal(await nav.locator("button").count(), 7);
+    assert.equal(await nav.locator("button").count(), 6);
     await view("chat").click();
     await page.waitForURL(`**/?session=${session.id}`);
     await input.waitFor();
@@ -497,22 +473,8 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     assert.equal(await input.count(), 1, "opening a session inspector from Home remounts its conversation");
     await view("chat").click();
     await page.waitForURL(`**/?session=${other.id}`);
-    await petToggle.click();
-    await pet.waitFor();
-    const savedPosition = await page.evaluate(() => localStorage.getItem("pi-yun-pet-pos"));
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await pet.waitFor();
-    assert.equal(await petToggle.getAttribute("aria-pressed"), "true", "reload restores companion visibility");
-    assert.equal(await page.evaluate(() => localStorage.getItem("pi-yun-pet-pos")), savedPosition, "reload preserves the companion position");
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await frame.evaluate(el => getComputedStyle(el).borderTopLeftRadius), "0px", "mobile uses the full viewport");
-    await page.waitForFunction(() => {
-      const rect = document.querySelector("body > [data-pet-companion]")?.getBoundingClientRect();
-      return rect && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
-    });
-    await pet.getByRole("button", { name: "桌宠互动", exact: true }).click();
-    await pet.getByRole("button", { name: "暂时隐藏", exact: true }).click();
-    assert.equal(await pet.count(), 0, "the floating menu can hide the companion on mobile");
     await toggleSidebar();
     await view("settings").click();
     await settings.waitFor();
@@ -527,7 +489,7 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await page.screenshot({ path: resolve(artifacts, "workspace-mobile-system.png") });
     assert.equal(commands.some(type => type === "prompt" || type === "abort"), false);
     assert.deepEqual(errors, []);
-    console.log("PASS: fixed navigation, embedded system/tools/history/settings/branches/agents, floating companion, left content/right directory and resizing, native history tree, no popups, mounted chat and draft preservation, session switching, mobile width, no prompt/abort or browser errors.");
+    console.log("PASS: fixed navigation, embedded system/tools/history/settings/branches/agents, left content/right directory and resizing, native history tree, no popups, mounted chat and draft preservation, session switching, mobile width, no prompt/abort or browser errors.");
   } catch (error) {
     await page.screenshot({ path: resolve(artifacts, "workspace-failure.png") });
     console.error({ url: page.url(), branchReads, branchTargets, errors,

@@ -55,10 +55,10 @@ try {
   await dialog.waitFor({ state: "hidden" });
   assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
 
-  // The entry occupies the screenshot's requested slot, directly above the pet.
+  // The entry occupies the bottom utility slot, directly above Settings.
   const updateBox = await trigger.boundingBox();
-  const petBox = await page.locator('[data-workspace-action="pet"]').boundingBox();
-  assert.ok(updateBox.y + updateBox.height <= petBox.y && petBox.y - updateBox.y < 60);
+  const settingsBox = await page.locator('[data-workspace-view="settings"]').boundingBox();
+  assert.ok(updateBox.y + updateBox.height <= settingsBox.y && settingsBox.y - updateBox.y < 60);
   assert.ok(updateBox.y > 600);
 
   state = "update";

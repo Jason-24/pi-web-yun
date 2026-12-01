@@ -25,7 +25,7 @@ const usage = (tokens, modelId = "fixture-model", thinkingLevel = "high") => ({ 
 const stats = { [root.id]: usage(930000), [side.id]: usage(1200, "Jfclaw-1.0", "max"), [worker.id]: usage(5200), [failed.id]: usage(400) };
 const commands = [], detailReads = [], forks = [], deletes = [], statsRequests = [], errors = [];
 let failFork = true, failDelete = true;
-await context.addInitScript(() => { localStorage.setItem("pi-locale", "zh-CN"); localStorage.setItem("pi-yun-pet-visible", "0"); });
+await context.addInitScript(() => { localStorage.setItem("pi-locale", "zh-CN"); });
 await context.route("**/api/**", async route => {
   const request = route.request(), path = new URL(request.url()).pathname;
   const reply = json => route.fulfill({ json });

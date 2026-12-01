@@ -31,7 +31,6 @@ import {
   type SidebarRow,
 } from "@/lib/session-tree";
 import type { SessionInfo } from "@/lib/types";
-import { robotAvatarStyle } from "@/lib/theme";
 import { isPlainActivation, sessionDeepLink } from "@/lib/session-links";
 import { SESSION_DRAG_MIME, sessionDragData } from "@/lib/session-drag";
 import { formatRelativeTime, formatShortRelativeTime } from "@/lib/i18n/format";
@@ -659,7 +658,6 @@ const SessionRowView = memo(function SessionRowView({
 
   const mainContent = (
     <>
-      <span className="session-tree-session-avatar" aria-hidden="true" style={robotAvatarStyle(root.id)} />
       {forkTitle ? (
         <span className="session-tree-title has-fork-suffix">
           <span className="session-tree-title-base">{forkTitle.base}</span>

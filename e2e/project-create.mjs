@@ -26,7 +26,6 @@ try {
     await context.addInitScript(({ theme }) => {
       localStorage.setItem("pi-locale", "zh-CN");
       localStorage.setItem("pi-theme", theme);
-      localStorage.setItem("pi-web:pet-visible", "false");
     }, { theme });
     const page = await context.newPage();
     page.on("pageerror", error => errors.push(error.message));

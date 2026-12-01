@@ -11,7 +11,6 @@ import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
-import { subagentAvatarStyle } from "@/lib/theme";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, isSubagentToolDetails, splitThinkingPieces } from "@/lib/message-display";
@@ -225,7 +224,6 @@ interface Props {
   onEditContent?: (message: UserMessage, entryId: string) => void;
   onCancelEdit?: () => void;
   isEditing?: boolean;
-  hideAssistantHeader?: boolean;
   showTimestamp?: boolean;
   prevTimestamp?: number;
   sessionId?: string;
@@ -310,12 +308,12 @@ function haveSameRelevantToolEntries<T>(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, entryId, searchBlock, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing, hideAssistantHeader, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, entryId, searchBlock, onFork, forkEntryId, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} entryId={entryId} onFork={onFork} forkEntryId={entryId ?? forkEntryId} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} hideAssistantHeader={hideAssistantHeader} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -348,7 +346,6 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.onEditContent === next.onEditContent
     && prev.onCancelEdit === next.onCancelEdit
     && prev.isEditing === next.isEditing
-    && prev.hideAssistantHeader === next.hideAssistantHeader
     && prev.showTimestamp === next.showTimestamp
     && prev.prevTimestamp === next.prevTimestamp
     && prev.writtenFiles === next.writtenFiles
@@ -644,20 +641,6 @@ export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = n
   );
 }
 
-export function AssistantReplyGroup({ message, modelNames, children }: {
-  message: AssistantMessage;
-  modelNames: Record<string, string>;
-  children: ReactNode;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="assistant-reply-group">
-      <AssistantMessageHeader modelName={message.provider ? getModelDisplayName(message.provider, message.model, modelNames) : t("session.assistant")} />
-      {children}
-    </div>
-  );
-}
-
 function AssistantMessageView({
   message,
   isStreaming,
@@ -667,7 +650,6 @@ function AssistantMessageView({
   cwd,
   onOpenFile,
   onOpenSubagent,
-  hideAssistantHeader,
   showTimestamp,
   prevTimestamp,
   sessionId,
@@ -687,7 +669,6 @@ function AssistantMessageView({
   cwd?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   onOpenSubagent?: (sessionId: string, label: string) => void;
-  hideAssistantHeader?: boolean;
   showTimestamp?: boolean;
   prevTimestamp?: number;
   sessionId?: string;
@@ -851,11 +832,11 @@ function AssistantMessageView({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {!hideAssistantHeader && <AssistantMessageHeader
+      <AssistantMessageHeader
         modelName={message.provider ? getModelDisplayName(message.provider, message.model, modelNames) : undefined}
         estimatedTokens={isStreaming ? Math.round(estimatedTokens) : 0}
         tps={isStreaming ? tps : null}
-      />}
+      />
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {/* Not keyed by the entry id: a message of this run gets one when the file is
@@ -1113,16 +1094,6 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
         }}
       >
         <ThinkingIcon active={expanded} />
-        <svg className="thinking-pixel-icon" width="36" height="24" viewBox="0 0 24 24" shapeRendering="crispEdges" aria-hidden="true">
-          <path fill="#453627" d="M2 0h20v2h2v20h-2v2H2v-2H0V2h2z" />
-          <path fill="#d39c50" d="M2 1h20v1h1v20h-1v1H2v-1H1V2h1z" />
-          <path fill="#f7e5b5" d="M2 2h20v19H2z" />
-          <path fill="#c08337" d="M11 3h2v2h-2zM4 6h2v2H4zm14 0h2v2h-2zM3 11h2v1H3zm16 0h2v1h-2z" />
-          <path fill="#453627" d="M9 6h6v1h2v2h1v4h-1v2h-2v4H9v-4H7v-2H6V9h1V7h2zm1 14h4v2h-4z" />
-          <path fill="#ffc649" d="M9 7h6v1h1v1h1v4h-1v1h-2v2h-4v-2H8v-1H7V9h1V8h1z" />
-          <path fill="#fff6d6" d="M9 9h3v1h-2v2H9z" />
-          <path fill="#d6964b" d="M10 17h4v1h-4z" />
-        </svg>
         {!expanded && (
           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {preview ? <ReactMarkdown allowedElements={[]} unwrapDisallowed skipHtml>{preview}</ReactMarkdown> : "..."}
@@ -1180,22 +1151,6 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
   const ms = toolClockMs(clock, now);
   if (ms < TOOL_DURATION_MIN_MS) return null;
   return <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(ms)}</span>;
-}
-
-function toolPixelIcon(name: string): "terminal" | "search" | "toolbox" {
-  switch (name.toLowerCase()) {
-    case "bash":
-    case "bash (local)":
-    case "powershell":
-      return "terminal";
-    case "web_search":
-    case "tool_search":
-    case "grep":
-    case "find":
-      return "search";
-    default:
-      return "toolbox";
-  }
 }
 
 // `resultFooter` is drawn under the result, so only while the card is expanded:
@@ -1262,7 +1217,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
   return (
     <div
       style={{
-        borderRadius: "var(--step-card-radius, 9px)",
+        borderRadius: 9,
         overflow: "hidden",
         fontSize: 12,
         border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid var(--border)",
@@ -1278,7 +1233,6 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             onClick={() => onOpenSubagent(subagent.sessionId, subagent.description || subagent.profile)}
             title={t("subagent.openTab")}
             aria-label={t("subagent.openTab")}
-            style={subagentAvatarStyle(subagent.sessionId)}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" /></svg>
           </button>
@@ -1294,8 +1248,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             gap: 7,
             flex: 1,
             minWidth: 0,
-            paddingBlock: "var(--tool-call-block-padding, 6px)",
-            paddingInline: "var(--tool-call-start-padding, 10px) 10px",
+            padding: "6px 10px",
             background: "none",
             border: "none",
             color: "var(--text-muted)",
@@ -1304,9 +1257,6 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             textAlign: "left",
           }}
         >
-          {!canOpenSubagent && (
-            <span className="tool-call-pixel-icon" data-tool-icon={toolPixelIcon(mcpLabel?.tool ?? block.toolName)} aria-hidden="true" />
-          )}
           <span
             className="tool-call-name"
             title={mcpLabel ? block.toolName : undefined}

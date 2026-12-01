@@ -95,12 +95,6 @@ html.dark,
   --workspace-shadow: 0 2px 8px rgb(30 68 51 / 0.025), 0 12px 40px -24px rgb(30 68 51 / 0.14);
 }
 
-[data-sunbeam-avatar="fox"] { --sunbeam-user-avatar-position: 0%; }
-[data-sunbeam-avatar="radio"] { --sunbeam-user-avatar-position: 25%; }
-[data-sunbeam-avatar="sprout"] { --sunbeam-user-avatar-position: 50%; }
-[data-sunbeam-avatar="orbital"] { --sunbeam-user-avatar-position: 75%; }
-[data-sunbeam-avatar="coral"] { --sunbeam-user-avatar-position: 100%; }
-
 [data-theme="mist"] {
   color-scheme: light;
   --bg: #f4f8f7;

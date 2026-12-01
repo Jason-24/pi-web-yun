@@ -10,7 +10,6 @@ import type { SessionInfo } from "@/lib/types";
 import { DeleteConfirm } from "./SessionTree";
 import { StatusIcon, statusColor } from "./AgentStatus";
 import { TrashIcon } from "./SidebarIcons";
-import { AgentAvatar } from "./AgentAvatar";
 import { SidebarMenu, type SidebarMenuAnchor } from "./SidebarMenu";
 import styles from "./AgentSessionPanel.module.css";
 import { errorMessage } from "@/lib/errors";
@@ -175,10 +174,7 @@ function formatRelativeTime(value: string, locale: string): string {
 
 function SessionIcon({ session }: { session: SessionInfo }) {
   if (session.relation?.kind === "side") return <AgentKindIcon kind="side" size={18} />;
-  const subagent = session.relation?.kind === "subagent";
-  return <AgentAvatar subagent={subagent}
-    fallback={<AgentKindIcon kind={subagent ? "subagent" : "main"} size={18} />}
-    identity={session.id} />;
+  return <AgentKindIcon kind={session.relation?.kind === "subagent" ? "subagent" : "main"} size={18} />;
 }
 
 function memberTitle(session: SessionInfo, t: (key: string) => string, family: readonly SessionInfo[]): string {

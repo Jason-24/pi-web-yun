@@ -1935,10 +1935,11 @@
   margin: 12px 0 0;
 }
 
-/* System shares the first row with Breeze, which takes one column. */
+/* Fifteen columns: System and Breeze share the first row (12 + 3); then five light themes and five dark ones
+   (three columns each), and a row of three wide tiles (five columns each). */
 .settings-theme-options {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(15, minmax(0, 1fr));
   grid-auto-rows: 40px;
   gap: 10px;
   padding: 4px;
@@ -1947,18 +1948,18 @@
 .settings-theme-option {
   position: relative;
   display: flex;
-  grid-column: span 1;
+  grid-column: span 3;
   min-width: 0;
   border-radius: 9px;
   cursor: pointer;
 }
 
 .settings-theme-option[data-system] {
-  grid-column: 1 / -2;
+  grid-column: 1 / -4;
 }
 
-@container (max-width: 380px) {
-  .settings-theme-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.settings-theme-option[data-wide] {
+  grid-column: span 5;
 }
 
 .settings-theme-swatch {
@@ -1980,12 +1981,6 @@
 
 .settings-theme-fill[data-theme="breeze"] {
   background: var(--workspace-backdrop);
-}
-
-.settings-theme-fill[data-theme^="sunbeam"] {
-  background-image:
-    linear-gradient(var(--workspace-chrome) 25%, transparent 25%),
-    linear-gradient(90deg, var(--workspace-chrome) 13%, var(--workspace-sidebar) 13% 36%, var(--bg) 36%);
 }
 
 .settings-theme-name {
@@ -2046,49 +2041,6 @@
 .settings-theme-option:has(input:focus-visible) {
   outline: 2px dashed var(--accent);
   outline-offset: 6px;
-}
-
-.settings-avatar-picker {
-  min-inline-size: 0;
-  margin: 16px 0 0;
-  padding: 0 4px;
-  border: 0;
-}
-
-.settings-avatar-picker legend {
-  margin-bottom: 6px;
-  padding: 0;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.settings-avatar-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.settings-avatar-option {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  cursor: pointer;
-}
-
-.settings-avatar-option:hover { background: var(--bg-hover); }
-.settings-avatar-option:has(input:checked) { border-color: var(--workspace-outline); background: var(--bg-selected); }
-.settings-avatar-option:has(input:focus-visible) { outline: 2px dashed var(--accent); outline-offset: 2px; }
-
-.settings-avatar-preview {
-  width: 32px;
-  height: 32px;
-  background: var(--sunbeam-avatar-sprite) var(--sunbeam-user-avatar-position) center / 500% 100% no-repeat;
-  image-rendering: pixelated;
 }
 
 .settings-font-rows {
