@@ -586,3 +586,57 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
   context.navigate.handleNewSession("kb-2", "/p1");
   assert.equal(frames.length, 0);
 });
+
+test("switching to an empty project pins ?cwd= in the URL and never overwrites a restored ?session=", () => {
+  const callbacks = [
+    callbackBody("restoreWorkspaceContext", "handleCwdChange"),
+    callbackBody("handleCwdChange", "handleSelectSession"),
+  ].join("\n");
+  const lastOpen = { id: "p2-last", cwd: "/p2", projectKey: "/p2" };
+  const urls = [];
+  const context = vm.createContext({
+    homeOpen: false,
+    dismissSidebarPeek() {},
+    ...draftStore,
+    crypto: globalThis.crypto,
+    URLSearchParams,
+    window: { location: { pathname: "/", search: "?session=old" } },
+    router: { replace: (url) => { urls.push(url); context.window.location.search = url.startsWith("?") ? url : ""; } },
+    getLastOpenSession: (key) => key === "/p2" ? lastOpen.id : null,
+    clearLastOpen() {},
+    workspaceKeyOf: (value) => value.projectKey ?? value.cwd,
+    useCallback: (callback) => callback,
+    changeFileWorkspace() {},
+    activeNewSessionDraftKeyRef: { current: null },
+    activeProjectKeyRef: { current: "/old" },
+    workspaceRestoreTokenRef: { current: 0 },
+    suppressCwdBumpRef: { current: false },
+    skipWorkspaceRestoreRef: { current: false },
+    activeCwd: "/old",
+    newSessionCwd: null,
+    newSessionDraftId: "initial",
+    selectedSession: { id: "old", cwd: "/old", projectKey: "/old" },
+    sessionCatalog: [lastOpen],
+    sessionKey: 0,
+  });
+  context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;
+  for (const [setter] of callbacks.matchAll(/\bset[A-Z]\w*(?=\()/g)) {
+    const state = setter[3].toLowerCase() + setter.slice(4);
+    context[setter] = (value) => {
+      context[state] = typeof value === "function" ? value(context[state]) : value;
+    };
+  }
+  vm.runInContext(stripTypeScriptTypes(`${callbacks}
+    globalThis.navigate = { handleCwdChange };
+  `), context);
+
+  // Empty project: URL stays pinned to ?cwd=/empty instead of bare /.
+  context.navigate.handleCwdChange("/empty", "/empty", "/empty");
+  assert.equal(urls.at(-1), `?cwd=${encodeURIComponent("/empty")}`);
+  assert.equal(context.selectedSession, null);
+
+  // Project with a remembered session: synchronous restore wins with ?session= as final URL.
+  context.navigate.handleCwdChange("/p2", "/p2", "/p2");
+  assert.equal(context.selectedSession?.id, lastOpen.id);
+  assert.equal(urls.at(-1), `?session=${lastOpen.id}`);
+});

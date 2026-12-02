@@ -98,7 +98,7 @@ export function FileSearch({ contentRef, enabled, partial, mode, prepareSearch }
         event.preventDefault();
         event.stopPropagation();
         show();
-      } else if (open && event.key === "Escape") {
+      } else if (open && event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         event.stopPropagation();
         close();
@@ -112,12 +112,13 @@ export function FileSearch({ contentRef, enabled, partial, mode, prepareSearch }
   useEffect(() => {
     const content = contentRef.current;
     if (!active || !content) return;
-    const scan = () => {
-      setMatches(findRanges(content, query));
-      setIndex(0);
+    const scan = (resetIndex: boolean) => {
+      const next = findRanges(content, query);
+      setMatches(next);
+      setIndex((current) => (resetIndex ? 0 : next.ranges.length ? Math.min(current, next.ranges.length - 1) : 0));
     };
-    scan();
-    const observer = new MutationObserver(scan);
+    scan(true);
+    const observer = new MutationObserver(() => scan(false));
     observer.observe(content, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, [active, contentRef, query, mode]);
@@ -199,7 +200,7 @@ export function FileSearch({ contentRef, enabled, partial, mode, prepareSearch }
             aria-label={t("files.findPlaceholder")} spellCheck={false}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={event => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                 event.preventDefault(); move(event.shiftKey ? -1 : 1);
               }
             }} />

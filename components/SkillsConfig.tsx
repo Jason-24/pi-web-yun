@@ -21,6 +21,7 @@ import {
 import {
   ConfigAddSourceHeading,
   ConfigButton,
+  ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailHeader,
   ConfigDetailHeaderInfo,
@@ -910,9 +911,10 @@ export function SkillsConfig({
     }
   }, [t]);
 
+  const [pendingRemoveSkill, setPendingRemoveSkill] = useState<Skill | null>(null);
   const selectedSkill = skills.find((s) => s.filePath === selected) ?? null;
-  const removeSkill = async (skill: Skill) => {
-    if (!skill.install || !window.confirm(t("skills.removeConfirm", { name: skill.name, scope: scopeLabel(skill.install.scope, t), path: skill.filePath }))) return;
+  const performRemoveSkill = async (skill: Skill) => {
+    if (!skill.install) return;
     setRemoving(true);
     setUndoTransfer(null);
     setRemoveError(null);
@@ -932,6 +934,10 @@ export function SkillsConfig({
     } catch (error) {
       setRemoveError(error instanceof Error ? error.message : String(error));
     } finally { setRemoving(false); }
+  };
+  const removeSkill = (skill: Skill) => {
+    if (!skill.install) return;
+    setPendingRemoveSkill(skill);
   };
 
   const transferApplied = async (result: SkillTransferResult, skill: Skill) => {
@@ -1184,6 +1190,20 @@ export function SkillsConfig({
             </ConfigButton>
           )}
         </ConfigFooter>
+        {pendingRemoveSkill?.install && (
+          <ConfigConfirmDialog
+            heading={t("skills.removeConfirmTitle", { name: pendingRemoveSkill.name })}
+            body={t("skills.removeConfirm", { name: pendingRemoveSkill.name, scope: scopeLabel(pendingRemoveSkill.install.scope, t), path: pendingRemoveSkill.filePath })}
+            cancelLabel={t("i18n.cancel")}
+            confirmLabel={t("skills.remove")}
+            onCancel={() => setPendingRemoveSkill(null)}
+            onConfirm={() => {
+              const target = pendingRemoveSkill;
+              setPendingRemoveSkill(null);
+              void performRemoveSkill(target);
+            }}
+          />
+        )}
     </ConfigPanelShell>
     </div>
   );

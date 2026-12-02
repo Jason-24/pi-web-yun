@@ -249,10 +249,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     agentPhase,
     isNew,
     editEntryId,
+    aborting,
     showScrollToBottom,
     sessionIdRef, scrollContainerRef,
     lastUserMsgRef, promptAnchorActive,
-    handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
+    handleSend, handleAbort, retryLoad, startSideChat, handleFork, forkIntoCwd, handleEditContent, cancelEdit, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,
@@ -838,6 +839,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       onFollowUp={agentRunning ? handleFollowUp : undefined}
       onPromptWithStreamingBehavior={agentRunning ? handlePromptWithStreamingBehavior : undefined}
       isStreaming={sessionBusy}
+      aborting={aborting}
+      editingHistory={Boolean(editEntryId)}
+      onCancelEdit={cancelEdit}
       model={displayModelValue}
       isAutoModelSelection={isAutoModelSelection}
       modelNames={modelNames}
@@ -897,8 +901,25 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   if (error) {
     return (
-      <div className="flex h-full items-center justify-center text-red-400">
-        {error}
+      <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+        <div className="max-w-md text-sm" style={{ color: "var(--ansi-red)", overflowWrap: "anywhere" }}>
+          {error}
+        </div>
+        <button
+          type="button"
+          onClick={retryLoad}
+          style={{
+            padding: "6px 14px",
+            borderRadius: 7,
+            border: "1px solid var(--border)",
+            background: "var(--bg-panel)",
+            color: "var(--text)",
+            fontSize: 12,
+            cursor: "pointer",
+          }}
+        >
+          {t("overview.retry")}
+        </button>
       </div>
     );
   }
@@ -1663,13 +1684,33 @@ function ExtensionDialog({
     }
   };
 
+  const isCoarsePointer = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+
   return (
     <div
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-        event.preventDefault();
-        event.stopPropagation();
-        onRespond(request, { cancelled: true });
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onRespond(request, { cancelled: true });
+          return;
+        }
+        if (event.key === "Tab" && !collapsed && dialogRef.current) {
+          const focusables = Array.from(
+            dialogRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex="0"]'),
+          ).filter((element) => element.getClientRects().length > 0);
+          if (focusables.length === 0) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) {
+            event.preventDefault();
+            last.focus({ preventScroll: true });
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus({ preventScroll: true });
+          }
+        }
       }}
       style={{
         position: "absolute",
@@ -1741,7 +1782,7 @@ function ExtensionDialog({
           overflow: "hidden",
         }}
       >
-        <div style={{ flexShrink: 1, minHeight: 0, display: "flex", alignItems: "flex-start", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border)", maxHeight: "50vh", overflowY: "auto" }}>
+        <div style={{ flexShrink: 1, minHeight: 0, display: "flex", alignItems: "flex-start", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border)", maxHeight: "min(50vh, calc(var(--app-viewport-height, 100dvh) * 0.45))", overflowY: "auto" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             {/* Pi's TUI shows the title verbatim, newlines included; select/input have no
                 separate message field, so extensions put multi-line text here. */}
@@ -1863,7 +1904,7 @@ function ExtensionDialog({
           )}
           {request.method === "input" && (
             <input
-              autoFocus
+              autoFocus={!isCoarsePointer}
               value={value}
               placeholder={request.placeholder}
               onChange={(e) => setValue(e.target.value)}
@@ -1884,7 +1925,7 @@ function ExtensionDialog({
           )}
           {request.method === "editor" && (
             <textarea
-              autoFocus
+              autoFocus={!isCoarsePointer}
               value={value}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => {
@@ -1910,6 +1951,7 @@ function ExtensionDialog({
 
         <div style={{ flexShrink: 0, display: "flex", justifyContent: "flex-end", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
           <button
+            type="button"
             autoFocus={request.method === "confirm" || (request.method === "select" && request.options.length === 0)}
             onClick={() => onRespond(request, { cancelled: true })}
             style={{
@@ -1925,6 +1967,7 @@ function ExtensionDialog({
           </button>
           {request.method === "confirm" ? (
             <button
+              type="button"
               onClick={submitValue}
               style={{
                 padding: "6px 10px",
@@ -1939,6 +1982,7 @@ function ExtensionDialog({
             </button>
           ) : request.method !== "select" ? (
             <button
+              type="button"
               onClick={submitValue}
               style={{
                 padding: "6px 10px",

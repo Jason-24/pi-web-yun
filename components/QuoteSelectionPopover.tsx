@@ -40,9 +40,12 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
 
   useEffect(() => {
     if (quoteInputOpen) return;
-    const captureQuotedSelection = (event: PointerEvent) => {
+    let selectionTimer: ReturnType<typeof setTimeout> | null = null;
+    const syncQuotedSelection = (eventTarget?: EventTarget | null) => {
       const root = rootRef.current;
-      if (!root || !(event.target instanceof Node) || !root.contains(event.target)) return;
+      if (!root) return;
+      if (eventTarget instanceof Node && quotePopoverRef.current?.contains(eventTarget)) return;
+      if (eventTarget instanceof Node && !root.contains(eventTarget)) return;
       const selection = window.getSelection();
       const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
       if (!selection || selection.isCollapsed || !range || !root.contains(range.commonAncestorContainer)) {
@@ -55,14 +58,35 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
         return;
       }
       const rect = range.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
       setQuotedSelection({
         text,
         top: Math.min(window.innerHeight - 44, rect.bottom + 8),
         left: Math.max(64, Math.min(window.innerWidth - 64, rect.left + rect.width / 2)),
       });
     };
-    document.addEventListener("pointerup", captureQuotedSelection);
-    return () => document.removeEventListener("pointerup", captureQuotedSelection);
+    const onPointerUp = (event: PointerEvent) => syncQuotedSelection(event.target);
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.shiftKey || event.key === "Shift" || event.key.startsWith("Arrow") || event.key === "Home" || event.key === "End") {
+        syncQuotedSelection(event.target);
+      }
+    };
+    const onSelectionChange = () => {
+      if (selectionTimer !== null) clearTimeout(selectionTimer);
+      selectionTimer = setTimeout(() => {
+        selectionTimer = null;
+        syncQuotedSelection(null);
+      }, 160);
+    };
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("keyup", onKeyUp);
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => {
+      if (selectionTimer !== null) clearTimeout(selectionTimer);
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("keyup", onKeyUp);
+      document.removeEventListener("selectionchange", onSelectionChange);
+    };
   }, [rootRef, quoteInputOpen]);
 
   useEffect(() => {
@@ -106,11 +130,18 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
       event.stopPropagation();
       if (!quoteSubmitting) closeQuotedSelection();
     };
+    const onScroll = (event: Event) => {
+      if (quoteInputOpen) return;
+      if (event.target instanceof Node && quotePopoverRef.current?.contains(event.target)) return;
+      closeQuotedSelection();
+    };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("scroll", onScroll, true);
     };
   }, [quotedSelection, quoteInputOpen, quoteSubmitting, closeQuotedSelection]);
 

@@ -118,7 +118,7 @@ export function AgentMiniStrip({ rootSession, members, selectedSessionId, runnin
             <Chip
               key={session.id}
               label={label}
-              title={[label, kind, running ? statusText : null].filter(Boolean).join(" 路 ")}
+              title={[label, kind, running ? statusText : null].filter(Boolean).join(" · ")}
               current={session.id === selectedSessionId}
               tabStop={tabStopId === session.id}
               icon={running ? <StatusIcon status="running" /> : <AgentKindIcon kind={side ? "side" : "subagent"} size={12} />}

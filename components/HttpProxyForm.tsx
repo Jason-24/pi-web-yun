@@ -95,13 +95,13 @@ export function HttpProxyForm({ label }: { label: string }) {
   return (
     <form onSubmit={(event) => {
       event.preventDefault();
-      if (changed) void saveProxy({ enabled: true, httpProxy: address.trim() });
+      if (changed || opened) void saveProxy({ enabled: true, httpProxy: address.trim() });
     }}>
       <div className="settings-chat-options">
         <div className="settings-chat-option settings-chat-switch-option">
           <h3 className="settings-general-heading">{label}</h3>
           <ConfigDetailActions>
-            {checked && changed && (
+            {checked && (changed || opened) && (
               <ConfigButton type="submit" size="small" disabled={saving}>
                 {t("i18n.save")}
               </ConfigButton>

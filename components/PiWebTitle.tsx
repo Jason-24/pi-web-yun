@@ -9,13 +9,13 @@ export const BRAND_TEXT = "PI-YUN";
 
 interface Props {
   canCreate?: boolean;
-  onNewSession?: () => void;
+  onNewSession?: (opener: HTMLElement | null) => void;
   onOpenProject?: (opener: HTMLElement | null) => void;
   onOpenSettings?: () => void;
 }
 
 /** Desktop application menu; phones use the sidebar's Sessions/Files tabs. */
-export function PiWebTitle({ canCreate = false, onNewSession, onOpenProject, onOpenSettings }: Props) {
+export function PiWebTitle({ canCreate = true, onNewSession, onOpenProject, onOpenSettings }: Props) {
   const { t } = useI18n();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<SidebarMenuAnchor | null>(null);
@@ -25,7 +25,7 @@ export function PiWebTitle({ canCreate = false, onNewSession, onOpenProject, onO
     if (rect) setAnchor({ kind: "rect", rect, align: "start" });
   };
   const items: SidebarMenuItem[] = [
-    { type: "item", id: "new", label: t("i18n.newSession"), icon: <ComposeIcon size={16} />, disabled: !canCreate, onSelect: () => onNewSession?.() },
+    { type: "item", id: "new", label: t("i18n.newSession"), icon: <ComposeIcon size={16} />, disabled: !canCreate, onSelect: () => onNewSession?.(triggerRef.current) },
     { type: "item", id: "project", label: t("sidebar.openOtherProject"), icon: <FolderPlusIcon size={16} />, onSelect: () => onOpenProject?.(triggerRef.current) },
     ...(onOpenSettings ? [
       { type: "separator" as const, id: "settings-separator" },

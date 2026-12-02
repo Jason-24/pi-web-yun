@@ -163,11 +163,13 @@ function isSameOrInside(target: string, ancestor: string): boolean {
 function InlineNameInput({
   initial,
   isDir,
+  label,
   onSubmit,
   onCancel,
 }: {
   initial: string;
   isDir: boolean;
+  label: string;
   onSubmit: (name: string) => void;
   onCancel: () => void;
 }) {
@@ -193,9 +195,11 @@ function InlineNameInput({
     <input
       ref={inputRef}
       defaultValue={initial}
+      aria-label={label}
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         event.stopPropagation();
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Enter") { event.preventDefault(); finish(true); }
         if (event.key === "Escape") { event.preventDefault(); finish(false); }
       }}
@@ -207,7 +211,7 @@ function InlineNameInput({
 }
 
 /** The row a new folder is named in, at the top of its parent's entries. */
-function NewFolderRow({ directory, depth }: { directory: string; depth: number }) {
+function NewFolderRow({ directory, depth, t }: { directory: string; depth: number; t: Translate }) {
   const manage = useContext(FileManageContext);
   if (!manage || manage.creatingIn !== directory) return null;
   return (
@@ -217,6 +221,7 @@ function NewFolderRow({ directory, depth }: { directory: string; depth: number }
       <InlineNameInput
         initial=""
         isDir
+        label={t("files.newFolder")}
         onSubmit={(name) => manage.submitCreateFolder(directory, name)}
         onCancel={manage.cancelEdit}
       />
@@ -587,6 +592,7 @@ export function TreeNode({
           <InlineNameInput
             initial={node.name}
             isDir={node.isDir}
+            label={t("sidebar.rename")}
             onSubmit={(name) => manage.submitRename(node, name)}
             onCancel={manage.cancelEdit}
           />
@@ -736,7 +742,7 @@ export function TreeNode({
       )}
       {node.isDir && !pendingLinkTarget && (
         <Disclosure open={open}>
-          <NewFolderRow directory={node.fullPath} depth={depth + 1} />
+          <NewFolderRow directory={node.fullPath} depth={depth + 1} t={t} />
           {children.map((child) => (
             <TreeNode
               key={child.fullPath}
@@ -761,7 +767,7 @@ export function TreeNode({
           ))}
           {children.length === 0 && loaded && !loadError && (
             <div style={{ paddingLeft: 8 + (depth + 1) * 14, fontSize: 11, color: "var(--text-dim)", height: "var(--row-height-compact)", display: "flex", alignItems: "center" }}>
-              empty
+              {t("files.emptyFolder")}
             </div>
           )}
           {loadError && (
@@ -1114,7 +1120,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         .finally(() => { if (!controller.signal.aborted) setSearchLoading(false); });
     }, 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [cwd, searchEnabled, searchQuery]);
+  }, [cwd, refreshToken, searchEnabled, searchQuery]);
 
   // Focus the search input whenever the search panel opens.
   useEffect(() => {
@@ -1792,7 +1798,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         {hasSearchQuery && (
           <div style={{ paddingTop: 3 }}>
             {searchLoading && <div role="status" style={{ padding: "6px 2px", fontSize: 10, color: "var(--text-dim)" }}>{t("sidebar.searchingFiles")}</div>}
-            {!searchLoading && searchError && <div role="alert" style={{ padding: "6px 2px", fontSize: 10, color: "#f87171" }}>{t("i18n.networkError")}</div>}
+            {!searchLoading && searchError && <div role="alert" style={{ padding: "6px 2px", fontSize: 10, color: "var(--ansi-red)" }}>{t("i18n.networkError")}</div>}
             {!searchLoading && !searchError && searchPaths.length === 0 && <div style={{ padding: "6px 2px", fontSize: 10, color: "var(--text-dim)" }}>{t("sidebar.noMatchingFiles")}</div>}
             {!searchLoading && !searchError && searchPaths.length > 0 && (
               <div>
@@ -1882,15 +1888,35 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
         </div>
       )}
 
-      {searchAlwaysVisible && !hasSearchQuery && <div className="file-explorer-tree-heading"><FolderIcon size={14} /><span>{t("workbench.allFiles")}</span></div>}
+      {searchAlwaysVisible && !hasSearchQuery && (changesCollapsed || gitFiles.length === 0) && (
+        <div className="file-explorer-tree-heading"><FolderIcon size={14} /><span>{t("workbench.allFiles")}</span></div>
+      )}
       {(changesCollapsed || gitFiles.length === 0) && (!searchEnabled || !hasSearchQuery) && (
         <div style={{ padding: "2px 4px" }}>
           {loading ? (
             <div style={{ padding: "8px 12px", fontSize: 11, color: "var(--text-dim)" }}>{t("files.loading")}</div>
           ) : error ? (
-            <div style={{ padding: "8px 12px", fontSize: 11, color: "#f87171" }}>{error}</div>
+            <div role="alert" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 12px", fontSize: 11, color: "var(--ansi-red)" }}>
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{error}</span>
+              <button
+                type="button"
+                onClick={() => setTreeRefreshKey((k) => k + 1)}
+                style={{
+                  flexShrink: 0,
+                  padding: "2px 8px",
+                  fontSize: 11,
+                  borderRadius: 4,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text)",
+                  cursor: "pointer",
+                }}
+              >
+                {t("overview.retry")}
+              </button>
+            </div>
           ) : (
-            <NewFolderRow directory={cwd} depth={0} />
+            <NewFolderRow directory={cwd} depth={0} t={t} />
           )}
           {!loading && !error && (
             roots.map((node) => (

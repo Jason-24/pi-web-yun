@@ -19,6 +19,7 @@ import {
 import {
   ConfigAddSourcePanel,
   ConfigButton,
+  ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailActions,
   ConfigDetailGrid,
@@ -563,6 +564,7 @@ export function PluginsConfig({
   onReloaded,
   embedded = false,
   trust,
+  onTrustProject,
 }: {
   cwd: string;
   sessionId: string | null;
@@ -571,6 +573,8 @@ export function PluginsConfig({
   embedded?: boolean;
   /** The page's trust status for `cwd`; a new decision loads the list again. */
   trust?: ProjectTrustStatus | null;
+  /** Opens the page's project trust dialog, as MCP and Skills do. */
+  onTrustProject?: () => void;
 }) {
   const { t } = useI18n();
   const [data, setData] = useState<PluginsResponse | null>(null);
@@ -583,6 +587,7 @@ export function PluginsConfig({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<PluginPackageInfo | null>(null);
   // What the last group switch left undone, shown under that scope's heading.
   const [groupStatus, setGroupStatus] = useState<{ scope: PluginScope; error?: string; note?: string } | null>(null);
   const [updateStatuses, setUpdateStatuses] = useState<Record<string, PluginUpdateResult>>({});
@@ -877,7 +882,13 @@ export function PluginsConfig({
   return (
     <ConfigPanelShell embedded={embedded} title={t("common.plugins")} subtitle={shortenPath(cwd)} closeLabel={t("i18n.close")} onClose={onClose}>
 
-        {!projectResourcesLoaded && <ConfigTrustNotice message={t("trust.pluginsNotLoaded")} />}
+        {!projectResourcesLoaded && (
+          <ConfigTrustNotice
+            message={t("trust.pluginsNotLoaded")}
+            trustLabel={t("mcp.trust.trustButton")}
+            onTrust={trust?.requiresTrust && !trust.trusted ? onTrustProject : undefined}
+          />
+        )}
 
         <ConfigSplitView>
           <ConfigSidebar>
@@ -1017,7 +1028,13 @@ export function PluginsConfig({
                 updateStatus={updateStatuses[packageKey(selectedPackage)]}
                 checkingUpdate={checkingUpdates.has(packageKey(selectedPackage))}
                 updateError={updateError}
-                onAction={runAction}
+                onAction={(action, pkg) => {
+                  if (action === "remove") {
+                    setPendingRemove(pkg);
+                    return;
+                  }
+                  void runAction(action, pkg);
+                }}
                 onCheckUpdate={() => void checkForUpdates(selectedPackage)}
                 onReloadSession={reloadSession}
               />
@@ -1067,6 +1084,20 @@ export function PluginsConfig({
              {t("i18n.refresh")}
           </ConfigButton>
         </ConfigFooter>
+        {pendingRemove && (
+          <ConfigConfirmDialog
+            heading={t("plugins.removeConfirmTitle", { name: pendingRemove.source })}
+            body={t("plugins.removeConfirmBody", { source: pendingRemove.source })}
+            cancelLabel={t("i18n.cancel")}
+            confirmLabel={t("i18n.remove")}
+            onCancel={() => setPendingRemove(null)}
+            onConfirm={() => {
+              const target = pendingRemove;
+              setPendingRemove(null);
+              void runAction("remove", target);
+            }}
+          />
+        )}
     </ConfigPanelShell>
   );
 }

@@ -526,9 +526,10 @@ test("the favicon counts sessions that finished while the tab was hidden (#1484)
 });
 
 test("every way of opening a session reveals its row through one effect keyed on the selected id (#1595)", () => {
-  const effect = between("const mainTreeShown = ", "\n  // Fork (the row menu's F)");
-  // The tree is on the page: its tab (or no tabs), no archive view and no search results over it.
-  assert.match(effect, /\(stacked \|\| sidebarTab === "sessions"\)\s+&& !archiveView\s+&& !\(sessionSearchOpen && sessionSearchQuery\.trim\(\) !== ""\)/);
+  const effect = between("const sessionsShown = ", "\n  // Fork (the row menu's F)");
+  // The tree is on the page: docked files, below-sessions layout or its tab, with no archive view or search results over it.
+  assert.match(effect, /const sessionsShown = filesDocked \|\| stacked \|\| sidebarTab === "sessions";/);
+  assert.match(effect, /const mainTreeShown = sessionsShown\s+&& !archiveView\s+&& !\(sessionSearchOpen && sessionSearchQuery\.trim\(\) !== ""\);/);
   // A new selection is noted once, and revealed once when the tree can show it.
   assert.match(effect, /if \(selectedSessionId !== openRevealSessionIdRef\.current\) \{/);
   assert.match(effect, /if \(!sessionId \|\| loading \|\| !uiStateLoaded \|\| !sidebarPrefsRestored \|\| !mainTreeShown\) return;\n    openRevealRef\.current = null;/);
@@ -549,4 +550,21 @@ test("every way of opening a session reveals its row through one effect keyed on
   assert.match(fork, /openRevealFocusRef\.current = \{\s+sessionId: forked\.id,/);
   // Only the open session's effect and a moved group ask the main tree for a row.
   assert.equal(source.match(/\bsetTreeReveal\(\{/g)?.length, 2);
+});
+
+test("docked desktop files reveal through onRevealFiles without flipping sidebarTab and keep list mode in view", () => {
+  const toggleList = between("const handleToggleListMode = () => {", "\n  const handleToggleRecentSection");
+  assert.match(toggleList, /const listInView = sessionsShown && !archiveView;/);
+  const reveal = callbackBody("revealFiles");
+  assert.match(reveal, /if \(filesDocked\)/);
+  assert.match(reveal, /onRevealFiles\?\.\(\)/);
+});
+
+test("New chat stays actionable with no project selected and FileExplorer refreshes search and hides All files in Changes view", () => {
+  const html = render({ selectedCwd: null });
+  const newButton = html.match(/<button type="button" class="sidebar-new-button"[^>]*>/)?.[0] ?? "";
+  assert.ok(newButton, "new chat button renders");
+  assert.doesNotMatch(newButton, /\bdisabled\b/, "new chat opens the folder picker when no project is active");
+  assert.match(explorerSource, /\[cwd, refreshToken, searchEnabled, searchQuery\]/);
+  assert.match(explorerSource, /searchAlwaysVisible && !hasSearchQuery && \(changesCollapsed \|\| gitFiles\.length === 0\)/);
 });

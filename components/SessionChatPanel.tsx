@@ -25,12 +25,14 @@ export function SessionChatPanel({ sessionId, running, ...chatProps }: Props) {
   const { t } = useI18n();
   const [info, setInfo] = useState<SessionInfo | null>(null);
   const [state, setState] = useState<"loading" | "missing" | "error">("loading");
+  const [retryNonce, setRetryNonce] = useState(0);
   // Edit from here, dropped files and a failed send's text all reach the composer through this.
   const chatInputRef = useRef<ChatInputHandle | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     let retry: ReturnType<typeof setTimeout> | undefined;
+    setState("loading");
     const load = async () => {
       try {
         const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { signal: controller.signal, cache: "no-store" });
@@ -51,14 +53,23 @@ export function SessionChatPanel({ sessionId, running, ...chatProps }: Props) {
       controller.abort();
       clearTimeout(retry);
     };
-  }, [sessionId, running]);
+  }, [sessionId, running, retryNonce]);
 
   if (info) {
     return <ChatWindow {...chatProps} session={info} sessionRunning={running} newSessionCwd={null} newSessionDraftKey={null} chatInputRef={chatInputRef} panel />;
   }
   return (
-    <div role={state === "error" ? "alert" : undefined} style={{ padding: "24px 16px", color: "var(--text-dim)", fontSize: 12, textAlign: "center" }}>
-      {t(state === "loading" || running ? "sessionPanel.loading" : state === "missing" ? "sessionPanel.missing" : "sessionPanel.error")}
+    <div role={state === "error" ? "alert" : undefined} style={{ padding: "24px 16px", color: "var(--text-dim)", fontSize: 12, textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+      <span>{t(state === "loading" || running ? "sessionPanel.loading" : state === "missing" ? "sessionPanel.missing" : "sessionPanel.error")}</span>
+      {state === "error" && !running && (
+        <button
+          type="button"
+          onClick={() => setRetryNonce((n) => n + 1)}
+          style={{ padding: "4px 10px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg-panel)", color: "var(--text)", fontSize: 12, cursor: "pointer" }}
+        >
+          {t("overview.retry")}
+        </button>
+      )}
     </div>
   );
 }

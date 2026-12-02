@@ -21,3 +21,30 @@ test("signing out removes the stored drafts once the server signed out", async (
 test("the login page returns only to a destination safeLoginDestination() accepts", () => {
   assert.match(loginSource, /safeLoginDestination\(destination, window\.location\.origin\)/);
 });
+
+test("SettingsPanel tracks dirty editors and confirms before discarding on close", async () => {
+  const panelSource = (await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  const uiSource = (await readFile(new URL("./SettingsUi.tsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  assert.match(panelSource, /<ModelsConfig[^>]*onDirtyChange=\{onModelsDirtyChange\}/);
+  assert.match(panelSource, /<AgentsConfig[^>]*onDirtyChange=\{onAgentsDirtyChange\}/);
+  assert.match(panelSource, /<McpConfig[^>]*onDirtyChange=\{onMcpDirtyChange\}/);
+  assert.match(panelSource, /<PluginsConfig[^>]*onTrustProject=\{onOpenTrustDialog\}/);
+  assert.match(panelSource, /listenForPanelEscape\(document, requestClose\)/);
+  assert.match(panelSource, /\{confirmClose && \(\s*<ConfigConfirmDialog/);
+  assert.match(uiSource, /export function ConfigConfirmDialog/);
+  assert.match(uiSource, /listenForStackedDialogEscape\(document, \(\) => cancelRef\.current\(\)\)/);
+});
+
+test("mobile modal dialogs use the tracked app viewport height and FileExplorer guards IME with error retry", async () => {
+  const globalsCss = (await readFile(new URL("../app/globals.css", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  const fileExplorerSource = (await readFile(new URL("./FileExplorer.tsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+
+  assert.match(cssSource, /\.config-panel-root\.is-modal > \.config-panel-surface \{[^}]*var\(--app-viewport-height, 100dvh\)/);
+  assert.match(cssSource, /\.settings-dialog-surface \{[^}]*var\(--app-viewport-height, 100dvh\)/);
+  assert.match(globalsCss, /\.image-preview-dialog \{[^}]*height: var\(--app-viewport-height, 100dvh\);/);
+  assert.match(globalsCss, /\.mermaid-zoom-dialog \{[^}]*height: var\(--app-viewport-height, 100dvh\);/);
+
+  assert.match(fileExplorerSource, /event\.nativeEvent\.isComposing \|\| event\.keyCode === 229/);
+  assert.match(fileExplorerSource, /aria-label=\{label\}/);
+  assert.match(fileExplorerSource, /role="alert"[\s\S]*setTreeRefreshKey\(\(k\) => k \+ 1\)[\s\S]*t\("overview\.retry"\)/);
+});

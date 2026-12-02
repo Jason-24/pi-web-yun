@@ -44,3 +44,14 @@ test("overflowing tabs keep the whole bar: the strip has no scrollbar", () => {
   assert.equal(tab.height, undefined);
   assert.equal(tab["align-items"], "center");
 });
+
+test("TabBar advertises keyboard shortcuts, guards IME, and restores sibling focus on keyboard close", async () => {
+  const reorderable = renderTabBar(2, () => {});
+  assert.match(reorderable, /aria-keyshortcuts="Alt\+ArrowLeft Alt\+ArrowRight Delete"/);
+  const fixed = renderTabBar(2);
+  assert.match(fixed, /aria-keyshortcuts="Delete"/);
+  const source = (await readFile(new URL("./TabBar.tsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  assert.match(source, /event\.nativeEvent\.isComposing \|\| event\.keyCode === 229/);
+  assert.match(source, /closeTabWithFocus\(tab\.id, true\)/);
+  assert.match(source, /closeTabWithFocus\(tab\.id, e\.detail === 0\)/);
+});

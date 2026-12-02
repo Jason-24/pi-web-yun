@@ -11,7 +11,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, autoGrowTextarea, scrollTextareaCaretIntoView, canClearBuiltinCommandInput, canRestoreUserMessage, canRunBuiltinSlashCommandWhileStreaming, cycleListIndex, filterModelOptions, getUpwardMenuMaxHeight, getUserMessageText, getUserMessageDraftImages, isExactSlashCommand, isRunEndStrayClick, modelSupportsImageInput, offersBuiltinSlashCommandWhileStreaming, replaceLinksWithMarkdown, readImageFile, replaceTextareaRange, stacksComposerLayout, submitsSlashCommandOnEnter } = await jiti.import("./ChatInput.tsx");
+const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, RUN_END_CLICK_GUARD_MS, autoGrowTextarea, scrollTextareaCaretIntoView, canClearBuiltinCommandInput, canRestoreUserMessage, canRunBuiltinSlashCommandWhileStreaming, cycleListIndex, filterModelOptions, followUpShortcutNeedsModifier, getUpwardMenuMaxHeight, getUserMessageText, getUserMessageDraftImages, isExactSlashCommand, isRunEndStrayClick, modelSupportsImageInput, offersBuiltinSlashCommandWhileStreaming, replaceLinksWithMarkdown, readImageFile, replaceTextareaRange, stacksComposerLayout, submitsSlashCommandOnEnter } = await jiti.import("./ChatInput.tsx");
 const { isBareMcpCommand } = await jiti.import("@/lib/mcp-command");
 const { withSessionReferences } = await jiti.import("@/lib/session-reference-target");
 const { ModelSelector } = await jiti.import("./ModelSelector.tsx");
@@ -1225,4 +1225,76 @@ test("a programmatic caret at the end scrolls an overflowing box to its bottom, 
   const mid = fake("many\nlines", 3, 320);
   scrollTextareaCaretIntoView(mid);
   assert.equal(mid.scrollTop, 0, "a mid-text caret leaves the scroll alone");
+});
+
+test("keeps Stop and Stop compaction inside the submit area instead of the collapsible options menu", () => {
+  const streamingHtml = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {}, onSteer() {}, onFollowUp() {}, isStreaming: true,
+    })),
+  );
+  const submitIndex = streamingHtml.indexOf('class="chat-composer-submit"');
+  assert.ok(submitIndex > 0, "submit region renders");
+  assert.doesNotMatch(streamingHtml.slice(0, submitIndex), /chat-composer-stop/, "Stop is not hidden inside chat-composer-options-list");
+  assert.match(streamingHtml.slice(submitIndex), /class="chat-composer-run-button chat-composer-stop"/, "Stop lives in chat-composer-submit");
+
+  const compactingHtml = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onCompact() {}, onAbortCompaction() {}, isCompacting: true,
+    })),
+  );
+  const compactSubmitIndex = compactingHtml.indexOf('class="chat-composer-submit"');
+  assert.ok(compactSubmitIndex > 0);
+  assert.doesNotMatch(compactingHtml.slice(0, compactSubmitIndex), /aria-label="Stop compaction"/);
+  assert.match(compactingHtml.slice(compactSubmitIndex), /aria-label="Stop compaction"/);
+});
+
+test("reflects Ctrl/Cmd+Enter mode in the follow-up button shortcut hint", () => {
+  assert.equal(followUpShortcutNeedsModifier(false, "enter"), false);
+  assert.equal(followUpShortcutNeedsModifier(false, "ctrlEnter"), true);
+  assert.equal(followUpShortcutNeedsModifier(true, "enter"), true);
+  assert.equal(followUpShortcutNeedsModifier(true, "ctrlEnter"), true);
+  const chatInputSource = readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8");
+  assert.match(chatInputSource, /const followUpNeedsModifier = followUpShortcutNeedsModifier\(isMobile, enterSendMode\);/);
+  assert.match(chatInputSource, /followUpNeedsModifier \? "Ctrl\/Cmd\+" : ""/);
+  assert.match(chatInputSource, /aria-keyshortcuts=\{followUpNeedsModifier \? "Control\+Alt\+Enter Meta\+Alt\+Enter" : "Alt\+Enter"\}/);
+});
+
+test("enables the Send button when only session references are attached", () => {
+  const draftKey = "test-reference-only-send";
+  setDraft(draftKey, {
+    value: "",
+    images: [],
+    references: [{ id: "ref-1", title: "Previous chat" }],
+  });
+  try {
+    const html = renderToStaticMarkup(
+      React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+        draftKey, onSend() {},
+      })),
+    );
+    const sendTag = html.match(/<button[^>]*class="chat-composer-send"[^>]*>/)?.[0] ?? "";
+    assert.ok(sendTag, "send button renders");
+    assert.doesNotMatch(sendTag, /\bdisabled\b/, "reference-only draft can be sent by clicking Send");
+  } finally {
+    clearDraft(draftKey);
+  }
+});
+
+test("guards history editing against pending references and renders an explicit cancelable banner", () => {
+  assert.equal(canRestoreUserMessage("", 0, 0, 0), true);
+  assert.equal(canRestoreUserMessage("", 0, 0, 1), false);
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {},
+      editingHistory: true,
+      onCancelEdit() {},
+      isStreaming: true,
+      onAbort() {},
+      aborting: true,
+    })),
+  );
+  assert.match(html, /Editing an earlier message — sending will branch from here/);
+  assert.match(html, /class="chat-composer-run-button chat-composer-stop"[^>]*disabled=""/);
+  assert.match(html, /aria-busy="true"/);
 });

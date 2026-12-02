@@ -38,7 +38,7 @@ import { SkillsConfig } from "./SkillsConfig";
 import { AgentsConfig } from "./AgentsConfig";
 import { PluginsConfig } from "./PluginsConfig";
 import { McpConfig } from "./McpConfig";
-import { ConfigButton, ConfigDetailNavigationContext, ConfigSwitch, type ConfigDetailNavigation } from "./SettingsUi";
+import { ConfigButton, ConfigConfirmDialog, ConfigDetailNavigationContext, ConfigSwitch, type ConfigDetailNavigation } from "./SettingsUi";
 import { FontSettings } from "./FontSettings";
 import { HttpProxyForm } from "./HttpProxyForm";
 import { readJsonOrThrow } from "@/lib/fetch-json";
@@ -273,14 +273,14 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
     setPushStatus(null);
     try {
       if (typeof window === "undefined" || !("Notification" in window)) {
-        throw new Error("unsupported or not permitted");
+        throw new Error(t("settings.pushUnsupportedOrDenied"));
       }
       const permission = Notification.permission === "default"
         ? await Notification.requestPermission()
         : Notification.permission;
-      if (permission !== "granted") throw new Error("unsupported or not permitted");
+      if (permission !== "granted") throw new Error(t("settings.pushUnsupportedOrDenied"));
       const ok = await setupPushSubscription(locale);
-      if (!ok) throw new Error("unsupported or not permitted");
+      if (!ok) throw new Error(t("settings.pushUnsupportedOrDenied"));
       setPushStatus({ kind: "ok", message: t("settings.pushRegistered") });
     } catch (cause) {
       setPushStatus({ kind: "error", message: `${t("settings.pushRegisterFailed")} ${errorMessage(cause)}` });
@@ -529,6 +529,12 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
           )}
         </section>
       )}
+      {!shellSettings && shellError && (
+        <section className="settings-general-section">
+          <h3 className="settings-general-heading">{t("settings.builtinTools")}</h3>
+          <p role="alert" className="settings-general-error">{shellError}</p>
+        </section>
+      )}
 
       <section className="settings-general-section">
         <HttpProxyForm label={t("settings.httpProxy")} />
@@ -744,6 +750,22 @@ export function SettingsPanel({
     dropHistory();
     closeSettings();
   }, [closeSettings, dropHistory]);
+  const dirtySectionsRef = useRef<Set<SettingsSection>>(new Set());
+  const [confirmClose, setConfirmClose] = useState(false);
+  const reportDirty = useCallback((id: SettingsSection, dirty: boolean) => {
+    if (dirty) dirtySectionsRef.current.add(id);
+    else dirtySectionsRef.current.delete(id);
+  }, []);
+  const onModelsDirtyChange = useCallback((dirty: boolean) => reportDirty("models", dirty), [reportDirty]);
+  const onAgentsDirtyChange = useCallback((dirty: boolean) => reportDirty("agents", dirty), [reportDirty]);
+  const onMcpDirtyChange = useCallback((dirty: boolean) => reportDirty("mcp", dirty), [reportDirty]);
+  const requestClose = useCallback(() => {
+    if (dirtySectionsRef.current.size > 0) {
+      setConfirmClose(true);
+      return;
+    }
+    onClose();
+  }, [onClose]);
   const sectionLabel = sections.find((item) => item.id === section)?.label ?? t("settings.title");
   // Named by the detail's active row (ConfigSidebarItem); none until one reports.
   const [detailTitle, setDetailTitle] = useState<string | null>(null);
@@ -765,7 +787,7 @@ export function SettingsPanel({
   // Bubble phase, unless something nearer handled the key. The trust dialog,
   // which opens above Settings, takes Escape in the capture phase and stops it,
   // so one Escape closes that dialog and leaves Settings open.
-  useEffect(() => listenForPanelEscape(document, onClose), [onClose]);
+  useEffect(() => listenForPanelEscape(document, requestClose), [requestClose]);
 
   // Focus moves into Settings as it opens and back to what had it once it closes. Left
   // on the chat composer (a bare /mcp opens Settings from there), Escape would reach the
@@ -819,7 +841,7 @@ export function SettingsPanel({
       onClick={(event) => {
         const pressedBackdrop = backdropPressRef.current;
         backdropPressRef.current = false;
-        if (!embedded && pressedBackdrop && event.target === event.currentTarget) onClose();
+        if (!embedded && pressedBackdrop && event.target === event.currentTarget) requestClose();
       }}
       className={`settings-dialog-backdrop${embedded ? " is-embedded" : ""}`}
     >
@@ -868,7 +890,7 @@ export function SettingsPanel({
             })}
             <span ref={indicatorRef} className="settings-section-indicator" aria-hidden="true" />
           </nav>
-          <button type="button" onClick={onClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close">×</button>
+          <button type="button" onClick={requestClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close">×</button>
         </div>
 
         <main ref={mainRef} className="settings-dialog-main">
@@ -904,17 +926,31 @@ export function SettingsPanel({
           )}
           <ConfigDetailNavigationContext.Provider value={detailNavigation}>
           {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} />)}
-          {sectionHost("models", <ModelsConfig embedded cwd={cwd} onClose={onClose} />)}
+          {sectionHost("models", <ModelsConfig embedded cwd={cwd} onDirtyChange={onModelsDirtyChange} onClose={requestClose} />)}
           {/* Visited sections stay mounted, so the ones whose answer depends on trust take the page's
               status and load again in place when trusting from Settings › MCP changes it. */}
-          {cwd && sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onClose={onClose} />)}
-          {cwd && sectionHost("agents", <AgentsConfig embedded key={cwd} cwd={cwd} sessionId={sessionId} trust={projectTrust} onClose={onClose} onReloaded={onSessionReloaded} />)}
-          {cwd && sectionHost("plugins", <PluginsConfig embedded key={cwd} cwd={cwd} sessionId={sessionId} trust={projectTrust} onClose={onClose} onReloaded={onSessionReloaded} />)}
+          {cwd && sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onClose={requestClose} />)}
+          {cwd && sectionHost("agents", <AgentsConfig embedded key={cwd} cwd={cwd} sessionId={sessionId} trust={projectTrust} onDirtyChange={onAgentsDirtyChange} onClose={requestClose} onReloaded={onSessionReloaded} />)}
+          {cwd && sectionHost("plugins", <PluginsConfig embedded key={cwd} cwd={cwd} sessionId={sessionId} trust={projectTrust} onTrustProject={onOpenTrustDialog} onClose={requestClose} onReloaded={onSessionReloaded} />)}
           {/* No project needed: the global mcp.json is listed alone, and a project adds its group. */}
-          {sectionHost("mcp", <McpConfig embedded key={cwd ?? ""} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onProjectTrustChanged={onProjectTrustChanged} onClose={onClose} />)}
+          {sectionHost("mcp", <McpConfig embedded key={cwd ?? ""} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onProjectTrustChanged={onProjectTrustChanged} onDirtyChange={onMcpDirtyChange} onClose={requestClose} />)}
           </ConfigDetailNavigationContext.Provider>
         </main>
       </div>
+      {confirmClose && (
+        <ConfigConfirmDialog
+          heading={t("settings.unsavedTitle")}
+          body={t("settings.unsavedHint")}
+          cancelLabel={t("settings.keepEditing")}
+          confirmLabel={t("settings.discardAndClose")}
+          onCancel={() => setConfirmClose(false)}
+          onConfirm={() => {
+            setConfirmClose(false);
+            dirtySectionsRef.current.clear();
+            onClose();
+          }}
+        />
+      )}
     </div>
   );
 }

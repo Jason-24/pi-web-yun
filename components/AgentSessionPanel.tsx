@@ -355,7 +355,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
             }}>{t("collaboration.more")}</button>}
         </div>
         {confirmingId === inspected.id && <div ref={confirmRef} className={styles.confirm} onKeyDown={event => {
-          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelDelete(); }
+          if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); cancelDelete(); }
         }}><DeleteConfirm label={t("sidebar.deleteSession", { title })} deleteLabel={t("sidebar.delete")} cancelLabel={t("sidebar.cancel")}
             onConfirm={() => { void deleteSideChat(inspected.id); }} onCancel={cancelDelete} /></div>}
       </section>

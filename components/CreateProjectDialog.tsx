@@ -35,6 +35,7 @@ export function CreateProjectDialog({ projects, initialPath, onCancel, onCreate 
   const [error, setError] = useState<string | null>(null);
   const nameEdited = useRef(false);
   const pending = useRef(false);
+  const backdropPressRef = useRef(false);
   const latest = useRef({ browsing, onCancel });
   latest.current = { browsing, onCancel };
 
@@ -115,9 +116,20 @@ export function CreateProjectDialog({ projects, initialPath, onCancel, onCreate 
   const validName = Boolean(projectDisplayName(name));
   if (!portalTarget) return null;
   return createPortal(<>
-    <div className={styles.backdrop} onClick={event => {
-      if (event.target === event.currentTarget && !pending.current) onCancel();
-    }}>
+    <div
+      className={styles.backdrop}
+      onPointerDown={(event) => {
+        backdropPressRef.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        const pressedBackdrop = backdropPressRef.current;
+        backdropPressRef.current = false;
+        if (pressedBackdrop && event.target === event.currentTarget && !pending.current) onCancel();
+      }}
+      onPointerCancel={() => {
+        backdropPressRef.current = false;
+      }}
+    >
       <div ref={panelRef} className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={titleId}
         aria-busy={busy} tabIndex={-1} inert={browsing} aria-hidden={browsing || undefined}
         onKeyDown={event => {

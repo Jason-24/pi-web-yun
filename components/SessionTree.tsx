@@ -1055,6 +1055,30 @@ const PlainRowView = memo(function PlainRowView({
           <HistoryIcon size={14} strokeWidth={2} className="session-tree-section-icon" />
           <span className="session-tree-section-label">{t("sidebar.recents")}</span>
           <span className="session-tree-section-count">{row.count}</span>
+          {row.collapsed && row.running > 0 && (
+            <span
+              className="session-tree-pinned-dot is-running"
+              role="img"
+              title={t("sidebar.agentRunning")}
+              aria-label={`${t("sidebar.agentRunning")} (${row.running})`}
+            />
+          )}
+          {row.collapsed && row.awaiting > 0 && (
+            <span
+              className="session-tree-pinned-dot is-awaiting"
+              role="img"
+              title={t("sidebar.agentAwaitingInput")}
+              aria-label={`${t("sidebar.agentAwaitingInput")} (${row.awaiting})`}
+            />
+          )}
+          {row.collapsed && row.unread > 0 && (
+            <span
+              className="session-tree-pinned-dot is-unread"
+              role="img"
+              title={t("sidebar.newSessionActivity")}
+              aria-label={`${t("sidebar.newSessionActivity")} (${row.unread})`}
+            />
+          )}
           {row.count > 0 && <ChevronIcon size={12} className={`session-tree-chevron session-tree-disclosure-chevron${row.collapsed ? "" : " is-open"}`} />}
         </button> : <>
           <span role="heading" aria-level={2}>{t("sidebar.projects")}</span>

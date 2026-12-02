@@ -19,17 +19,27 @@ export function PanelToolIcon({ tool, size = 20 }: { tool: PanelTool | "launcher
   </svg>;
 }
 
-const TOOLS: { tool: PanelTool; label: string; shortcut: string }[] = [
-  { tool: "changes", label: "panel.changes", shortcut: "Ctrl+Shift+G" },
-  { tool: "terminal", label: "panel.terminal", shortcut: "Ctrl+`" },
-  { tool: "side", label: "sideChat.title", shortcut: "Ctrl+Alt+S" },
-  { tool: "files", label: "panel.files", shortcut: "Ctrl+P" },
+const TOOLS: { tool: PanelTool; label: string; shortcut: string; macShortcut: string }[] = [
+  { tool: "changes", label: "panel.changes", shortcut: "Ctrl+Shift+G", macShortcut: "⌘⇧G" },
+  { tool: "terminal", label: "panel.terminal", shortcut: "Ctrl+`", macShortcut: "⌘`" },
+  { tool: "side", label: "sideChat.title", shortcut: "Ctrl+Alt+S", macShortcut: "⌘⌥S" },
+  { tool: "files", label: "panel.files", shortcut: "Ctrl+P", macShortcut: "⌘P" },
 ];
+
+function useIsApplePlatform() {
+  const [apple, setApple] = useState(false);
+  useEffect(() => {
+    const platform = typeof navigator !== "undefined" ? (navigator.platform || navigator.userAgent) : "";
+    if (/mac|iphone|ipad|ipod/i.test(platform)) setApple(true);
+  }, []);
+  return apple;
+}
 
 export function PanelToolLauncher({ cwd, sideDisabled, onOpen }: {
   cwd: string | null; sideDisabled: string | null; onOpen(tool: PanelTool): void | Promise<string | null>;
 }) {
   const { t } = useI18n();
+  const isApple = useIsApplePlatform();
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,9 +62,9 @@ export function PanelToolLauncher({ cwd, sideDisabled, onOpen }: {
   return <div className="panel-tool-launcher" aria-label={t("panel.tools")}>
     <header><h2>{t("panel.tools")}</h2>{cwd && <p title={cwd}>{getFileName(cwd) || cwd}</p>}</header>
     <div className="panel-tool-grid">
-      {TOOLS.map(({ tool, label, shortcut }) => <div key={tool}>
+      {TOOLS.map(({ tool, label, shortcut, macShortcut }) => <div key={tool}>
         <button type="button" data-panel-tool={tool} disabled={pending || !cwd || (tool === "side" && Boolean(sideDisabled))} onClick={() => void open(tool)}>
-          <PanelToolIcon tool={tool} /><span>{t(label)}</span><kbd>{shortcut}</kbd>
+          <PanelToolIcon tool={tool} /><span>{t(label)}</span><kbd>{isApple ? macShortcut : shortcut}</kbd>
         </button>
         {tool === "side" && sideDisabled && <p className="panel-tool-unavailable">{sideDisabled}</p>}
       </div>)}
@@ -127,9 +137,9 @@ export function PanelChanges({ cwd, refreshKey, onOpenFile }: { cwd: string; ref
   }, [cwd, refreshKey, reload]);
   const files = state.data?.files ?? [];
   return <section className="panel-changes" aria-label={t("panel.changes")}>
-    <header><h2>{t("panel.changes")}</h2><button type="button" onClick={() => setReload(value => value + 1)}>{t("overview.refresh")}</button></header>
+    <header><h2>{t("panel.changes")}</h2><button type="button" onClick={() => setReload(value => value + 1)}>{t("sidebar.refresh")}</button></header>
     <p>{t("overview.changesHint")}</p>
-    {state.error ? <p role="alert">{t("overview.loadFailed")} <button onClick={() => setReload(value => value + 1)}>{t("overview.retry")}</button></p>
+    {state.error ? <p role="alert">{t("panel.changesLoadFailed")} <button onClick={() => setReload(value => value + 1)}>{t("overview.retry")}</button></p>
       : !state.data ? <p role="status">{t("overview.loading")}</p>
         : !state.data.isGitRepository ? <p>{t("overview.notGit")}</p>
           : !files.length ? <p>{t("overview.noChanges")}</p>

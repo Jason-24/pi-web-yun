@@ -253,20 +253,39 @@ export function mergeRestoredSubmissionText(submitted: string, current: string):
   return `${submitted}\n\n${current}`;
 }
 
+function mergeDraftReferences(
+  first?: SessionReferenceTarget[],
+  second?: SessionReferenceTarget[],
+): SessionReferenceTarget[] | undefined {
+  if (!first?.length && !second?.length) return undefined;
+  const seen = new Set<string>();
+  const merged: SessionReferenceTarget[] = [];
+  for (const reference of [...(first ?? []), ...(second ?? [])]) {
+    if (seen.has(reference.id)) continue;
+    seen.add(reference.id);
+    merged.push({ ...reference });
+  }
+  return merged.length > 0 ? merged : undefined;
+}
+
 export function mergeRestoredSubmissionDraft(
   submittedText: string,
   submittedImages: ChatDraftImage[] | undefined,
   currentText: string,
   currentImages: ChatDraftImage[],
+  submittedReferences?: SessionReferenceTarget[],
+  currentReferences?: SessionReferenceTarget[],
 ): ChatDraft {
   const images = [...(submittedImages ?? []), ...currentImages]
     .filter(isBase64ImageWithinLimits)
     .slice(0, MAX_ATTACHED_IMAGES)
     .map(({ data, mimeType }) => ({ data, mimeType }));
+  const references = mergeDraftReferences(submittedReferences, currentReferences);
 
   return {
     value: mergeRestoredSubmissionText(submittedText, currentText),
     images,
+    ...(references ? { references } : {}),
   };
 }
 
@@ -281,6 +300,8 @@ export function restoreDraftSubmission(
     images,
     current.value,
     current.images,
+    undefined,
+    current.references,
   );
   setDraft(key, restored);
   return restored;
@@ -302,7 +323,7 @@ export function rekeyDraft(
   if (!previous) return next;
 
   const merged = next
-    ? mergeRestoredSubmissionDraft(next.value, next.images, previous.value, previous.images)
+    ? mergeRestoredSubmissionDraft(next.value, next.images, previous.value, previous.images, next.references, previous.references)
     : previous;
   setDraft(nextKey, merged);
   return cloneDraft(merged);

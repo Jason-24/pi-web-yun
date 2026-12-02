@@ -401,7 +401,7 @@ export interface ChatInputHandle {
   setText: (text: string) => void;
   pasteText: (text: string) => void;
   insertIfEmpty: (content: string) => void;
-  replaceMessage: (message: UserMessage) => void;
+  replaceMessage: (message: UserMessage) => boolean | void;
   prependText: (text: string) => void;
   addImages: (files: File[]) => void;
   rekeyDraft: (previousKey: string, nextKey: string) => void;
@@ -777,16 +777,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (sid && !getDraft(sid)) setPendingHistoryEdit(sid, null);
     return (sid && pendingHistoryEdits.get(sid)) || null;
   });
+  const [aborting, setAborting] = useState(false);
+  const abortingRef = useRef(false);
   const setEdit = useCallback((entryId: string | null) => {
     if (!session?.id) return;
     setPendingHistoryEdit(session.id, entryId);
     setEditEntryId(entryId);
   }, [session?.id]);
-  const handleEditContent = useCallback((message: UserMessage, entryId: string) => {
-    if (!session?.id) return;
-    opts.chatInputRef?.current?.replaceMessage(message);
-    setEdit(entryId);
-  }, [opts.chatInputRef, session?.id, setEdit]);
   const cancelEdit = useCallback(() => setEdit(null), [setEdit]);
 
   const sessionStats = useMemo(() => {
@@ -1012,6 +1009,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     });
     return await flight;
   }, [applyLiveUsage, setToolPresetState, syncLiveModel]);
+
+  const retryLoad = useCallback(() => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    setError(null);
+    void loadSession(sid, true, true, { force: true });
+  }, [loadSession]);
 
   const loadContext = useCallback(async (sid: string, leafId: string | null, before?: string | null, options?: { tail?: number; signal?: AbortSignal }) => {
     try {
@@ -1518,6 +1522,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const translateRef = useRef(opts.t);
   translateRef.current = opts.t;
   const translate = useCallback((key: string, params?: TranslationParams) => translateRef.current(key, params), []);
+  const handleEditContent = useCallback((message: UserMessage, entryId: string) => {
+    if (!session?.id) return;
+    if (opts.chatInputRef?.current?.replaceMessage(message) === false) {
+      addNotice({ type: "warning", message: translate("chat.editDraftConflict") });
+      return;
+    }
+    setEdit(entryId);
+  }, [addNotice, opts.chatInputRef, session?.id, setEdit, translate]);
   // A steer or follow-up whose request failed without the server's refusal (the
   // network dropped, a proxy answered) may still have been accepted. Its text
   // goes back to the composer all the same (restoreSubmission merges it in front
@@ -2576,27 +2588,36 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const handleAbort = useCallback(async () => {
     const sid = sessionIdRef.current;
-    if (!sid) return;
-    // Beside a run, Stop stops the run first, as Esc does in pi's TUI; the command next.
-    if (bashRunningRef.current && !agentRunningRef.current) {
-      try {
-        await sendAgentCommand(sid, { type: "abort_bash" });
-      } catch (e) {
-        console.error("Failed to abort bash:", e);
-      }
-      return;
-    }
+    if (!sid || abortingRef.current) return;
+    abortingRef.current = true;
+    setAborting(true);
     try {
-      // Stop takes the queued messages back for the composer, as Esc does in pi's TUI,
-      // with the prompts parked behind a compaction (and their images), as Recall does.
-      const recalled = await sendAgentCommand<RecalledPrompts | null>(sid, { type: "abort" });
-      // The server's queue_update only reaches us while SSE is connected; clear locally too.
-      if (recalled) setQueuedMessages({ steering: [], followUp: [] });
-      restoreRecalledPrompts(recalled);
-    } catch (e) {
-      console.error("Failed to abort:", e);
+      // Beside a run, Stop stops the run first, as Esc does in pi's TUI; the command next.
+      if (bashRunningRef.current && !agentRunningRef.current) {
+        try {
+          await sendAgentCommand(sid, { type: "abort_bash" });
+        } catch (e) {
+          console.error("Failed to abort bash:", e);
+          addNotice({ type: "error", message: translate("chat.abortFailed", { error: e instanceof Error ? e.message : String(e) }) });
+        }
+        return;
+      }
+      try {
+        // Stop takes the queued messages back for the composer, as Esc does in pi's TUI,
+        // with the prompts parked behind a compaction (and their images), as Recall does.
+        const recalled = await sendAgentCommand<RecalledPrompts | null>(sid, { type: "abort" });
+        // The server's queue_update only reaches us while SSE is connected; clear locally too.
+        if (recalled) setQueuedMessages({ steering: [], followUp: [] });
+        restoreRecalledPrompts(recalled);
+      } catch (e) {
+        console.error("Failed to abort:", e);
+        addNotice({ type: "error", message: translate("chat.abortFailed", { error: e instanceof Error ? e.message : String(e) }) });
+      }
+    } finally {
+      abortingRef.current = false;
+      setAborting(false);
     }
-  }, [restoreRecalledPrompts]);
+  }, [addNotice, restoreRecalledPrompts, translate]);
 
   /** `draft` is what the new session's composer starts with: the forked message, as pi's /fork leaves it in the editor. */
   const handleFork = useCallback(async (entryId: string, draft?: ChatDraft) => {
@@ -3124,6 +3145,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // A pending history edit must branch when sent, never join the current run.
     if (editEntryId) {
       restore();
+      addNotice({ type: "warning", message: translate("chat.editWhileStreaming") });
       return;
     }
     if (!sid) {
@@ -3152,7 +3174,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (isPromptRejectedError(e)) addNotice({ type: "error", message: e.message });
       else addUnconfirmedSendNotice();
     }
-  }, [addNotice, addUnconfirmedSendNotice, composerDraftKey, editEntryId, restoreSubmission]);
+  }, [addNotice, addUnconfirmedSendNotice, composerDraftKey, editEntryId, restoreSubmission, translate]);
 
   const handleSteer = useCallback(async (message: string, images?: AttachedImage[]) => {
     await sendStreamingPrompt(message, "steer", images);
@@ -3746,13 +3768,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     agentPhase,
     isNew,
     editEntryId,
+    aborting,
     promptAnchorActive,
     showScrollToBottom,
     // Refs
     sessionIdRef, scrollContainerRef,
     lastUserMsgRef, pendingScrollToUserRef, initialScrollDoneRef,
     // Actions
-    handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
+    handleSend, handleAbort, retryLoad, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,
     dismissCompactError,
     handleRecallQueue,

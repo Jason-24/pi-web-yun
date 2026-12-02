@@ -230,6 +230,11 @@ export function AppShell() {
     [selectedSession?.id, sessionsWithSelection],
   );
   const [runningSessionIds, setRunningSessionIds] = useState<Set<string>>(() => new Set());
+  const [sessionActivity, setSessionActivity] = useState<{
+    awaiting: Set<string>;
+    unread: Set<string>;
+    subagentsActive: Set<string>;
+  }>(() => ({ awaiting: new Set(), unread: new Set(), subagentsActive: new Set() }));
   const handleRunningSessionIdsChange = useCallback((ids: Set<string>) => {
     setRunningSessionIds((previous) => {
       if (previous.size === ids.size && [...ids].every((id) => previous.has(id))) return previous;
@@ -632,14 +637,32 @@ export function AppShell() {
     setSettingsSection(section);
   }, [dismissSidebarPeek]);
 
+  const [isMac, setIsMac] = useState(false);
+  useEffect(() => {
+    setIsMac(typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent));
+  }, []);
+
   const handleSidebarToggle = useCallback(() => {
     dismissSidebarPeek();
     if (isMobile) {
       setMobileToolbarMoreOpen(false);
     }
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    const focusInSidebar = Boolean(
+      active && typeof (active as Element).closest === "function"
+        && ((active as Element).closest("#session-sidebar") || (active as Element).closest('[data-resize-handle="sidebar"]')),
+    );
+    const focusOnRestore = Boolean(active && active === sidebarRestoreRef.current);
     setSidebarOpen((open) => {
       const next = !open;
-      if (!isMobile) desktopSidebarOpenRef.current = next;
+      if (!isMobile) {
+        desktopSidebarOpenRef.current = next;
+        if (!next && focusInSidebar) {
+          requestAnimationFrame(() => sidebarRestoreRef.current?.focus({ preventScroll: true }));
+        } else if (next && focusOnRestore) {
+          requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-resize-handle="sidebar"]')?.focus({ preventScroll: true }));
+        }
+      }
       return next;
     });
   }, [dismissSidebarPeek, isMobile]);
@@ -921,8 +944,12 @@ export function AppShell() {
       setTabOpenSession(selectedSession.id);
       return;
     }
-    if (newSessionCwd) setTabOpenNewSession(newSessionCwd);
-  }, [newSessionCwd, selectedSession]);
+    if (newSessionCwd) {
+      setTabOpenNewSession(newSessionCwd);
+    } else if (!homeOpen && initialSessionRestored && activeCwd) {
+      setTabOpenNewSession(activeCwd);
+    }
+  }, [activeCwd, homeOpen, initialSessionRestored, newSessionCwd, selectedSession]);
 
   useEffect(() => {
     const requestedCwd = initialNavigation.requestedCwd;
@@ -1086,6 +1113,14 @@ export function AppShell() {
     setSystemInfoLoading(false);
     // The debug panel stays open across the switch: it follows whichever session is shown.
     setActiveTopPanel((panel) => panel === "debug" ? panel : null);
+    // Keep the URL pinned to this folder for empty projects before workspace
+    // restore runs, so a synchronous restore can supersede it with ?session=.
+    if (!homeOpen) {
+      const currentParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+      if (!currentParams || currentParams.get("cwd") !== cwd || currentParams.has("session") || currentParams.has("home")) {
+        router.replace(`?cwd=${encodeURIComponent(cwd)}`, { scroll: false });
+      }
+    }
     if (currentProject !== newProject) {
       // Keep #281's project isolation, but park each workspace's file tabs
       // instead of discarding them so they return when the user switches back.
@@ -1094,7 +1129,6 @@ export function AppShell() {
       // the default welcome page when none is remembered.
       if (!homeOpen && !skipWorkspaceRestore) restoreWorkspaceContext(newProject, cwd);
     }
-    if (!homeOpen) router.replace(typeof window !== "undefined" ? window.location.pathname : "/", { scroll: false });
   }, [activeCwd, changeFileWorkspace, homeOpen, invalidateWorkspaceRestore, newSessionCwd, router, selectedSession, restoreWorkspaceContext]);
 
   const handleSelectSession = useCallback((session: SessionInfo, isRestore = false, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
@@ -1756,6 +1790,25 @@ export function AppShell() {
   const newSessionContextBarRef = useRef<NewSessionContextBarHandle>(null);
   const freshContext = effectiveNewSessionCwd ? contextForCwd(sidebarNewSessionContext, effectiveNewSessionCwd, newSessionMoveRef.current) : null;
   const newSessionProjectName = freshContext ? freshContext.project.alias || getFileName(freshContext.project.root) || freshContext.project.root : undefined;
+  const homeProjectAliases = useMemo(() => {
+    const map = new Map<string, string>();
+    const current = sidebarNewSessionContext?.project;
+    if (current?.alias) {
+      map.set(current.key, current.alias);
+      map.set(current.root, current.alias);
+    }
+    for (const project of sidebarNewSessionContext?.projects ?? []) {
+      if (!project.alias) continue;
+      map.set(project.key, project.alias);
+      map.set(project.root, project.alias);
+    }
+    return map;
+  }, [sidebarNewSessionContext]);
+  const homeCurrentProjectName = activeCwd
+    ? (sidebarNewSessionContext?.cwd === activeCwd
+        ? sidebarNewSessionContext.project.alias
+        : homeProjectAliases.get(activeCwd))
+    : undefined;
   const newSessionContextBar = selectedSession === null && freshContext ? (
     <NewSessionContextBar
       handleRef={newSessionContextBarRef}
@@ -1864,6 +1917,13 @@ export function AppShell() {
   }, [isMobile]);
   const sideToolDisabled = !selectedSession || selectedSession.transient ? translate("panel.sideNeedsSession")
     : homeOpen || isHiddenRelation(selectedSession.relation) ? translate("panel.sideNeedsMain") : null;
+  const handleRevealFiles = useCallback(() => {
+    setFileTabs(tabs => tabs.some(tab => tab.id === PANEL_FILES_ID) ? tabs : [...tabs, {
+      id: PANEL_FILES_ID, label: translate("workbench.openFile"), filePath: "", kind: "files",
+    }]);
+    setFileTreeCollapsed(false);
+    selectPanelTab(PANEL_FILES_ID);
+  }, [selectPanelTab, translate]);
   const openPanelTool = useCallback((tool: PanelTool): void | Promise<string | null> => {
     const cwd = selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd;
     if (!cwd) return;
@@ -2018,6 +2078,7 @@ export function AppShell() {
         selectedCwd={selectedSession?.cwd ?? newSessionCwd ?? null}
         onCwdChange={handleCwdChange}
         onOpenFile={handleOpenFile}
+        onRevealFiles={handleRevealFiles}
         onFileEntryMoved={handleFileEntryMoved}
         onFileEntryDeleted={handleFileEntryDeleted}
         onOpenTerminal={handleOpenTerminal}
@@ -2029,6 +2090,7 @@ export function AppShell() {
         onBackgroundTaskDone={handleBackgroundTaskDone}
         hiddenFinishedSessionIds={hiddenFinishedSessionIds}
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
+        onSessionActivityChange={setSessionActivity}
         onSessionsChange={handleSessionsChange}
       />
       {isMobile && settingsNavigation}
@@ -2677,12 +2739,12 @@ export function AppShell() {
           aria-controls="session-sidebar"
           className={`panel-resize-handle sidebar-resize-handle${sidebarResizer.isResizing ? " is-resizing" : ""}`}
           data-resize-handle="sidebar"
-          title={translate("sidebar.resizeAndCollapseHint")}
+          title={`${translate("sidebar.resizeAndCollapseHint")} (${isMac ? "⌘B" : "Ctrl+B"})`}
         />
       )}
       {!isMobile && !sidebarOpen && <button ref={sidebarRestoreRef} type="button" className="sidebar-edge-restore"
         data-sidebar-restore="" aria-label={translate("sidebar.show")}
-        title={translate("sidebar.show")} aria-controls="session-sidebar" aria-expanded={false}
+        title={`${translate("sidebar.show")} (${isMac ? "⌘B" : "Ctrl+B"})`} aria-controls="session-sidebar" aria-expanded={false}
         onClick={handleSidebarToggle} />}
 
       <div className={`workspace-main${isWorkbenchDesktop ? " has-unified-header" : ""}${fileWorkspaceOpen ? " is-files-open" : ""}${rightPanelReadingExpanded ? " is-focused-workspace" : ""}${expandedFileVisible ? " is-file-focused" : ""}${expandedConversationVisible ? " is-conversation-focused" : ""}${rightPanelResizer.isResizing ? " is-panel-resizing" : ""}`}
@@ -2695,7 +2757,7 @@ export function AppShell() {
         <div ref={topBarRef} className="workspace-chat-header" style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
         <div style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(var(--top-bar-height) + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}>
           {!isMobile && !sidebarOpen && <button type="button" className="workspace-new-session" data-collapsed-new-chat=""
-            title={translate("sidebar.newChat")} aria-label={translate("sidebar.newChat")}
+            title={`${translate("sidebar.newChat")} (${isMac ? "⌃⌥N" : "Ctrl+Alt+N"})`} aria-label={translate("sidebar.newChat")}
             onClick={(event) => {
               dismissSidebarPeek();
               if (activeCwd) sidebarControlRef.current?.startNewSessionIn({ cwd: activeCwd });
@@ -3158,6 +3220,11 @@ export function AppShell() {
             <HomeView
               sessions={homeSessions}
               runningSessionIds={runningSessionIds}
+              awaitingInputSessionIds={sessionActivity.awaiting}
+              unreadSessionIds={sessionActivity.unread}
+              subagentsActiveSessionIds={sessionActivity.subagentsActive}
+              projectAliases={homeProjectAliases}
+              currentProjectName={homeCurrentProjectName}
               cwd={activeCwd}
               onSelectSession={handleSelectSession}
               onNewSession={() => {

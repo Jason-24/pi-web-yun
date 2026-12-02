@@ -19,6 +19,7 @@ export function ImagePreview({ src, alt = "", children, className, style }: Imag
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const backdropPressRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -79,13 +80,17 @@ export function ImagePreview({ src, alt = "", children, className, style }: Imag
             closePreview();
           }}
           onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
+            if (event.key !== "Escape" || event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
             event.stopPropagation();
             closePreview();
           }}
+          onPointerDown={(event) => { backdropPressRef.current = event.target === event.currentTarget; }}
+          onPointerCancel={() => { backdropPressRef.current = false; }}
           onClick={(event) => {
-            if (event.target === event.currentTarget) closePreview();
+            const pressedBackdrop = backdropPressRef.current;
+            backdropPressRef.current = false;
+            if (pressedBackdrop && event.target === event.currentTarget) closePreview();
           }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -9,8 +9,8 @@ import { ConfigButton, ConfigScopeTag } from "./SettingsUi";
 
 type ValueRow = { id: number; name: string; existing: boolean; configured?: McpEditField; action: "keep" | "literal" | "reference" | "remove"; value: string };
 
-export function McpServerEditor({ server, cwd, onCancel, onSaved }: {
-  server: McpServerInfo; cwd: string | null; onCancel: () => void; onSaved: () => void;
+export function McpServerEditor({ server, cwd, onCancel, onSaved, onDirtyChange }: {
+  server: McpServerInfo; cwd: string | null; onCancel: () => void; onSaved: () => void; onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   const [data, setData] = useState<McpEditData | null>(null);
@@ -44,6 +44,12 @@ export function McpServerEditor({ server, cwd, onCancel, onSaved }: {
   const invalid = rows.some((row, index) => row.action !== "remove" && (!row.name.trim() || rows.some((other, otherIndex) => otherIndex !== index && other.name === row.name)))
     || rows.some((row) => row.action === "reference" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(row.value));
   const changed = Object.keys(fields).length > 0 || rows.some((row) => row.action !== "keep");
+  useEffect(() => {
+    onDirtyChange?.(changed);
+  }, [changed, onDirtyChange]);
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
   const save = async () => {
     if (!data || saving || invalid || !changed) return;
     const patch: McpEditPatch = { fields, values: rows.filter((row) => row.action !== "keep").map((row) => ({ name: row.name, action: row.action as "remove" | "literal" | "reference", ...(row.action !== "remove" ? { value: row.value } : {}) })) };
@@ -60,7 +66,16 @@ export function McpServerEditor({ server, cwd, onCancel, onSaved }: {
     } finally { clearTimeout(timer); if (mounted.current) setSaving(false); }
   };
   const updateRow = (id: number, change: Partial<ValueRow>) => setRows((current) => current.map((row) => row.id === id ? { ...row, ...change } : row));
-  return <section className="mcp-edit" aria-label={t("mcp.edit.title")}>
+  return <section
+    className="mcp-edit"
+    aria-label={t("mcp.edit.title")}
+    onKeyDown={(event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      event.preventDefault();
+      onCancel();
+    }}
+  >
     <header className="mcp-edit-heading"><div><ConfigScopeTag scope={server.scope}>{t(server.scope === "global" ? "skills.scope.global" : "skills.scope.project")}</ConfigScopeTag><h3>{t("mcp.edit.title")} · {revealHiddenCharacters(server.name)}</h3></div></header>
     <p className="mcp-edit-hint">{t("mcp.edit.hint")}</p>
     <p className="mcp-edit-path">{server.sourcePath}</p>
@@ -91,7 +106,7 @@ export function McpServerEditor({ server, cwd, onCancel, onSaved }: {
           {!row.existing && <ConfigButton size="small" onClick={() => setRows(rows.filter((item) => item.id !== row.id))}>{t("i18n.remove")}</ConfigButton>}
         </div>)}</div>
         {invalid && <p className="mcp-edit-hint">{t("mcp.edit.valuesInvalid")}</p>}
-        <footer className="mcp-edit-footer"><ConfigButton onClick={onCancel}>{t("i18n.cancel")}</ConfigButton><ConfigButton type="submit" disabled={!changed || invalid}>{t(saving ? "mcp.edit.saving" : "mcp.edit.save")}</ConfigButton></footer>
+        <footer className="mcp-edit-footer"><ConfigButton onClick={onCancel}>{t("i18n.cancel")}</ConfigButton><ConfigButton variant="primary" type="submit" disabled={!changed || invalid}>{t(saving ? "mcp.edit.saving" : "mcp.edit.save")}</ConfigButton></footer>
       </fieldset>
     </form>}
     {!data && <ConfigButton onClick={onCancel}>{t("i18n.cancel")}</ConfigButton>}

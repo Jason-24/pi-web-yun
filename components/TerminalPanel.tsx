@@ -301,8 +301,14 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
     <section className="terminal-panel" data-terminal-theme={theme} aria-label={t("terminal.title")}>
       <header className="terminal-panel-header">
         <div className="terminal-panel-path">
-          <span className={`terminal-status-dot is-${status}`} title={t(`terminal.${status}`)} />
-          <span title={cwd}>{cwd}</span>
+          <span
+            role="status"
+            aria-label={t(`terminal.${status}`)}
+            className={`terminal-status-dot is-${status}`}
+            title={t(`terminal.${status}`)}
+          />
+          {status === "connecting" && <span className="terminal-status-label">{t("terminal.connecting")}</span>}
+          <span title={cwd}><span>{cwd}</span></span>
         </div>
         <div className="terminal-panel-actions">
           {status === "error" && (
@@ -331,8 +337,41 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
         </div>
       </header>
       <div>
-        {error && <div className="terminal-panel-error" role="alert">{error}</div>}
-        {status === "exited" && <div className="terminal-panel-exit" role="status">{exitCode === null ? t("terminal.exited") : t("terminal.exitCode", { code: exitCode })}</div>}
+        {error && (
+          <div className="terminal-panel-error" role="alert">
+            <span>{error}</span>
+            <span className="terminal-banner-actions">
+              <button
+                type="button"
+                onClick={() => setReconnectKey((key) => key + 1)}
+                disabled={Boolean(tab.closing)}
+              >
+                {t("terminal.reconnect")}
+              </button>
+              <button
+                type="button"
+                onClick={onRestart}
+                disabled={Boolean(tab.closing)}
+              >
+                {t("terminal.restart")}
+              </button>
+            </span>
+          </div>
+        )}
+        {status === "exited" && (
+          <div className="terminal-panel-exit" role="status">
+            <span>{exitCode === null ? t("terminal.exited") : t("terminal.exitCode", { code: exitCode })}</span>
+            <span className="terminal-banner-actions">
+              <button
+                type="button"
+                onClick={onRestart}
+                disabled={Boolean(tab.closing)}
+              >
+                {t("terminal.restart")}
+              </button>
+            </span>
+          </div>
+        )}
       </div>
       <div className="terminal-xterm"><div ref={containerRef} className="terminal-xterm-host" /></div>
       {showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} />}

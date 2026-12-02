@@ -26,11 +26,12 @@ export function registerAbortHandler(handler: (() => void) | null): void {
  * agent.
  */
 export function handleGlobalEscape(event: KeyboardEvent): boolean {
-  if (event.key !== "Escape" || event.defaultPrevented || !globalAbortHandler) return false;
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229 || !globalAbortHandler) return false;
 
-  const tag = (event.target as HTMLElement | null)?.tagName;
-  // Let textarea/input handle Esc internally (ChatInput menus / stop).
-  if (tag === "TEXTAREA" || tag === "INPUT") return false;
+  const target = event.target as HTMLElement | null;
+  const tag = target?.tagName;
+  // Let textarea/input/contenteditable handle Esc internally (ChatInput menus / stop).
+  if (tag === "TEXTAREA" || tag === "INPUT" || target?.isContentEditable) return false;
 
   event.preventDefault();
   globalAbortHandler();

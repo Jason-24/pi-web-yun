@@ -42,6 +42,16 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles
   const draggedId = useRef<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; after: boolean } | null>(null);
 
+  const closeTabWithFocus = (tabId: string, restoreFocus: boolean) => {
+    const index = tabs.findIndex((item) => item.id === tabId);
+    onCloseTab(tabId);
+    if (!restoreFocus || index < 0 || tabs.length <= 1) return;
+    const targetIndex = Math.min(index, tabs.length - 2);
+    requestAnimationFrame(() => {
+      listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[targetIndex]?.focus({ preventScroll: true });
+    });
+  };
+
   return (
     <div className="file-tab-strip">
     <div
@@ -88,12 +98,27 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles
             }}
             onDragEnd={() => { draggedId.current = null; setDropTarget(null); }}
             tabIndex={isActive || (!activeTabId && tabs[0].id === tab.id) ? 0 : -1}
+            aria-keyshortcuts={onReorderTab ? "Alt+ArrowLeft Alt+ArrowRight Delete" : "Delete"}
             onKeyDown={(event) => {
-              if (event.target !== event.currentTarget) return;
+              if (event.target !== event.currentTarget || event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 onSelectTab(tab.id);
-              } else if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+              } else if (event.key === "Delete" && !tab.closing) {
+                event.preventDefault();
+                closeTabWithFocus(tab.id, true);
+              } else if (onReorderTab && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+                event.preventDefault();
+                const index = tabs.findIndex((item) => item.id === tab.id);
+                const direction = event.key === "ArrowRight" ? 1 : -1;
+                const targetIndex = index + direction;
+                if (targetIndex >= 0 && targetIndex < tabs.length) {
+                  onReorderTab(tab.id, tabs[targetIndex].id, direction > 0);
+                  requestAnimationFrame(() => {
+                    listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[targetIndex]?.focus({ preventScroll: true });
+                  });
+                }
+              } else if (!event.altKey && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
                 event.preventDefault();
                 const index = tabs.findIndex((item) => item.id === tab.id);
                 const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
@@ -141,7 +166,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles
               draggable={false}
               onDragStart={(event) => event.stopPropagation()}
               disabled={tab.closing}
-              onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}
+              onClick={(e) => { e.stopPropagation(); closeTabWithFocus(tab.id, e.detail === 0); }}
                title={t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")}
                aria-label={`${t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")} ${tab.label}`}
             >

@@ -82,7 +82,7 @@ export type SessionRowContext = "pinned" | "group" | "recent" | "archive";
 // input counts as awaiting, not running.
 export type SidebarRow =
   | { kind: "section"; key: "section-projects"; label: "projects" }
-  | { kind: "section"; key: "section-recents"; label: "recents"; collapsed: boolean; count: number }
+  | { kind: "section"; key: "section-recents"; label: "recents"; collapsed: boolean; count: number; running: number; awaiting: number; unread: number }
   | { kind: "recent"; key: string; family: SessionFamily; project: SidebarProject; status: SidebarFamilyStatus }
   | { kind: "pinned-header"; key: "pinned-header"; count: number; collapsed: boolean; running: number; awaiting: number; unread: number }
   | { kind: "session"; key: string; family: SessionFamily; context: SessionRowContext; project: SidebarProject; status: SidebarFamilyStatus }
@@ -638,7 +638,8 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   if (!input.sections) rows.push({ kind: "footer-open", key: "footer-open" });
   if (input.sections) {
     const recent = families.filter((family) => !family.root.transient && !isFamilyArchived(family, uiState, runningIds)).slice(0, 10);
-    rows.push({ kind: "section", key: "section-recents", label: "recents", collapsed: !!input.recentsCollapsed, count: recent.length });
+    const { running, awaiting, unread } = activityCounts(recent, input);
+    rows.push({ kind: "section", key: "section-recents", label: "recents", collapsed: !!input.recentsCollapsed, count: recent.length, running, awaiting, unread });
     if (!input.recentsCollapsed) for (const family of recent) rows.push({ kind: "recent", key: `recent:${family.root.id}`, family,
       project: resolver.get(familyProjectKey(family)), status: familyStatus(family, input) });
   }

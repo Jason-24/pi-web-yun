@@ -75,3 +75,40 @@ test("a pending history edit keeps the session's draft out of storage until it i
   assert.equal(storedText(), "rewritten again", "a cancelled edit leaves an ordinary draft");
   again.unmount();
 });
+
+test("handleEditContent warns and keeps editEntryId null when composer refuses to overwrite an existing draft", async () => {
+  globalThis.EventSource = class {
+    readyState = 0;
+    close() { this.readyState = 2; }
+  };
+  globalThis.fetch = async (url) => {
+    if (url.startsWith("/api/models")) return json({ models: {}, modelList: [] });
+    if (url.startsWith("/api/sessions/E2?")) {
+      return json({ sessionId: "E2", filePath: "/E2.jsonl", leafId: "e1", tree: [], treeFormat: "summary", snapshotRevision: "r", context: { messages: [{ role: "user", content: "old", timestamp: 1 }], entryIds: ["e1"], oldestEntryId: null, hasMore: false } });
+    }
+    return json({ running: false, state: { isStreaming: false } });
+  };
+
+  const chatInputRef = { current: { replaceMessage: () => false } };
+  const hook = renderHook(useAgentSession, {
+    session: { id: "E2", cwd: "/project", path: "/E2.jsonl", name: "E2" },
+    newSessionCwd: null,
+    newSessionDraftKey: null,
+    chatInputRef,
+    t: (key) => key,
+  });
+  try {
+    await settle();
+    hook.flush();
+
+    hook.result.handleEditContent({ role: "user", content: "old", timestamp: 1 }, "e1");
+    hook.flush();
+    assert.equal(hook.result.editEntryId, null);
+    assert.ok(
+      hook.result.notices.some((notice) => notice.type === "warning" && notice.message === "chat.editDraftConflict"),
+      "shows warning notice when composer draft blocks history edit",
+    );
+  } finally {
+    hook.unmount();
+  }
+});

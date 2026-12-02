@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { getFileName } from "@/lib/file-paths";
-import { isHiddenRelation } from "@/lib/session-family";
+import { listSessionFamilies } from "@/lib/session-family";
 import { sessionDisplayTitle } from "@/lib/session-fork-name";
 import { isPlainActivation, sessionDeepLink } from "@/lib/session-links";
+import { workspaceKeyOf } from "@/lib/workspace-memory";
 import type { SessionInfo } from "@/lib/types";
 import { ChevronIcon, ComposeIcon, FolderIcon, MessageIcon } from "./SidebarIcons";
 import { WelcomeMark } from "./WelcomeMark";
@@ -15,20 +16,37 @@ const RECENT_PAGE_SIZE = 8;
 interface Props {
   sessions: SessionInfo[];
   runningSessionIds: Set<string>;
+  awaitingInputSessionIds?: Set<string>;
+  unreadSessionIds?: Set<string>;
+  subagentsActiveSessionIds?: Set<string>;
+  projectAliases?: ReadonlyMap<string, string>;
+  currentProjectName?: string;
   cwd: string | null;
   onSelectSession(session: SessionInfo): void;
   onNewSession(): void;
   onOpenProject(): void;
 }
 
-export function HomeView({ sessions, runningSessionIds, cwd, onSelectSession, onNewSession, onOpenProject }: Props) {
+export function HomeView({
+  sessions,
+  runningSessionIds,
+  awaitingInputSessionIds,
+  unreadSessionIds,
+  subagentsActiveSessionIds,
+  projectAliases,
+  currentProjectName,
+  cwd,
+  onSelectSession,
+  onNewSession,
+  onOpenProject,
+}: Props) {
   const { t, locale } = useI18n();
   const [visibleCount, setVisibleCount] = useState(RECENT_PAGE_SIZE);
-  const recent = sessions
-    .filter((session) => !isHiddenRelation(session.relation))
-    .sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified));
+  const recent = listSessionFamilies(sessions)
+    .sort((a, b) => Date.parse(b.latestModified) - Date.parse(a.latestModified));
   const hasMore = visibleCount < recent.length;
   const dateFormat = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
+  const currentProjectLabel = currentProjectName || (cwd ? getFileName(cwd) || cwd : t("home.chooseProject"));
 
   return (
     <div className="home-view" role="region" aria-label={t("navigation.home")}>
@@ -47,15 +65,24 @@ export function HomeView({ sessions, runningSessionIds, cwd, onSelectSession, on
           </button>
           <span id="home-project-context" className="home-project-context" title={cwd ?? undefined}>
             {cwd && <FolderIcon size={14} />}
-            <span>{cwd ? getFileName(cwd) || cwd : t("home.chooseProject")}</span>
+            <span>{currentProjectLabel}</span>
           </span>
         </div>
         <section className="home-recent" aria-labelledby="home-recent-title">
           <h2 id="home-recent-title">{t("home.recentTasks")}</h2>
           {recent.length ? <div className="home-session-list" id="home-session-list">
-            {recent.slice(0, visibleCount).map((session) => {
-              const modified = new Date(session.modified);
+            {recent.slice(0, visibleCount).map((family) => {
+              const session = family.root;
+              const modified = new Date(family.latestModified);
               const title = sessionDisplayTitle(session);
+              const memberIds = [session.id, ...family.subagents.map((child) => child.id)];
+              const isAwaiting = Boolean(awaitingInputSessionIds && memberIds.some((id) => awaitingInputSessionIds.has(id)));
+              const isRunning = !isAwaiting && memberIds.some((id) => runningSessionIds.has(id) || Boolean(subagentsActiveSessionIds?.has(id)));
+              const isUnread = !isAwaiting && !isRunning && Boolean(unreadSessionIds && memberIds.some((id) => unreadSessionIds.has(id)));
+              const projectLabel = projectAliases?.get(workspaceKeyOf(session))
+                || projectAliases?.get(session.projectRoot || session.cwd)
+                || getFileName(session.projectRoot || session.cwd)
+                || session.cwd;
               return (
                 <a key={session.id} className="home-session" href={sessionDeepLink(session.id)}
                   onClick={(event) => {
@@ -66,10 +93,21 @@ export function HomeView({ sessions, runningSessionIds, cwd, onSelectSession, on
                   <MessageIcon size={17} />
                   <span className="home-session-details">
                     <span className="home-session-title" title={title}>{title}</span>
-                    <span className="home-session-project" title={session.cwd}>{getFileName(session.projectRoot || session.cwd) || session.cwd}</span>
+                    <span className="home-session-project" title={session.cwd}>{projectLabel}</span>
                   </span>
-                  {runningSessionIds.has(session.id) ? <span className="home-running">{t("home.running")}</span>
-                    : Number.isFinite(modified.getTime()) && <time dateTime={modified.toISOString()}>{dateFormat.format(modified)}</time>}
+                  {isAwaiting ? <span className="home-awaiting">{t("sidebar.agentAwaitingInput")}</span>
+                    : isRunning ? <span className="home-running">{t("home.running")}</span>
+                      : <span className="home-session-time">
+                        {isUnread && (
+                          <span
+                            className="home-unread-dot"
+                            role="img"
+                            title={t("sidebar.newSessionActivity")}
+                            aria-label={t("sidebar.newSessionActivity")}
+                          />
+                        )}
+                        {Number.isFinite(modified.getTime()) && <time dateTime={modified.toISOString()}>{dateFormat.format(modified)}</time>}
+                      </span>}
                 </a>
               );
             })}

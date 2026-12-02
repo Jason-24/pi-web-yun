@@ -74,3 +74,9 @@ test("locked on the main agent, the Main agent chip is the current one", () => {
   assert.deepEqual(buttons.map((tag) => /tabindex="0"/.test(tag)), [true, false, false, false, false]);
   assert.match(buttons[0], /title="Main agent"/);
 });
+
+test("member chip tooltips join parts with a clean middle dot separator", () => {
+  const buttons = [...render("b").matchAll(/<button[^>]*>/g)].map(([tag]) => tag);
+  assert.match(buttons[2], /title="Plan · plan · Running"/);
+  assert.doesNotMatch(buttons[2], /路/);
+});

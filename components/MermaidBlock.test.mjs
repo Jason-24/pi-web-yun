@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
 
@@ -209,4 +210,13 @@ test("downloadMermaidSvg downloads XML-serialized SVG and releases its URL", asy
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
   }
+});
+
+test("DiagramZoomDialog restores opener focus, stops Escape propagation, and checks backdrop pointer origin", async () => {
+  const source = (await readFile(new URL("./MermaidBlock.tsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  assert.match(source, /const opener = document\.activeElement as \(Element & Partial<HTMLElement>\) \| null;/);
+  assert.match(source, /if \(opener\?\.isConnected && typeof opener\.focus === "function"\)/);
+  assert.match(source, /onCancel=\{\(event\) => \{\s*event\.preventDefault\(\);\s*event\.stopPropagation\(\);\s*onClose\(\);\s*\}\}/);
+  assert.match(source, /event\.nativeEvent\.isComposing \|\| event\.keyCode === 229/);
+  assert.match(source, /backdropPressRef\.current = event\.target === event\.currentTarget/);
 });

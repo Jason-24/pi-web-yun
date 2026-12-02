@@ -1207,6 +1207,11 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
   const resultIsEmpty = resultText === null ? false : (resultText.trim() === "(no output)" || resultText.trim() === "");
   const isError = (result?.isError ?? false)
     || (isApplyPatchToolName(block.toolName) && applyPatchResultHasFailures(result?.details));
+  const isAborted = Boolean(notRun && !result);
+  const isRunning = !isError && !isAborted && (
+    codemodeRunning
+    || (!result && (isStreamingInput || (clock !== undefined && "startedAt" in clock)))
+  );
   const subagent = isSubagentToolDetails(result?.details) ? result.details : null;
   const canOpenSubagent = subagent !== null && onOpenSubagent !== undefined;
   const subagentTask = block.toolName === "Agent" && typeof subagent?.description === "string" ? subagent.description.trim() : "";
@@ -1220,7 +1225,11 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
         borderRadius: 9,
         overflow: "hidden",
         fontSize: 12,
-        border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid var(--border)",
+        border: isError
+          ? "1px solid rgba(248,113,113,0.45)"
+          : isRunning
+            ? "1px solid color-mix(in srgb, var(--accent) 35%, var(--border))"
+            : "1px solid var(--border)",
         background: isError ? "rgba(248,113,113,0.05)" : "var(--bg-subtle)",
       }}
     >
@@ -1257,10 +1266,38 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             textAlign: "left",
           }}
         >
+          {isRunning && (
+            <svg
+              className="tool-call-spinner"
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="var(--accent)"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              aria-hidden="true"
+              style={{ flexShrink: 0 }}
+            >
+              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+            </svg>
+          )}
           <span
             className="tool-call-name"
             title={mcpLabel ? block.toolName : undefined}
-            style={{ color: isError ? "#f87171" : "color-mix(in srgb, #16a34a 72%, var(--text))", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
+            style={{
+              color: isError
+                ? "#f87171"
+                : isRunning
+                  ? "var(--accent)"
+                  : isAborted
+                    ? "var(--text-dim)"
+                    : "color-mix(in srgb, #16a34a 72%, var(--text))",
+              fontFamily: "var(--font-mono)",
+              fontWeight: 600,
+              fontSize: 11,
+              flexShrink: 0,
+            }}
           >
             {mcpLabel ? (
               <>
@@ -1272,6 +1309,11 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
           <span title={subagentTask || undefined} style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
             {isStreamingInput ? t("chat.generatingToolInput") : headerPreview}
           </span>
+          {isAborted && (
+            <span style={{ fontSize: 10.5, color: "var(--text-dim)", flexShrink: 0 }}>
+              {t("chat.operationAborted")}
+            </span>
+          )}
           {codemodeCallCount > 0 && (
             <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
               {codemodeCallCount === 1 ? t("codemode.callCountOne") : t("codemode.callCount", { count: codemodeCallCount })}
@@ -1873,7 +1915,7 @@ function CompactionMessageView({ message }: { message: CustomMessage }) {
           }}
         >
           <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 650 }}>
-            compaction
+            {t("i18n.compaction")}
           </span>
           {time && <span style={{ marginLeft: "auto", color: "var(--text-dim)", fontSize: 10 }}>{time}</span>}
         </div>
@@ -1946,8 +1988,8 @@ function CompactionFileMetadata({ readFiles, modifiedFiles }: { readFiles: strin
   if (total === 0) return null;
 
   const parts = [];
-  if (readFiles.length > 0) parts.push(`${readFiles.length} read`);
-  if (modifiedFiles.length > 0) parts.push(`${modifiedFiles.length} modified`);
+  if (readFiles.length > 0) parts.push(t("i18n.readFileCount", { count: readFiles.length }));
+  if (modifiedFiles.length > 0) parts.push(t("i18n.modifiedFileCount", { count: modifiedFiles.length }));
 
   return (
     <details className="compaction-file-details">

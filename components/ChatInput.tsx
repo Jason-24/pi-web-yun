@@ -40,7 +40,7 @@ import { FolderIcon, getFileIcon } from "./FileIcons";
 import { ImagePreview } from "./ImagePreview";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { useEnterSendMode } from "@/hooks/useEnterSendMode";
+import { useEnterSendMode, type EnterSendMode } from "@/hooks/useEnterSendMode";
 import { useI18n } from "@/hooks/useI18n";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
@@ -65,6 +65,11 @@ interface Props {
   onFollowUp?: (message: string, images?: AttachedImage[]) => void;
   onPromptWithStreamingBehavior?: (message: string, behavior: "steer" | "followUp", images?: AttachedImage[]) => void;
   isStreaming: boolean;
+  /** True while an abort request is in flight (prevents duplicate abort clicks). */
+  aborting?: boolean;
+  /** True when sending will branch from an earlier user message instead of appending. */
+  editingHistory?: boolean;
+  onCancelEdit?: () => void;
   /** Text-only composer without the session controls or outer spacing. */
   compact?: boolean;
   model?: { provider: string; modelId: string } | null;
@@ -147,7 +152,7 @@ export interface ChatInputHandle {
   /** Insert at the caret as a paragraph of its own: a blockquote must start a line. */
   insertQuote: (text: string) => void;
   insertIfEmpty: (text: string) => void;
-  replaceMessage: (message: UserMessage) => void;
+  replaceMessage: (message: UserMessage) => boolean;
   prependText: (text: string) => void;
   addImages: (files: File[]) => void;
   rekeyDraft: (previousKey: string, nextKey: string) => void;
@@ -502,6 +507,11 @@ export function stacksComposerLayout(compact: boolean, isMobile: boolean, isStre
   return compact || (isMobile && isStreaming);
 }
 
+/** Follow-up needs Ctrl/Cmd+Alt+Enter on phones and whenever Ctrl/Cmd+Enter sends. */
+export function followUpShortcutNeedsModifier(isMobile: boolean, enterSendMode: EnterSendMode): boolean {
+  return isMobile || enterSendMode === "ctrlEnter";
+}
+
 const SLASH_SOURCES: SlashCommandSource[] = ["builtin", "extension", "prompt", "skill"];
 
 const SLASH_SOURCE_GROUP_LABEL_KEYS: Record<SlashCommandSource, string> = {
@@ -631,8 +641,9 @@ export function canRestoreUserMessage(
   value: string,
   attachedImageCount: number,
   pendingImageCount: number,
+  attachedReferenceCount = 0,
 ): boolean {
-  return !value.trim() && attachedImageCount === 0 && pendingImageCount === 0;
+  return !value.trim() && attachedImageCount === 0 && pendingImageCount === 0 && attachedReferenceCount === 0;
 }
 
 export function getUserMessageText(message: UserMessage): string {
@@ -666,6 +677,7 @@ function revokeImagePreview(image: AttachedImage): void {
 }
 
 function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: string }) {
+  const { t } = useI18n();
   return (
     <div
       title={text}
@@ -690,7 +702,7 @@ function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: s
           color: kind === "steer" ? "var(--accent)" : "var(--text-dim)",
         }}
       >
-        {kind}
+        {kind === "steer" ? t("chat.steer") : t("chat.followUp")}
       </span>
       <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
     </div>
@@ -883,7 +895,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
-  onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
+  onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, aborting = false, editingHistory = false, onCancelEdit, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
@@ -1080,7 +1092,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     replaceMessage(message: UserMessage) {
       const ta = textareaRef.current;
       const current = ta ? ta.value : value;
-      if (!canRestoreUserMessage(current, attachedImagesRef.current.length, pendingImageCountRef.current)) return;
+      if (!canRestoreUserMessage(current, attachedImagesRef.current.length, pendingImageCountRef.current, attachedReferencesRef.current.length)) return false;
 
       const restoredText = getUserMessageText(message);
       const restoredImages = draftImagesToAttachedImages(getUserMessageDraftImages(message));
@@ -1100,6 +1112,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         autoGrowTextarea(ta);
         scrollTextareaCaretIntoView(ta);
       });
+      return true;
     },
     prependText(text: string) {
       if (!text.trim()) return;
@@ -1130,21 +1143,27 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       const currentDraft = {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        references: attachedReferencesRef.current,
       };
       const moved = rekeyStoredDraft(previousKey, nextKey, currentDraft) ?? { value: "", images: [] };
+      const movedReferences = moved.references ?? [];
       const unchanged = moved.value === currentDraft.value
         && moved.images.length === currentDraft.images.length
         && moved.images.every((image, index) => (
           image.data === currentDraft.images[index]?.data
           && image.mimeType === currentDraft.images[index]?.mimeType
-        ));
+        ))
+        && movedReferences.length === currentDraft.references.length
+        && movedReferences.every((reference, index) => reference.id === currentDraft.references[index]?.id);
       draftKeyRef.current = nextKey;
       if (unchanged) return;
 
       const movedImages = draftImagesToAttachedImages(moved.images);
       valueRef.current = moved.value;
       attachedImagesRef.current = movedImages;
+      attachedReferencesRef.current = movedReferences;
       setValue(moved.value);
+      setAttachedReferences(movedReferences);
       setAttachedImages((current) => {
         current.forEach(revokeImagePreview);
         return movedImages;
@@ -1172,6 +1191,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         targetsCurrentComposer
           ? attachedImagesRef.current.map(imageToDraftImage)
           : (storedDraft?.images ?? []),
+        undefined,
+        targetsCurrentComposer
+          ? attachedReferencesRef.current
+          : storedDraft?.references,
       );
       // The first optimistic message switches ChatWindow out of its empty-state
       // layout and remounts this component. Persist synchronously so recovery is
@@ -1370,6 +1393,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       setDraft(previousDraftKey, {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        references: attachedReferencesRef.current,
       });
     }
 
@@ -2207,11 +2231,24 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         return;
       }
 
-      // Esc stops the agent when no slash/@/history menu or IME composition is active.
-      if (e.key === "Escape" && !isComposing && isStreaming && onAbort) {
-        e.preventDefault();
-        onAbort();
-        return;
+      // Esc closes the tool dropdown, stops the agent, or exits history edit mode
+      // when no slash/@/history menu or IME composition is active.
+      if (e.key === "Escape" && !isComposing) {
+        if (toolDropdownOpen) {
+          e.preventDefault();
+          setToolDropdownOpen(false);
+          return;
+        }
+        if (isStreaming && onAbort) {
+          e.preventDefault();
+          onAbort();
+          return;
+        }
+        if (editingHistory && onCancelEdit) {
+          e.preventDefault();
+          onCancelEdit();
+          return;
+        }
       }
 
       if (sendShortcut) {
@@ -2223,7 +2260,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         }
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, toolDropdownOpen, editingHistory, onCancelEdit, extensionUiOpen, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
   );
 
   const handleInput = useCallback(() => {
@@ -2392,28 +2429,66 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const compactSavedTokens = compactResult
     ? Math.max(0, compactResult.tokensBefore - compactResult.estimatedTokensAfter)
     : 0;
+  const compactReasonLabel = compactResult
+    ? compactResult.reason === "auto" || compactResult.reason === "threshold"
+      ? t("chat.compactedAuto")
+      : compactResult.reason === "overflow"
+        ? t("chat.compactedOverflow")
+        : t("chat.compacted")
+    : "";
   const compactResultText = compactResult
-    ? `${compactResult.reason && compactResult.reason !== "manual" ? `${compactResult.reason[0].toUpperCase()}${compactResult.reason.slice(1)} ` : t("chat.compacted")} ${formatCompactCount(compactResult.tokensBefore)} -> ${formatCompactCount(compactResult.estimatedTokensAfter)} tokens (${t("chat.tokensSaved", { saved: formatCompactCount(compactSavedTokens) })})`
+    ? t("chat.compactionSummary", {
+      label: compactReasonLabel,
+      before: formatCompactCount(compactResult.tokensBefore),
+      after: formatCompactCount(compactResult.estimatedTokensAfter),
+      saved: t("chat.tokensSaved", { saved: formatCompactCount(compactSavedTokens) }),
+    })
     : null;
   const rawToolPresetLabel = Object.entries(TOOL_PRESET_MAP).find(([, v]) => v === (toolPreset ?? "configured"))?.[0] ?? "configured";
   const toolPresetLabel = t(TOOL_PRESET_LABEL_KEYS[rawToolPresetLabel as ToolPresetLabel]);
 
-  // Close dropdowns on outside click
+  // Close dropdowns and completion palettes on outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (toolDropdownRef.current && !toolDropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (toolDropdownRef.current && !toolDropdownRef.current.contains(target)) {
         setToolDropdownOpen(false);
       }
-      if (controlsMenuRef.current && !controlsMenuRef.current.contains(e.target as Node)) {
+      if (controlsMenuRef.current && !controlsMenuRef.current.contains(target)) {
         setControlsMenuOpen(false);
       }
-      if (historyMenuRef.current && !historyMenuRef.current.contains(e.target as Node) && !textareaRef.current?.contains(e.target as Node)) {
+      if (historyMenuRef.current && !historyMenuRef.current.contains(target) && !textareaRef.current?.contains(target)) {
         setHistoryMenuOpen(false);
+      }
+      if (slashMenuRef.current && !slashMenuRef.current.contains(target) && !textareaRef.current?.contains(target)) {
+        setSlashMenuOpen(false);
+      }
+      if (atMenuRef.current && !atMenuRef.current.contains(target) && !textareaRef.current?.contains(target)) {
+        setAtMenuOpen(false);
+        setAtQuery(null);
+      }
+      if (hashMenuRef.current && !hashMenuRef.current.contains(target) && !textareaRef.current?.contains(target)) {
+        setHashMenuOpen(false);
+        setHashQuery(null);
+      }
+      if (argumentCompletionMenuRef.current && !argumentCompletionMenuRef.current.contains(target) && !textareaRef.current?.contains(target)) {
+        invalidateArgumentCompletion();
       }
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, []);
+  }, [invalidateArgumentCompletion]);
+
+  useEffect(() => {
+    if (!toolDropdownOpen) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      setToolDropdownOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [toolDropdownOpen]);
 
   useEffect(() => {
     if (!isStreaming) return;
@@ -2435,6 +2510,69 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
 
   // Share the existing send/queue handlers between the full and quoted composers.
+  const canSend = canQueueStreamingMessage;
+  const followUpNeedsModifier = followUpShortcutNeedsModifier(isMobile, enterSendMode);
+  const stopCompactionButton = !compact && isCompacting && onAbortCompaction ? (
+    <button
+      type="button"
+      className="chat-composer-run-button chat-composer-stop"
+      onClick={onAbortCompaction}
+      title={t("chat.stopCompaction")}
+      aria-label={t("chat.stopCompaction")}
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" />
+      </svg>
+      {t("chat.compacting")}
+    </button>
+  ) : null;
+  const stopButton = !compact && isStreaming && onAbort ? (
+    <button
+      type="button"
+      className="chat-composer-run-button chat-composer-stop"
+      onClick={onAbort}
+      disabled={aborting}
+      aria-busy={aborting || undefined}
+      title={t("chat.stopAgent")}
+      aria-label={t("chat.stopAgent")}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" />
+      </svg>
+      {t("chat.stop")}
+    </button>
+  ) : null;
+  const sendButton = (
+    <button
+      className={compact ? undefined : "chat-composer-send"}
+      onClick={handleSend}
+      disabled={!canSend}
+      title={t("chat.send")}
+      aria-label={t("chat.send")}
+      style={{
+        flexShrink: 0,
+        alignSelf: "flex-end",
+        display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+        // Full composer uses an accessible icon button; quotes retain the Send label.
+        ...(isMobile ? { width: 36, height: 36, padding: 0 } : { padding: "7px 14px" }),
+        background: canSend ? "var(--accent)" : "var(--bg-panel)",
+        border: "none",
+        borderRadius: 8,
+        color: canSend ? "var(--accent-contrast)" : "var(--text-dim)",
+        cursor: canSend ? "pointer" : "not-allowed",
+        fontSize: 13,
+        fontWeight: 600,
+        letterSpacing: "-0.01em",
+        boxShadow: canSend ? "0 1px 3px color-mix(in srgb, var(--accent) 25%, transparent)" : "none",
+        transition: "background 0.15s, box-shadow 0.15s",
+      }}
+    >
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M7 12V2M3 6l4-4 4 4" />
+      </svg>
+      {compact && !isMobile && t("chat.send")}
+    </button>
+  );
   const submissionControls = (
     isStreaming && !bashMode ? (
       <div className="chat-composer-run-actions">
@@ -2466,9 +2604,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             className="chat-composer-run-button"
             onClick={() => sendQueued("followup")}
             disabled={!canQueueStreamingMessage}
-            title={`${t("chat.followUpHint")} (${isMobile ? "Ctrl/Cmd+" : ""}Alt/Option+Enter)`}
+            title={`${t("chat.followUpHint")} (${followUpNeedsModifier ? "Ctrl/Cmd+" : ""}Alt/Option+Enter)`}
             aria-label={t("chat.followUp")}
-            aria-keyshortcuts={isMobile ? "Control+Alt+Enter Meta+Alt+Enter" : "Alt+Enter"}
+            aria-keyshortcuts={followUpNeedsModifier ? "Control+Alt+Enter Meta+Alt+Enter" : "Alt+Enter"}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 6h16M4 12h10M4 18h7m7-3v6m-3-3h6" />
@@ -2476,37 +2614,17 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             <span className="chat-composer-run-label">{t("chat.followUp")}</span>
           </button>
         )}
+        {stopCompactionButton}
+        {stopButton}
+      </div>
+    ) : (stopCompactionButton || stopButton) ? (
+      <div className="chat-composer-run-actions">
+        {stopCompactionButton}
+        {stopButton}
+        {sendButton}
       </div>
     ) : (
-      <button
-        className={compact ? undefined : "chat-composer-send"}
-        onClick={handleSend}
-        disabled={!value.trim() && !attachedImages.length}
-        title={t("chat.send")}
-        aria-label={t("chat.send")}
-        style={{
-          flexShrink: 0,
-          alignSelf: "flex-end",
-          display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-          // Full composer uses an accessible icon button; quotes retain the Send label.
-          ...(isMobile ? { width: 36, height: 36, padding: 0 } : { padding: "7px 14px" }),
-          background: (value.trim() || attachedImages.length) ? "var(--accent)" : "var(--bg-panel)",
-          border: "none",
-          borderRadius: 8,
-          color: (value.trim() || attachedImages.length) ? "var(--accent-contrast)" : "var(--text-dim)",
-          cursor: (value.trim() || attachedImages.length) ? "pointer" : "not-allowed",
-          fontSize: 13,
-          fontWeight: 600,
-          letterSpacing: "-0.01em",
-          boxShadow: (value.trim() || attachedImages.length) ? "0 1px 3px color-mix(in srgb, var(--accent) 25%, transparent)" : "none",
-          transition: "background 0.15s, box-shadow 0.15s",
-        }}
-      >
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M7 12V2M3 6l4-4 4 4" />
-        </svg>
-        {compact && !isMobile && t("chat.send")}
-      </button>
+      sendButton
     )
   );
 
@@ -2630,19 +2748,73 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             </div>
           </div>
         )}
+        {/* History edit mode banner */}
+        {editingHistory && !compact && (
+          <div
+            role="status"
+            style={{
+              marginBottom: 8,
+              padding: "6px 10px",
+              background: "color-mix(in srgb, var(--accent) 8%, var(--bg-panel))",
+              border: "1px solid color-mix(in srgb, var(--accent) 28%, var(--border))",
+              borderRadius: 6,
+              fontSize: 12,
+              color: "var(--text)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
+          >
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{t("chat.editingHistoryBanner")}</span>
+            {onCancelEdit && (
+              <button
+                type="button"
+                onClick={onCancelEdit}
+                style={{
+                  flexShrink: 0,
+                  padding: "2px 8px",
+                  borderRadius: 5,
+                  border: "1px solid var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--text-muted)",
+                  fontSize: 11,
+                  cursor: "pointer",
+                }}
+              >
+                {t("i18n.cancel")}
+              </button>
+            )}
+          </div>
+        )}
         {/* Retry banner */}
         {retryInfo && (
-          <div style={{
-            marginBottom: 8, padding: "5px 10px",
-            background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.25)",
-            borderRadius: 6, fontSize: 12, color: "rgba(180,130,0,0.9)",
-            display: "flex", alignItems: "center", gap: 6,
-          }}>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+          <div
+            role="status"
+            style={{
+              marginBottom: 8,
+              padding: "6px 10px",
+              maxHeight: 120,
+              overflowY: "auto",
+              background: "color-mix(in srgb, var(--ansi-yellow) 10%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--ansi-yellow) 32%, transparent)",
+              borderRadius: 6,
+              fontSize: 12,
+              lineHeight: 1.45,
+              color: "var(--ansi-yellow)",
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 6,
+            }}
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 3 }} aria-hidden="true">
               <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
               <path d="M3 3v5h5" />
             </svg>
-             {t("chat.retrying", { attempt: retryInfo.attempt, max: retryInfo.maxAttempts })}{retryInfo.errorMessage && <span style={{ opacity: 0.7, marginLeft: 4 }}>— {retryInfo.errorMessage}</span>}
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+              {t("chat.retrying", { attempt: retryInfo.attempt, max: retryInfo.maxAttempts })}
+              {retryInfo.errorMessage && <span style={{ color: "var(--text-muted)", marginLeft: 4 }}>— {retryInfo.errorMessage}</span>}
+            </span>
           </div>
         )}
         {compactResultText && (
@@ -2805,7 +2977,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   <path d="M12 7v5l3 2" />
                 </svg>
               </div>
-              <div style={{ maxHeight: "calc(min(44vh, 360px) - 31px)", overflowY: "auto", padding: 4 }}>
+              <div role="listbox" aria-label={t("chat.inputHistory")} style={{ maxHeight: "calc(min(44vh, 360px) - 31px)", overflowY: "auto", padding: 4 }}>
                 {inputHistory.map((item, index) => {
                   const active = index === historyActiveIndex;
                   return (
@@ -2815,10 +2987,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                         historyItemRefs.current[index] = node;
                       }}
                       type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        applyHistoryInput(item);
-                      }}
+                      role="option"
+                      aria-selected={active}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => applyHistoryInput(item)}
                       onMouseEnter={() => setHistoryActiveIndex(index)}
                       style={{
                         width: "100%",
@@ -2849,7 +3021,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             </div>
           )}
           {argumentCompletionVisible && !extensionUiOpen && (
-            <div ref={argumentCompletionMenuRef} role="listbox" aria-label={t("chat.slashCommands", { label: slashCommandCountLabel })} style={{ ...paletteShellStyle(argumentCompletionMaxHeight === null ? "min(48vh, 360px)" : `min(48vh, 360px, ${argumentCompletionMaxHeight}px)`), zIndex: 121 }}>
+            <div ref={argumentCompletionMenuRef} role="listbox" aria-label={t("chat.slashCommands", { label: argumentCompletions.length === 1 ? t("chat.match") : t("chat.matches", { count: argumentCompletions.length }) })} style={{ ...paletteShellStyle(argumentCompletionMaxHeight === null ? "min(48vh, 360px)" : `min(48vh, 360px, ${argumentCompletionMaxHeight}px)`), zIndex: 121 }}>
               <div style={paletteHeaderStyle()}>
                 <span>{t("chat.slashCommands", { label: argumentCompletions.length === 1 ? t("chat.match") : t("chat.matches", { count: argumentCompletions.length }) })}</span>
                 <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
@@ -2857,7 +3029,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
                 {argumentCompletions.map((item, index) => (
                   <button key={`${item.value}:${index}`} ref={(node) => { argumentCompletionItemRefs.current[index] = node; }} type="button" role="option" aria-selected={index === argumentCompletionIndex}
-                    onMouseDown={(event) => { event.preventDefault(); applyArgumentCompletion(item); }}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => applyArgumentCompletion(item)}
                     onMouseEnter={() => setArgumentCompletionIndex(index)}
                     style={paletteCardStyle(index === argumentCompletionIndex)}>
                     <span style={{ fontSize: 13, overflowWrap: "anywhere", wordBreak: "break-word" }}>{item.label}</span>
@@ -2870,6 +3043,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           {slashMenuOpen && slashQuery !== null && !extensionUiOpen && (
             <div
               ref={slashMenuRef}
+              role="listbox"
+              aria-label={t("chat.slashCommands", { label: slashCommandCountLabel })}
               style={paletteShellStyle(slashMenuMaxHeight === null
                 ? "min(72.8vh, 598px)"
                 : `min(72.8vh, 598px, ${slashMenuMaxHeight}px)`)}
@@ -2923,10 +3098,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                                 slashItemRefs.current[index] = node;
                               }}
                               type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                applySlashCommand(command);
-                              }}
+                              role="option"
+                              aria-selected={active}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => applySlashCommand(command)}
                               onMouseEnter={() => setSlashActiveIndex(index)}
                               style={{
                                 width: "100%",
@@ -2991,6 +3166,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             return (
               <div
                 ref={atMenuRef}
+                role="listbox"
+                aria-label={t("chat.files", { label: matchCountLabel, hint: truncatedHint })}
                 style={{
                   position: "absolute",
                   left: 0,
@@ -3047,10 +3224,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             atItemRefs.current[index] = node;
                           }}
                           type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            applyAtCompletion(entry);
-                          }}
+                          role="option"
+                          aria-selected={active}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => applyAtCompletion(entry)}
                           onMouseEnter={() => setAtActiveIndex(index)}
                           style={{
                             width: "100%",
@@ -3090,6 +3267,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             return (
               <div
                 ref={hashMenuRef}
+                role="listbox"
+                aria-label={t("chat.sessions", { label: matchCountLabel })}
                 style={{
                   position: "absolute",
                   left: 0,
@@ -3146,10 +3325,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             hashItemRefs.current[index] = node;
                           }}
                           type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            void applyHashCompletion(session);
-                          }}
+                          role="option"
+                          aria-selected={active}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => { void applyHashCompletion(session); }}
                           onMouseEnter={() => setHashActiveIndex(index)}
                           style={{
                             width: "100%",
@@ -3205,7 +3384,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           <textarea
             ref={textareaRef}
             className="chat-input-textarea"
-            aria-label={compact ? t("chat.askInSideChat") : undefined}
+            aria-label={compact ? t("chat.askInSideChat") : t("chat.messageInput")}
             value={value}
             onChange={(e) => {
               valueRef.current = e.target.value;
@@ -3501,60 +3680,41 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
             {!isMobile && <div className="chat-composer-usage">{sessionStatsControl}</div>}
 
-            {(!isStreaming || isCompacting) && onCompact && (
+            {!isStreaming && !isCompacting && onCompact && (
               <div className="chat-composer-compact">
                 <button
                   className="chat-composer-utility"
-                  onClick={isCompacting ? onAbortCompaction : (e) => { if (!isStrayClick(e)) onCompact(); }}
+                  onClick={(e) => { if (!isStrayClick(e)) onCompact(); }}
                   style={{
                     display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
                     padding: isMobile ? "0 10px" : "8px 12px",
                     width: isMobile ? "auto" : undefined,
                     height: controlSize,
-                    background: isCompacting ? "rgba(239,68,68,0.08)" : "none",
+                    background: "none",
                     border: "none",
                     borderRadius: 9,
-                    color: isCompacting ? "#ef4444" : "var(--text-muted)",
+                    color: "var(--text-muted)",
                     cursor: "pointer",
                     fontSize: 12,
                     transition: "background 0.12s, color 0.12s",
                   }}
                   onMouseEnter={(e) => {
-                    e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.16)" : "var(--bg-hover)";
-                    e.currentTarget.style.color = isCompacting ? "#ef4444" : "var(--text)";
+                    e.currentTarget.style.background = "var(--bg-hover)";
+                    e.currentTarget.style.color = "var(--text)";
                   }}
                   onMouseLeave={(e) => {
-                    e.currentTarget.style.background = isCompacting ? "rgba(239,68,68,0.08)" : "none";
-                    e.currentTarget.style.color = isCompacting ? "#ef4444" : "var(--text-muted)";
+                    e.currentTarget.style.background = "none";
+                    e.currentTarget.style.color = "var(--text-muted)";
                   }}
-                   title={isCompacting ? t("chat.stopCompaction") : t("chat.compactContext")}
-                   aria-label={isCompacting ? t("chat.stopCompaction") : t("chat.compactContext")}
+                   title={t("chat.compactContext")}
+                   aria-label={t("chat.compactContext")}
                 >
-                  {isCompacting ? (
-                    <><svg width="10" height="10" viewBox="0 0 10 10" fill="none"><rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" /></svg>{(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compacting")}</span>}</>
-                  ) : (
-                    <><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" />
-                      <line x1="10" y1="14" x2="3" y2="21" /><line x1="21" y1="3" x2="14" y2="10" />
-                    </svg>{isMobile && controlsMenuOpen && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span>}</>
-                  )}
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" />
+                    <line x1="10" y1="14" x2="3" y2="21" /><line x1="21" y1="3" x2="14" y2="10" />
+                  </svg>{isMobile && controlsMenuOpen && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span>}
                 </button>
               </div>
-            )}
-
-            {isStreaming && (
-              <button
-                type="button"
-                className="chat-composer-run-button chat-composer-stop"
-                onClick={onAbort}
-                title={t("chat.stopAgent")}
-                aria-label={t("chat.stopAgent")}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" />
-                </svg>
-                 {t("chat.stop")}
-              </button>
             )}
 
             {onSoundToggle !== undefined && (

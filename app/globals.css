@@ -731,10 +731,16 @@ html.dark .web-login-error {
   gap: 8px;
 }
 
-.terminal-panel-path span:last-child {
+.terminal-panel-path > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.terminal-panel-path > span:last-child > span {
+  unicode-bidi: plaintext;
 }
 
 .terminal-status-dot {
@@ -748,6 +754,12 @@ html.dark .web-login-error {
 .terminal-status-dot.is-ready { background: #4ade80; }
 .terminal-status-dot.is-exited,
 .terminal-status-dot.is-error { background: #f87171; }
+.terminal-status-label {
+  flex-shrink: 0;
+  color: var(--terminal-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
 
 .terminal-panel-header button {
   display: inline-flex;
@@ -765,6 +777,11 @@ html.dark .web-login-error {
 }
 
 .terminal-panel-exit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 7px 12px;
   color: var(--terminal-muted);
   font-family: var(--font-mono);
@@ -776,13 +793,51 @@ html.dark .web-login-error {
   color: var(--terminal-strong);
 }
 
+.terminal-panel-header button:focus-visible,
+.terminal-banner-actions button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .terminal-panel-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 7px 12px;
   border-bottom: 1px solid var(--terminal-error-border);
   background: var(--terminal-error-bg);
   color: var(--terminal-error-text);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.terminal-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.terminal-banner-actions button {
+  padding: 2px 8px;
+  border: 1px solid var(--terminal-button-border);
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.terminal-banner-actions button:hover:not(:disabled) {
+  background: var(--terminal-hover-bg);
+}
+
+.terminal-banner-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .terminal-xterm {
@@ -1765,7 +1820,7 @@ pre, code {
   inset: 0;
   width: 100vw;
   max-width: none;
-  height: 100dvh;
+  height: var(--app-viewport-height, 100dvh);
   max-height: none;
   margin: 0;
   padding-top: max(16px, env(safe-area-inset-top));
@@ -1838,7 +1893,7 @@ pre, code {
 .mermaid-zoom-dialog {
   width: 100vw;
   max-width: none;
-  height: 100dvh;
+  height: var(--app-viewport-height, 100dvh);
   max-height: none;
   margin: 0;
   padding: 0;
@@ -1953,6 +2008,41 @@ pre, code {
   background: var(--bg-panel);
   margin: 0 auto;
   transition: width 0.15s ease;
+}
+
+.branch-node-row {
+  border-radius: 5px;
+  padding-right: 6px;
+}
+.branch-node-row:hover {
+  background: var(--bg-hover);
+}
+.branch-node-row:focus-visible,
+[data-extension-option]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .mermaid-zoom-stepper {
+    height: 36px;
+  }
+  .mermaid-zoom-stepper button,
+  .mermaid-zoom-icon-button {
+    width: 36px;
+    height: 36px;
+    flex-basis: 36px;
+  }
+  .mermaid-zoom-stepper button {
+    height: 34px;
+  }
+  .mermaid-zoom-value {
+    height: 34px;
+    line-height: 34px;
+  }
+  .branch-node-row {
+    min-height: 36px !important;
+  }
 }
 .mermaid-zoom-canvas svg {
   display: block;
@@ -2507,6 +2597,26 @@ pre, code {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
+.directory-picker-entry:hover {
+  background: var(--bg-hover) !important;
+  color: var(--text) !important;
+}
+
+.directory-picker-back:hover:not(:disabled),
+.directory-picker-close:hover:not(:disabled),
+.directory-picker-action:hover:not(:disabled) {
+  filter: brightness(0.96);
+  color: var(--text);
+}
+
+.directory-picker-entry:focus-visible,
+.directory-picker-back:focus-visible,
+.directory-picker-close:focus-visible,
+.directory-picker-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 @media (max-width: 640px) {
   .file-viewer-meta {
     display: none;
@@ -2933,6 +3043,15 @@ span.token.table {
   line-height: 20px;
   overflow-wrap: anywhere;
 }
+.tool-call-spinner {
+  animation: spin 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-call-spinner {
+    animation: none;
+  }
+}
+
 .chat-compaction-status > svg { flex: none; margin-top: 1px; }
 .chat-compaction-hint { color: var(--text-dim); }
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createJiti } from "jiti";
 
@@ -208,4 +209,31 @@ test("a locked navigator keeps the tree readable but offers no branch to switch 
   // Only the panel header stays clickable; branch rows are not.
   assert.equal((locked.match(/cursor:pointer/g) ?? []).length, 1);
   assert.equal((locked.match(/cursor:default/g) ?? []).length, 2);
+});
+
+test("BranchNavigator exposes aria-current, aria-expanded, and keyboard tree navigation", async () => {
+  const tree = [node(msg("u1", "user", "question"), [
+    node(msg("a1", "assistant", "first answer")),
+    node(msg("a2", "assistant", "second answer")),
+  ])];
+  const html = renderToStaticMarkup(React.createElement(
+    I18nProvider,
+    null,
+    React.createElement(BranchNavigator, {
+      tree,
+      activeLeafId: "a1",
+      onLeafChange() {},
+      open: true,
+      hasSession: true,
+    }),
+  ));
+  assert.match(html, /class="branch-node-row"/);
+  assert.match(html, /data-branch-node=""/);
+  assert.match(html, /aria-current="true"/);
+  assert.match(html, /aria-expanded="true"/);
+
+  const source = (await readFile(new URL("./BranchNavigator.tsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  assert.match(source, /event\.nativeEvent\.isComposing \|\| event\.keyCode === 229/);
+  assert.match(source, /\["ArrowDown", "ArrowUp", "Home", "End"\]\.includes\(event\.key\)/);
+  assert.match(source, /event\.key === "Escape"/);
 });

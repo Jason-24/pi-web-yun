@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleGlobalEscape, isNewSessionShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
 
-function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
+function keydown(key, { tagName = "BUTTON", defaultPrevented = false, isComposing = false, keyCode = 0, isContentEditable = false } = {}) {
   return {
     key,
-    target: { tagName },
+    target: { tagName, isContentEditable },
     defaultPrevented,
+    isComposing,
+    keyCode,
     preventDefault() { this.defaultPrevented = true; },
   };
 }
@@ -37,6 +39,10 @@ test("an Escape something nearer already handled does not stop the agent too", (
   // ChatInput and other fields keep their own Escape.
   assert.equal(handleGlobalEscape(keydown("Escape", { tagName: "TEXTAREA" })), false);
   assert.equal(handleGlobalEscape(keydown("Escape", { tagName: "INPUT" })), false);
+  assert.equal(handleGlobalEscape(keydown("Escape", { tagName: "DIV", isContentEditable: true })), false);
+  // IME composition Escape cancels the candidate list, not the running agent.
+  assert.equal(handleGlobalEscape(keydown("Escape", { isComposing: true })), false);
+  assert.equal(handleGlobalEscape(keydown("Escape", { keyCode: 229 })), false);
   assert.equal(stopped, 0);
 });
 

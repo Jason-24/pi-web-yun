@@ -38,6 +38,7 @@ import {
 import { focusAfterChange, focusIfLost } from "@/lib/stacked-dialog";
 import {
   ConfigButton,
+  ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailActions,
   ConfigDetailGrid,
@@ -292,6 +293,7 @@ export function McpConfig({
   trust,
   onTrustProject,
   onProjectTrustChanged,
+  onDirtyChange,
 }: {
   cwd: string | null;
   onClose: () => void;
@@ -302,6 +304,7 @@ export function McpConfig({
   onTrustProject?: () => void;
   /** Hands the page `cwd`'s trust after an Add wrote to its `.pi/mcp.json` (and maybe trusted it). */
   onProjectTrustChanged?: (cwd: string, status: ProjectTrustStatus) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [load, setLoad] = useState<McpConfigLoad>({ state: "loading" });
   const [refreshing, setRefreshing] = useState(false);
@@ -810,6 +813,7 @@ export function McpConfig({
       onRemove={(server) => void removeServer(server)}
       onUndo={() => void undoRemoval()}
       onTrustProject={onTrustProject}
+      onDirtyChange={onDirtyChange}
       onClose={onClose}
     />
   );
@@ -860,6 +864,7 @@ export function McpConfigView({
   onSignInPaste = () => {},
   onSignInCancel = () => {},
   onTrustProject,
+  onDirtyChange,
   onClose,
 }: {
   cwd: string | null;
@@ -909,9 +914,33 @@ export function McpConfigView({
   onSignInPaste?: (server: McpServerInfo, flowId: string, value: string) => void;
   onSignInCancel?: (server: McpServerInfo, flowId: string) => void;
   onTrustProject?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const [editDirty, setEditDirty] = useState(false);
+  const [pendingEditNav, setPendingEditNav] = useState<(() => void) | null>(null);
+  useEffect(() => {
+    onDirtyChange?.(editDirty);
+  }, [editDirty, onDirtyChange]);
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
+  const guardEditNavigation = useCallback((action: () => void) => {
+    if (editDirty) setPendingEditNav(() => action);
+    else action();
+  }, [editDirty]);
+  const guardedSelect = useCallback((key: string) => {
+    if (key === selected && !adding) return;
+    guardEditNavigation(() => onSelect(key));
+  }, [adding, guardEditNavigation, onSelect, selected]);
+  const guardedAddOpen = useCallback(() => {
+    if (adding) return;
+    guardEditNavigation(onAddOpen);
+  }, [adding, guardEditNavigation, onAddOpen]);
+  const guardedRefresh = useCallback(() => {
+    guardEditNavigation(onRefresh);
+  }, [guardEditNavigation, onRefresh]);
   const unavailableNoticeId = useId();
   const trustNoticeId = useId();
   // The panel's own test results count as each server's status while they are the newest.
@@ -1067,7 +1096,7 @@ export function McpConfigView({
                     codemode={data.codemode}
                     active={!adding && selected === MCP_CODEMODE_SELECTION}
                     rowRef={selectedRowRef}
-                    onSelect={onSelect}
+                    onSelect={guardedSelect}
                   />
                 </div>
                 {groups.map((group) => {
@@ -1084,7 +1113,7 @@ export function McpConfigView({
                       busy={busy}
                       controlsBusy={controlsBusy}
                       status={groupStatus?.scope === group.scope ? groupStatus : null}
-                      onSelect={onSelect}
+                      onSelect={guardedSelect}
                       onGroupSwitch={onGroupSwitch}
                     />
                   );
@@ -1093,7 +1122,7 @@ export function McpConfigView({
             ) : null}
           </ConfigSidebarList>
           {data && (
-            <ConfigListAction ref={addActionRef} active={adding} onClick={onAddOpen}>
+            <ConfigListAction ref={addActionRef} active={adding} onClick={guardedAddOpen}>
               {t("mcp.add.action")}
             </ConfigListAction>
           )}
@@ -1129,6 +1158,8 @@ export function McpConfigView({
                 server={selectedServer}
                 editCwd={data.project?.cwd ?? null}
                 onEdited={onRefresh}
+                onEditDirtyChange={setEditDirty}
+                onGuardEditCancel={guardEditNavigation}
                 context={context}
                 codemode={data.codemode}
                 toolSearchDisabled={data.toolSearchDisabled}
@@ -1194,10 +1225,25 @@ export function McpConfigView({
         )}
       >
         {!embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>}
-        <ConfigButton variant="secondary" onClick={onRefresh} disabled={controlsBusy}>
+        <ConfigButton variant="secondary" onClick={guardedRefresh} disabled={controlsBusy}>
           {t("i18n.refresh")}
         </ConfigButton>
       </ConfigFooter>
+      {pendingEditNav && (
+        <ConfigConfirmDialog
+          heading={t("mcp.edit.unsavedTitle")}
+          body={t("mcp.edit.unsavedHint")}
+          cancelLabel={t("settings.keepEditing")}
+          confirmLabel={t("agents.discard")}
+          onCancel={() => setPendingEditNav(null)}
+          onConfirm={() => {
+            const navigate = pendingEditNav;
+            setPendingEditNav(null);
+            setEditDirty(false);
+            navigate();
+          }}
+        />
+      )}
     </ConfigPanelShell>
   );
 }
@@ -1409,6 +1455,8 @@ function McpServerDetail({
   server,
   editCwd,
   onEdited,
+  onEditDirtyChange,
+  onGuardEditCancel,
   context,
   codemode,
   toolSearchDisabled,
@@ -1441,6 +1489,8 @@ function McpServerDetail({
   server: McpServerInfo;
   editCwd: string | null;
   onEdited: () => void;
+  onEditDirtyChange: (dirty: boolean) => void;
+  onGuardEditCancel: (action: () => void) => void;
   context: McpRowContext;
   codemode: McpCodemodeInfo;
   toolSearchDisabled: McpResponse["toolSearchDisabled"];
@@ -1520,7 +1570,22 @@ function McpServerDetail({
   // A test, sign-in or sign-out block that is the write block is said by that notice too.
   const saidAbove = (reason: McpTestBlock | undefined) => reason !== undefined && reason === block && blockNoticeId !== undefined;
 
-  if (editing) return <McpServerEditor server={server} cwd={editCwd} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); setEditSaved(true); onEdited(); }} />;
+  if (editing) {
+    return (
+      <McpServerEditor
+        server={server}
+        cwd={editCwd}
+        onDirtyChange={onEditDirtyChange}
+        onCancel={() => onGuardEditCancel(() => setEditing(false))}
+        onSaved={() => {
+          onEditDirtyChange(false);
+          setEditing(false);
+          setEditSaved(true);
+          onEdited();
+        }}
+      />
+    );
+  }
 
   return (
     <ConfigDetailStack>
@@ -1531,7 +1596,7 @@ function McpServerDetail({
             <ConfigDetailTitle>{name}</ConfigDetailTitle>
           </ConfigDetailHeaderInfo>
           <ConfigDetailActions>
-            {!server.override && !server.notAnObject && <ConfigButton size="small" disabled={controlsBusy || block !== undefined} aria-describedby={block ? noteId : undefined} onClick={() => setEditing(true)}>{t("mcp.edit.action")}</ConfigButton>}
+            {!server.override && !server.notAnObject && <ConfigButton size="small" disabled={controlsBusy || block !== undefined} aria-describedby={block ? whyId : undefined} onClick={() => setEditing(true)}>{t("mcp.edit.action")}</ConfigButton>}
             <McpTestButton
               server={server}
               test={test}

@@ -167,7 +167,7 @@
 
 /* Running controls share one quiet surface and a consistent icon grid. */
 .chat-composer-run-actions {
-  display: flex; align-items: center; align-self: flex-end; flex-shrink: 0; gap: 6px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; align-self: flex-end; flex-shrink: 0; max-width: 100%; gap: 6px;
 }
 .chat-composer-run-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -385,7 +385,17 @@
   position: absolute; top: 0; bottom: 0; left: 0; z-index: 220;
   width: 12px; padding: 0; border: 0; background: transparent; cursor: e-resize;
 }
+.sidebar-edge-restore::before {
+  content: ""; position: absolute; top: 50%; left: 2px; width: 3px; height: 28px;
+  border-radius: 999px; transform: translateY(-50%);
+  background: color-mix(in srgb, var(--text-dim) 45%, var(--border));
+  transition: height 0.15s, background 0.15s;
+}
 .sidebar-edge-restore::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: transparent; }
+.sidebar-edge-restore:hover::before, .sidebar-edge-restore:focus-visible::before {
+  height: 44px;
+  background: var(--text-muted);
+}
 .sidebar-edge-restore:hover::after, .sidebar-edge-restore:focus-visible::after {
   background: color-mix(in srgb, var(--text-muted) 70%, var(--border));
 }
@@ -504,6 +514,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace-shell .sidebar-header .sidebar-new-button,
+  .sidebar-edge-restore::before,
   .workspace-shell .chat-composer-send,
   .workspace-shell .tool-call-toggle,
   .workspace-shell .process-details-toggle,

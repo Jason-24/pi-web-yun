@@ -26,6 +26,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
 }) {
   const { t, locale } = useI18n();
   const [state, setState] = useState<{ query: string; response?: SessionSearchResponse; failed?: boolean }>({ query: "" });
+  const [retryNonce, setRetryNonce] = useState(0);
   const search = query.trim();
   const response = state.query === search ? state.response : undefined;
   const failed = state.query === search && state.failed;
@@ -58,7 +59,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
       clearTimeout(timer);
       controller.abort();
     };
-  }, [open, search]);
+  }, [open, search, retryNonce]);
 
   return !open || !search ? children : (
     <div className="session-search-results min-h-20 flex-1 overflow-y-auto" aria-busy={!response && !failed}
@@ -78,10 +79,21 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
           results[next]?.focus();
         }
       }}>
-      <div role="status" className="px-3 py-2 text-xs text-text-muted">
-        {failed ? t("sidebar.sessionSearchFailed") : !response ? t("sidebar.sessionSearching")
-          : response.results.length === 0 ? t("sidebar.sessionSearchEmpty")
-          : t("sidebar.sessionSearchCount", { count: response.results.length })}
+      <div role={failed ? "alert" : "status"} className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-text-muted">
+        <span>
+          {failed ? t("sidebar.sessionSearchFailed") : !response ? t("sidebar.sessionSearching")
+            : response.results.length === 0 ? t("sidebar.sessionSearchEmpty")
+            : t("sidebar.sessionSearchCount", { count: response.results.length })}
+        </span>
+        {failed && (
+          <button
+            type="button"
+            onClick={() => setRetryNonce((n) => n + 1)}
+            className="shrink-0 cursor-pointer rounded border border-border px-2 py-0.5 text-[11px] text-text hover:bg-bg-hover"
+          >
+            {t("overview.retry")}
+          </button>
+        )}
       </div>
       {response?.truncated && (
         <div role="status" className="px-3 pb-2 text-xs text-text-muted">{t("sidebar.sessionSearchPartial")}</div>

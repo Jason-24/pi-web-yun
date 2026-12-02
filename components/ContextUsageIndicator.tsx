@@ -29,7 +29,7 @@ export function ContextUsageIndicator({ usage, onClick, expanded }: { usage: Usa
   useEffect(() => {
     const dismiss = () => setPosition(null);
     const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.stopPropagation(); dismiss(); }
+      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); dismiss(); }
     };
     if (position) {
       window.addEventListener("resize", dismiss);

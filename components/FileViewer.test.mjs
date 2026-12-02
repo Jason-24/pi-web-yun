@@ -262,3 +262,19 @@ test("a link's chunks stop loading by themselves once one fails", () => {
   assert.match(effect, /if \([^)]*\berror\b[^)]*\) return;/);
   assert.match(effect, /\}, \[[^\]]*\berror\b[^\]]*\]\);$/);
 });
+
+test("FileSearch respects IME composition on Escape and preserves match index on DOM rescans", async () => {
+  const searchSource = (await readFile(new URL("./FileSearch.tsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  assert.match(searchSource, /open && event\.key === "Escape" && !event\.isComposing && event\.keyCode !== 229/);
+  assert.match(searchSource, /const observer = new MutationObserver\(\(\) => scan\(false\)\)/);
+  assert.match(searchSource, /Math\.min\(current, next\.ranges\.length - 1\)/);
+});
+
+test("FileViewer hides search for binaries, exposes @ mention on media viewers, and keeps retry on read errors", () => {
+  assert.match(source, /\{!isBinary && \(\s*<FileSearch/);
+  assert.match(source, /<ImageViewer[^>]*onAtMention=\{onAtMention\}/);
+  assert.match(source, /<AudioViewer[^>]*onAtMention=\{onAtMention\}/);
+  assert.match(source, /<VideoViewer[^>]*onAtMention=\{onAtMention\}/);
+  assert.match(source, /<DocumentViewer[^>]*onAtMention=\{onAtMention\}/);
+  assert.match(source, /if \(error && !isDeletedDiff\) \{[\s\S]*?<FileBreadcrumb[\s\S]*?role="alert"[\s\S]*?t\("overview\.retry"\)/);
+});

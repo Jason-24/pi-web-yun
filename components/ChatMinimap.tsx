@@ -650,6 +650,24 @@ export const ChatMinimap = memo(function ChatMinimap({
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) schedulePreviewHide();
       }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === "Escape" && minimapHovered) {
+          event.preventDefault();
+          event.stopPropagation();
+          setMinimapHovered(false);
+          return;
+        }
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        const nodes = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-minimap-node-index]"));
+        const index = nodes.indexOf(event.target as HTMLButtonElement);
+        if (index < 0 || nodes.length === 0) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? 0
+          : event.key === "End" ? nodes.length - 1
+          : (index + (event.key === "ArrowDown" ? 1 : -1) + nodes.length) % nodes.length;
+        nodes[next]?.focus({ preventScroll: true });
+      }}
       onMouseMove={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         const ratio = (event.clientY - rect.top) / rect.height;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { ProjectTrustStatus, SubagentProfilesResponse, SubagentSettingsResponse } from "@/lib/api-types";
 import { sendAgentCommand } from "@/lib/agent-client";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/settings-navigation";
 import {
   ConfigButton,
+  ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailActions,
   ConfigDetailHeader,
@@ -37,7 +38,6 @@ import {
 } from "./SettingsUi";
 import { ModelSelector } from "./ModelSelector";
 import { projectTrustReloadKey } from "./settings-ui-helpers";
-import { listenForStackedDialogEscape } from "@/lib/stacked-dialog";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
@@ -178,7 +178,7 @@ function ProfileOverview({ profile }: { profile: EditableProfile }) {
       <h4>{t("agents.runtime")}</h4>
       <dl className="agents-summary-grid">{[
         [t("agents.model"), profile.model || t("agents.inherit")],
-        [t("agents.thinking"), profile.thinking || t("agents.inherit")],
+        [t("agents.thinking"), profile.thinking ? ((THINKING_OPTIONS as readonly string[]).includes(profile.thinking) ? t(`chat.reasoningShort.${profile.thinking}`) : profile.thinking) : t("agents.inherit")],
         [t("agents.maxTurns"), profile.maxTurns ?? t("agents.unlimited")],
         [t("agents.codemode"), t(`agents.codemode.${profile.codemode ?? "off"}`)],
         [t("agents.inheritContext"), t(profile.inheritContext ? "agents.on" : "agents.off")],
@@ -188,26 +188,6 @@ function ProfileOverview({ profile }: { profile: EditableProfile }) {
   </div>;
 }
 
-function ProfileConfirmDialog({ onCancel, onConfirm, deleteName }: { onCancel: () => void; onConfirm: () => void; deleteName?: string }) {
-  const { t } = useI18n();
-  const ref = useRef<HTMLDialogElement>(null);
-  const cancelRef = useRef(onCancel);
-  cancelRef.current = onCancel;
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
-    const stopListening = listenForStackedDialogEscape(document, () => cancelRef.current());
-    return () => { stopListening(); if (dialog?.open) dialog.close(); };
-  }, []);
-  return <dialog ref={ref} className="agents-discard-dialog" aria-labelledby="agents-discard-title"
-    onCancel={event => { event.preventDefault(); onCancel(); }}
-    onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
-    <h3 id="agents-discard-title">{deleteName ? t("agents.deleteConfirm", { name: deleteName }) : t("agents.unsavedTitle")}</h3>
-    <p>{t(deleteName ? "agents.deleteHint" : "agents.unsavedHint")}</p>
-    <div><ConfigButton autoFocus onClick={onCancel}>{t(deleteName ? "i18n.cancel" : "agents.keepEditing")}</ConfigButton><ConfigButton variant="danger" onClick={onConfirm}>{t(deleteName ? "agents.delete" : "agents.discard")}</ConfigButton></div>
-  </dialog>;
-}
-
 export function AgentsConfig({
   cwd,
   sessionId = null,
@@ -215,6 +195,7 @@ export function AgentsConfig({
   onReloaded,
   embedded = false,
   trust,
+  onDirtyChange,
 }: {
   cwd: string;
   sessionId?: string | null;
@@ -223,6 +204,7 @@ export function AgentsConfig({
   embedded?: boolean;
   /** The page's trust status for `cwd`; a new decision loads the model list again. */
   trust?: ProjectTrustStatus | null;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   const [profiles, setProfiles] = useState<SubagentProfile[]>([]);
@@ -246,7 +228,8 @@ export function AgentsConfig({
   const [toggling, setToggling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [builtInEnabled, setBuiltInEnabled] = useState(false);
-  const [maxConcurrent, setMaxConcurrent] = useState(10);
+  const [maxConcurrentDraft, setMaxConcurrentDraft] = useState("10");
+  const [maxConcurrentError, setMaxConcurrentError] = useState<string | null>(null);
   const savedMaxConcurrent = useRef(10);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsSaving, setSettingsSaving] = useState(false);
@@ -310,7 +293,10 @@ export function AgentsConfig({
         const data = await readJsonOrThrow<Partial<SubagentSettingsResponse>>(response);
         if (typeof data.enabled !== "boolean") throw new Error(`HTTP ${response.status}`);
         setBuiltInEnabled(data.enabled);
-        if (typeof data.maxConcurrent === "number") { setMaxConcurrent(data.maxConcurrent); savedMaxConcurrent.current = data.maxConcurrent; }
+        if (typeof data.maxConcurrent === "number") {
+          setMaxConcurrentDraft(String(data.maxConcurrent));
+          savedMaxConcurrent.current = data.maxConcurrent;
+        }
       } catch (cause) {
         if (controller.signal.aborted) return;
         setSettingsError(errorMessage(cause));
@@ -439,7 +425,14 @@ export function AgentsConfig({
 
   const editing = mode !== "view";
   const creating = mode === "create";
+  const isCoarsePointer = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
   const dirty = editing && (JSON.stringify(draft) !== baseline || (creating && targetScope !== createScope.current));
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
   const validDraft = Boolean(draft.name.trim()) && (draft.maxTurns === undefined || (Number.isInteger(draft.maxTurns) && draft.maxTurns > 0));
   const requestNavigation = (action: () => void) => {
     if (saving || toggling) return;
@@ -530,13 +523,24 @@ export function AgentsConfig({
     }
   };
 
-  const updateMaxConcurrent = async (value: number) => {
-    if (!Number.isInteger(value) || value < 1 || value > 32) { setSettingsError(t("agents.concurrentInvalid")); return; }
+  const parsedMaxConcurrent = /^\d+$/.test(maxConcurrentDraft.trim()) ? Number(maxConcurrentDraft.trim()) : Number.NaN;
+  const maxConcurrentValid = Number.isInteger(parsedMaxConcurrent) && parsedMaxConcurrent >= 1 && parsedMaxConcurrent <= 32;
+
+  const updateMaxConcurrent = async (rawDraft = maxConcurrentDraft) => {
+    const trimmed = rawDraft.trim();
+    const value = /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+    if (!Number.isInteger(value) || value < 1 || value > 32) {
+      setMaxConcurrentError(t("agents.concurrentInvalid"));
+      return;
+    }
+    setMaxConcurrentError(null);
     setSettingsError(null);
-    if (value === savedMaxConcurrent.current || settingsSaving) return;
+    if (value === savedMaxConcurrent.current || settingsSaving) {
+      setMaxConcurrentDraft(String(value));
+      return;
+    }
     setSettingsSaving(true);
-    setMaxConcurrent(value);
-    setSettingsError(null);
+    setMaxConcurrentDraft(String(value));
     try {
       const response = await fetch("/api/subagents/settings", {
         method: "PUT",
@@ -545,7 +549,7 @@ export function AgentsConfig({
       });
       const data = await readJsonOrThrow<Partial<SubagentSettingsResponse>>(response);
       if (typeof data.maxConcurrent !== "number") throw new Error(`HTTP ${response.status}`);
-      setMaxConcurrent(data.maxConcurrent);
+      setMaxConcurrentDraft(String(data.maxConcurrent));
       savedMaxConcurrent.current = data.maxConcurrent;
     } catch (cause) {
       setSettingsError(errorMessage(cause));
@@ -571,12 +575,21 @@ export function AgentsConfig({
 
   return (
     <ConfigPanelShell embedded={embedded} title={t("common.agents")} subtitle={shortenPath(cwd)} closeLabel={t("agents.close")} onClose={onClose}>
-      <div className="agents-panel">
+      <div
+        className="agents-panel"
+        onKeyDown={(event) => {
+          if (!editing || pendingNavigation || confirmDelete || event.key !== "Escape" || event.defaultPrevented) return;
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          event.preventDefault();
+          requestNavigation(cancelEditing);
+        }}
+      >
       <div className="agents-feature-setting">
         <div className="agents-feature-copy">
           <strong>{t("agents.featureTitle")}</strong>
           <span>{t("agents.featureHint")}</span>
           {reloadNeeded && <span role="status" className="agents-feature-reload-notice">{t("agents.reloadRequired")}</span>}
+          {maxConcurrentError && <span role="alert" style={{ color: "var(--ansi-red)", fontSize: 11 }}>{maxConcurrentError}</span>}
         </div>
         <div className="agents-feature-actions">
           {reloadNeeded && sessionId && (
@@ -591,11 +604,21 @@ export function AgentsConfig({
               type="number"
               min={1}
               max={32}
-              value={maxConcurrent}
-              aria-invalid={!Number.isInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 32 || undefined}
+              value={maxConcurrentDraft}
+              aria-invalid={!maxConcurrentValid || Boolean(maxConcurrentError) || undefined}
               disabled={settingsLoading || settingsSaving}
-              onChange={(event) => setMaxConcurrent(Number(event.target.value))}
-              onBlur={() => void updateMaxConcurrent(maxConcurrent)}
+              onChange={(event) => {
+                const next = event.target.value;
+                setMaxConcurrentDraft(next);
+                const parsed = /^\d+$/.test(next.trim()) ? Number(next.trim()) : Number.NaN;
+                if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 32) setMaxConcurrentError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                event.preventDefault();
+                void updateMaxConcurrent(event.currentTarget.value);
+              }}
+              onBlur={() => void updateMaxConcurrent()}
             />
           </label>
           <ConfigSwitch
@@ -697,7 +720,7 @@ export function AgentsConfig({
                   <div className="agents-identity-grid">
                     <ConfigField label={t("agents.name")}>
                       {creating ? (
-                        <input autoFocus aria-label={t("agents.name")} value={draft.name} disabled={disabled} onChange={(event) => update("name", event.target.value)} style={inputStyle} />
+                        <input autoFocus={!isCoarsePointer} aria-label={t("agents.name")} value={draft.name} disabled={disabled} onChange={(event) => update("name", event.target.value)} style={inputStyle} />
                       ) : (
                         <code style={{ minHeight: 34, display: "flex", alignItems: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)", fontSize: 12 }}>
                           {draft.name}
@@ -705,7 +728,7 @@ export function AgentsConfig({
                       )}
                     </ConfigField>
                     <ConfigField label={t("agents.displayName")}>
-                      <input autoFocus={!creating} aria-label={t("agents.displayName")} value={draft.displayName} disabled={disabled} onChange={(event) => update("displayName", event.target.value)} style={controlStyle} />
+                      <input autoFocus={!creating && !isCoarsePointer} aria-label={t("agents.displayName")} value={draft.displayName} disabled={disabled} onChange={(event) => update("displayName", event.target.value)} style={controlStyle} />
                     </ConfigField>
                   </div>
                   <ConfigField label={t("agents.description")}>
@@ -787,7 +810,7 @@ export function AgentsConfig({
                     </ConfigField>
                     <ConfigField label={t("agents.thinking")}>
                       <select aria-label={t("agents.thinking")} value={draft.thinking ?? ""} disabled={disabled} onChange={(event) => update("thinking", (event.target.value || undefined) as EditableProfile["thinking"])} style={controlStyle}>
-                        {THINKING_OPTIONS.map((value) => <option key={value || "default"} value={value}>{value || t("agents.inherit")}</option>)}
+                        {THINKING_OPTIONS.map((value) => <option key={value || "default"} value={value}>{value ? t(`chat.reasoningShort.${value}`) : t("agents.inherit")}</option>)}
                       </select>
                     </ConfigField>
                     <ConfigField label={t("agents.maxTurns")}>
@@ -830,7 +853,7 @@ export function AgentsConfig({
       <ConfigFooter status={(settingsError || error) ? <span role="alert" style={{ color: "#ef4444" }}>{settingsError || error}</span> : <span role="status">{editing && !validDraft ? t("agents.invalidDraft") : dirty ? t("agents.unsaved") : savedOk ? t("i18n.saved") : editing ? t("agents.saveHint") : t("agents.viewHint")}</span>}>
         {editing && (
           <>
-          <ConfigButton onClick={cancelEditing} disabled={saving || toggling}>{t("i18n.cancel")}</ConfigButton>
+          <ConfigButton onClick={() => requestNavigation(cancelEditing)} disabled={saving || toggling}>{t("i18n.cancel")}</ConfigButton>
           <ConfigButton
             variant="primary"
             type="submit" form="agents-profile-form"
@@ -847,8 +870,26 @@ export function AgentsConfig({
           </>
         )}
       </ConfigFooter>
-      {pendingNavigation && <ProfileConfirmDialog onCancel={() => setPendingNavigation(null)} onConfirm={() => { const navigate = pendingNavigation; setPendingNavigation(null); navigate(); }} />}
-      {confirmDelete && selected && <ProfileConfirmDialog deleteName={selected.displayName} onCancel={() => setConfirmDelete(false)} onConfirm={() => { setConfirmDelete(false); void remove(); }} />}
+      {pendingNavigation && (
+        <ConfigConfirmDialog
+          heading={t("agents.unsavedTitle")}
+          body={t("agents.unsavedHint")}
+          cancelLabel={t("agents.keepEditing")}
+          confirmLabel={t("agents.discard")}
+          onCancel={() => setPendingNavigation(null)}
+          onConfirm={() => { const navigate = pendingNavigation; setPendingNavigation(null); navigate(); }}
+        />
+      )}
+      {confirmDelete && selected && (
+        <ConfigConfirmDialog
+          heading={t("agents.deleteConfirm", { name: selected.displayName })}
+          body={t("agents.deleteHint")}
+          cancelLabel={t("i18n.cancel")}
+          confirmLabel={t("agents.delete")}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() => { setConfirmDelete(false); void remove(); }}
+        />
+      )}
       </div>
     </ConfigPanelShell>
   );

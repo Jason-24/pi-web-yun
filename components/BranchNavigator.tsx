@@ -146,16 +146,20 @@ function TreeNodeView({ node, activePathIds, depth, isLast, parentLines, onSelec
       {/* This node row */}
       <div
         role="button"
+        className="branch-node-row"
+        data-branch-node=""
         tabIndex={onSelect ? 0 : -1}
         aria-disabled={!onSelect}
+        aria-current={isActive ? "true" : undefined}
         style={{
           display: "flex",
           alignItems: "center",
-          height: 24,
+          minHeight: 24,
           cursor: onSelect ? "pointer" : "default",
         }}
         onClick={onSelect ? () => onSelect(rep.entry.id) : undefined}
         onKeyDown={onSelect ? (event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
           onSelect(rep.entry.id);
@@ -298,6 +302,32 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, embe
   }, [onLeafChange]);
   const selectBranch = locked ? undefined : handleSelect;
 
+  const closeDropdown = useCallback(() => {
+    if (onToggle) onToggle();
+    else setOpenInternal(false);
+    requestAnimationFrame(() => btnRef.current?.focus({ preventScroll: true }));
+  }, [onToggle]);
+
+  const handleTreeKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>, allowEscape: boolean) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (allowEscape && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDropdown();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const nodes = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-branch-node][tabindex="0"]'));
+    const index = nodes.indexOf(event.target as HTMLElement);
+    if (index < 0 || nodes.length === 0) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0
+      : event.key === "End" ? nodes.length - 1
+      : (index + (event.key === "ArrowDown" ? 1 : -1) + nodes.length) % nodes.length;
+    nodes[next]?.focus({ preventScroll: true });
+    nodes[next]?.scrollIntoView({ block: "nearest" });
+  }, [closeDropdown]);
+
   const lockedNotice = locked && (
     <div style={{ padding: "2px 0 4px", fontSize: 11, color: "var(--text-dim)", fontStyle: "italic" }}>
       {t("i18n.branchesLockedWhileRunning")}
@@ -330,7 +360,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, embe
 
 
   if (embedded) {
-    return <div className="workspace-branch-list">
+    return <div className="workspace-branch-list" onKeyDown={(event) => handleTreeKeyDown(event, false)}>
       <p className="workspace-branch-description">{t("branches.description")}</p>
       {lockedNotice}
       {hasContent ? topLevel.map((child, index) => <TreeNodeView key={child.entry.id} node={child} activePathIds={activePathIds}
@@ -347,6 +377,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, embe
       <div style={{ height: "100%", display: "flex", alignItems: "stretch" }}>
         <button
           ref={btnRef}
+          type="button"
           onClick={() => onToggle ? onToggle() : setOpenInternal((v) => !v)}
           style={{
             display: hideInlineButton ? "none" : "flex",
@@ -374,7 +405,9 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, embe
            {!compact && <span>{t("i18n.branches")}</span>}
         </button>
         {open && dropdownPos && (
-          <div style={{
+          <div
+            onKeyDown={(event) => handleTreeKeyDown(event, true)}
+            style={{
             position: "fixed",
             top: dropdownPos.top,
             left: dropdownPos.left,
@@ -413,6 +446,9 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, embe
     <div style={{ borderBottom: "1px solid var(--border)", background: "var(--bg)", flexShrink: 0, position: "relative" }}>
       {/* Header toggle */}
       <button
+        ref={btnRef}
+        type="button"
+        aria-expanded={open}
         onClick={() => setOpenInternal((v) => !v)}
         style={{
           display: "flex",
@@ -435,7 +471,9 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, embe
 
       {/* Tree panel - overlay */}
       {open && (
-        <div style={{
+        <div
+          onKeyDown={(event) => handleTreeKeyDown(event, true)}
+          style={{
           position: "absolute",
           top: "100%",
           left: 0,

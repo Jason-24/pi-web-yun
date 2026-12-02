@@ -181,8 +181,8 @@ try {
       await settings.getByText(chinese ? "已将 find-skills 移动到项目。" : "Moved find-skills to project.", { exact: true }).waitFor();
       await settings.getByRole("button", { name: chinese ? "撤销" : "Undo", exact: true }).click();
       await settings.getByText(chinese ? "已撤销范围调整。" : "Scope change undone.", { exact: true }).waitFor();
-      page.once("dialog", dialog => dialog.accept());
       await remove.click();
+      await page.locator("dialog.config-confirm-dialog").getByRole("button", { name: chinese ? "卸载" : "Remove", exact: true }).click();
       await settings.getByText(chinese ? "已卸载 find-skills。" : "Uninstalled find-skills.", { exact: true }).waitFor();
       assert.equal(await settings.locator("details[open]").count(), 0, "backup details start collapsed");
       await page.screenshot({ path: resolve(artifacts, `skills-notice-${chinese ? "zh-" : ""}${width}.png`) });

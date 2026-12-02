@@ -1,10 +1,11 @@
 "use client";
 
-import { type CSSProperties, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
+import { focusIfLost, focusModalPanel, listenForStackedDialogEscape, openStackedDialog } from "@/lib/stacked-dialog";
 
 interface DirectoryEntry {
   name: string;
@@ -130,8 +131,12 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   const [creating, setCreating] = useState(false);
   const backdropPressRef = useRef(false);
   const createBackdropPressRef = useRef(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const createDialogRef = useRef<HTMLFormElement>(null);
   const pathInputRef = useRef<HTMLInputElement>(null);
+  const createInputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(false);
+  const latestRef = useRef({ busy, createOpen, creating, onCancel, closeCreateDialog: () => {} });
 
   // Resolves to the listed folder's path, or null when it could not be listed.
   const navigateTo = useCallback(async (directory?: string): Promise<string | null> => {
@@ -164,12 +169,15 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     return () => { mountedRef.current = false; };
   }, []);
 
-  // Select and Go are disabled while they check, which drops focus to the page,
-  // where Escape stops the running agent instead of closing the picker. A
-  // refusal puts focus back in the field, to retype or dismiss.
+  // Select and Go are disabled while they check, which drops focus to the page.
+  // Keep focus inside the picker on errors and after navigation completes.
   useEffect(() => {
     if (loadError || error) pathInputRef.current?.focus();
   }, [loadError, error]);
+
+  useEffect(() => {
+    if (!loading && portalTarget && !createOpen) focusIfLost(document, panelRef.current);
+  }, [loading, portalTarget, createOpen]);
 
   const handlePathSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -183,6 +191,32 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
     setDirectoryName("");
     setCreateError(null);
   };
+  latestRef.current = { busy, createOpen, creating, onCancel, closeCreateDialog };
+
+  useLayoutEffect(() => {
+    if (!portalTarget) return;
+    const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+    const restore = focusModalPanel(document, panelRef.current, { restoreTextEntry: !coarse });
+    if (!coarse) pathInputRef.current?.focus({ preventScroll: true });
+    const stopEscape = listenForStackedDialogEscape(document, () => {
+      if (latestRef.current.createOpen || latestRef.current.busy) return;
+      latestRef.current.onCancel();
+    });
+    return () => {
+      stopEscape();
+      restore();
+    };
+  }, [portalTarget]);
+
+  useLayoutEffect(() => {
+    if (!createOpen) return;
+    const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+    const stopDialog = openStackedDialog(document, createDialogRef.current, () => {
+      if (!latestRef.current.creating) latestRef.current.closeCreateDialog();
+    });
+    if (!coarse) createInputRef.current?.focus({ preventScroll: true });
+    return stopDialog;
+  }, [createOpen]);
 
   // Open the new directory rather than selecting it, so "Select this folder" stays the
   // picker's only commit point and nested folders can be created the same way.
@@ -244,28 +278,40 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
       onPointerCancel={() => {
         backdropPressRef.current = false;
       }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          event.preventDefault();
-          if (!busy) onCancel();
-        }
-      }}
-      style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" }}
+      style={{ position: "fixed", top: 0, left: 0, right: 0, height: "var(--app-viewport-height, 100dvh)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.35)" }}
     >
-      <div className="directory-picker-panel" style={{ ...panelSurfaceStyle, position: "relative", width: 520, maxWidth: "calc(100vw - 16px)", height: "min(620px, calc(100dvh - 16px))", maxHeight: "calc(100dvh - 16px)", display: "flex", flexDirection: "column" }}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="directory-picker-panel"
+        onKeyDown={(event) => {
+          if (event.key !== "Tab" || createOpen) return;
+          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]',
+          )).filter((element) => element.getClientRects().length > 0);
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if (!first) { event.preventDefault(); return; }
+          if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+            event.preventDefault(); last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault(); first.focus();
+          }
+        }}
+        style={{ ...panelSurfaceStyle, position: "relative", outline: "none", width: 520, maxWidth: "calc(100vw - 16px)", height: "min(620px, calc(var(--app-viewport-height, 100dvh) - 16px))", maxHeight: "calc(var(--app-viewport-height, 100dvh) - 16px)", display: "flex", flexDirection: "column" }}
+      >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0, padding: "12px 18px", borderBottom: "1px solid var(--border)" }}>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ color: "var(--text)", fontWeight: 700, fontSize: 15 }}>{t("directoryPicker.selectDirectory")}</div>
           </div>
           <button
+            className="directory-picker-close"
             type="button"
             onClick={onCancel}
             disabled={busy}
             title={t("i18n.close")}
             aria-label={t("i18n.close")}
-            style={{ padding: "2px 6px", border: 0, background: "none", color: "var(--text-muted)", fontSize: 20, lineHeight: 1, cursor: busy ? "default" : "pointer", opacity: busy ? 0.5 : 1 }}
+            style={{ padding: "2px 6px", border: 0, borderRadius: 6, background: "none", color: "var(--text-muted)", fontSize: 20, lineHeight: 1, cursor: busy ? "default" : "pointer", opacity: busy ? 0.5 : 1 }}
           >
             ×
           </button>
@@ -287,7 +333,6 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             type="text"
             value={pathInput}
             placeholder={t("directoryPicker.pathPlaceholder")}
-            autoFocus
             autoComplete="off"
             spellCheck={false}
             onChange={(event) => {
@@ -306,6 +351,12 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             {t("directoryPicker.go")}
           </button>
         </form>
+
+        {(loadError || error) && (
+          <div role="alert" style={{ padding: "8px 14px", borderBottom: "1px solid var(--border)", color: "var(--ansi-red)", fontSize: 12, lineHeight: 1.4, flexShrink: 0, overflowWrap: "anywhere" }}>
+            {loadError ?? error}
+          </div>
+        )}
 
         <div className="directory-picker-list" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}>
           {loading ? (
@@ -347,7 +398,6 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
           ) : (
             <div style={{ padding: 8, color: "var(--text-dim)", fontSize: 11 }}>{t("directoryPicker.noSubdirectories")}</div>
           )}
-          {(loadError || error) && <div style={{ padding: "8px", color: "#dc2626", fontSize: 11 }}>{loadError ?? error}</div>}
         </div>
 
         <div className="directory-picker-footer" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexShrink: 0, padding: "10px 18px", borderTop: "1px solid var(--border)" }}>
@@ -390,13 +440,10 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             onPointerCancel={() => {
               createBackdropPressRef.current = false;
             }}
-            onKeyDown={(event) => {
-              event.stopPropagation();
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === "Escape") closeCreateDialog();
-            }}
           >
             <form
+              ref={createDialogRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-label={t("directoryPicker.createDirectory")}
@@ -404,7 +451,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
                 event.preventDefault();
                 void handleCreateDirectory();
               }}
-              style={{ ...panelSurfaceStyle, width: 400, maxWidth: "100%" }}
+              style={{ ...panelSurfaceStyle, outline: "none", width: 400, maxWidth: "100%" }}
             >
               <div style={{ padding: "12px 18px", borderBottom: "1px solid var(--border)", color: "var(--text)", fontSize: 15, fontWeight: 700 }}>
                 {t("directoryPicker.createDirectory")}
@@ -414,9 +461,9 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
                   {t("directoryPicker.directoryName")}
                 </label>
                 <input
+                  ref={createInputRef}
                   id="new-directory-name"
                   value={directoryName}
-                  autoFocus
                   autoComplete="off"
                   spellCheck={false}
                   placeholder={t("directoryPicker.directoryNamePlaceholder")}
@@ -428,7 +475,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
                   className="directory-picker-path"
                   style={{ ...textInputStyle, width: "100%", boxSizing: "border-box" }}
                 />
-                {createError && <div style={{ marginTop: 7, color: "#dc2626", fontSize: 11, lineHeight: 1.35 }}>{createError}</div>}
+                {createError && <div role="alert" style={{ marginTop: 7, color: "var(--ansi-red)", fontSize: 11, lineHeight: 1.35, overflowWrap: "anywhere" }}>{createError}</div>}
                 <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
                   <button
                     className="directory-picker-action"

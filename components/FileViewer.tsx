@@ -80,12 +80,13 @@ interface FileData {
   binary?: boolean;
 }
 
+const DOCX_TOO_LARGE_ERROR = "docx-too-large";
 const SOURCE_HIGHLIGHT_MAX_LINES = 1_000;
 const changedFilesCache = new Map<string, readonly { filePath: string }[]>();
-const DISPLAY_MODE_LABELS: Record<DisplayMode, string> = {
-  source: "Source",
-  preview: "Preview",
-  diff: "Diff",
+const DISPLAY_MODE_LABEL_KEYS: Record<DisplayMode, string> = {
+  source: "files.viewSource",
+  preview: "files.viewPreview",
+  diff: "files.viewDiff",
 };
 
 const FILE_CODE_STYLE: CSSProperties = {
@@ -777,7 +778,32 @@ function SplitDiffView({
 // SOURCE_HIGHLIGHT_MAX_LINES lines again.
 const MemoizedDiffView = memo(DiffView);
 
-function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
+function MediaMentionButton({
+  filePath,
+  cwd,
+  onAtMention,
+}: {
+  filePath: string;
+  cwd?: string;
+  onAtMention?: (relativePath: string, isDir: boolean) => void;
+}) {
+  const { t } = useI18n();
+  if (!onAtMention) return null;
+  return (
+    <button
+      type="button"
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={() => onAtMention(getRelativeFilePath(filePath, cwd), false)}
+      title={t("files.insertPath")}
+      aria-label={t("files.mention")}
+      className="file-viewer-icon-button"
+    >
+      <MentionIcon size={14} />
+    </button>
+  );
+}
+
+function ImageViewer({ filePath, cwd, sourceSessionId, onAtMention, watchEnabled = true }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
@@ -894,10 +920,13 @@ function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
         {naturalSize && <span>{naturalSize.w} × {naturalSize.h}</span>}
         {formatSizeStr && <span>{formatSizeStr}</span>}
         <span
+          role="status"
+          aria-label={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
           title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
           style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "#4ade80" : "var(--text-dim)" }}
         >
           <span
+            aria-hidden="true"
             style={{
               width: 7,
               height: 7,
@@ -907,8 +936,9 @@ function ImageViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
               boxShadow: watching ? "0 0 4px #4ade80" : "none",
             }}
           />
-          {watching ? "live" : "static"}
+          {watching ? t("i18n.liveSync") : t("i18n.notWatching")}
         </span>
+        <MediaMentionButton filePath={filePath} cwd={cwd} onAtMention={onAtMention} />
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
       </div>
       <div
@@ -959,7 +989,7 @@ function formatDuration(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
+function AudioViewer({ filePath, cwd, sourceSessionId, onAtMention, watchEnabled = true }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
@@ -1074,10 +1104,13 @@ function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
         {duration != null && <span>{formatDuration(duration)}</span>}
         {size != null && <span>{formatSize(size)}</span>}
         <span
+          role="status"
+          aria-label={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
           title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
           style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "#4ade80" : "var(--text-dim)" }}
         >
           <span
+            aria-hidden="true"
             style={{
               width: 7,
               height: 7,
@@ -1087,8 +1120,9 @@ function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
               boxShadow: watching ? "0 0 4px #4ade80" : "none",
             }}
           />
-          {watching ? "live" : "static"}
+          {watching ? t("i18n.liveSync") : t("i18n.notWatching")}
         </span>
+        <MediaMentionButton filePath={filePath} cwd={cwd} onAtMention={onAtMention} />
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
       </div>
       <div
@@ -1122,7 +1156,7 @@ function AudioViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
   );
 }
 
-function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Props) {
+function VideoViewer({ filePath, cwd, sourceSessionId, onAtMention, watchEnabled = true }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
@@ -1237,10 +1271,13 @@ function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
         {duration != null && <span>{formatDuration(duration)}</span>}
         {size != null && <span>{formatSize(size)}</span>}
         <span
+          role="status"
+          aria-label={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
           title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
           style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "#4ade80" : "var(--text-dim)" }}
         >
           <span
+            aria-hidden="true"
             style={{
               width: 7,
               height: 7,
@@ -1250,8 +1287,9 @@ function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
               boxShadow: watching ? "0 0 4px #4ade80" : "none",
             }}
           />
-          {watching ? "live" : "static"}
+          {watching ? t("i18n.liveSync") : t("i18n.notWatching")}
         </span>
+        <MediaMentionButton filePath={filePath} cwd={cwd} onAtMention={onAtMention} />
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
       </div>
       <div
@@ -1287,7 +1325,7 @@ function VideoViewer({ filePath, cwd, sourceSessionId, watchEnabled = true }: Pr
   );
 }
 
-function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnabled = true }: Props) {
+function DocumentViewer({ filePath, cwd, sourceSessionId, onAtMention, initialPage, watchEnabled = true }: Props) {
   const { t } = useI18n();
   const [watching, setWatching] = useState(false);
   const [watchAttempt, superviseWatch] = useWatchRecovery();
@@ -1321,7 +1359,7 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnab
         if (typeof d.size === "number") {
           setSize(d.size);
           if (!isPdf && d.size > DOCX_PREVIEW_MAX_BYTES) {
-            setError("DOCX too large for preview (>10MB)");
+            setError(DOCX_TOO_LARGE_ERROR);
           }
         }
       })
@@ -1358,7 +1396,7 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnab
           if (typeof d.size === "number") {
             setSize(d.size);
             if (!isPdf && d.size > DOCX_PREVIEW_MAX_BYTES) {
-              setError("DOCX too large for preview (>10MB)");
+              setError(DOCX_TOO_LARGE_ERROR);
               return;
             }
           }
@@ -1390,7 +1428,7 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnab
         if (typeof d.size === "number") {
           setSize(d.size);
           if (!isPdf && d.size > DOCX_PREVIEW_MAX_BYTES) {
-            setError("DOCX too large for preview (>10MB)");
+            setError(DOCX_TOO_LARGE_ERROR);
             return;
           }
         }
@@ -1429,14 +1467,18 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnab
         }}
       >
         <FileBreadcrumb filePath={filePath} cwd={cwd} />
-        <span style={{ marginLeft: "auto" }}>{ext === "docx" ? "docx preview" : "pdf"}</span>
+        <span style={{ marginLeft: "auto" }}>{ext === "docx" ? t("files.docxPreview") : "PDF"}</span>
         {size != null && <span>{formatSize(size)}</span>}
+        <MediaMentionButton filePath={filePath} cwd={cwd} onAtMention={onAtMention} />
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
         <span
+          role="status"
+          aria-label={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
           title={watching ? t("i18n.liveSync") : t("i18n.notWatching")}
           style={{ display: "flex", alignItems: "center", gap: 4, color: watching ? "#4ade80" : "var(--text-dim)", flexShrink: 0 }}
         >
           <span
+            aria-hidden="true"
             style={{
               width: 7,
               height: 7,
@@ -1446,13 +1488,23 @@ function DocumentViewer({ filePath, cwd, sourceSessionId, initialPage, watchEnab
               boxShadow: watching ? "0 0 4px #4ade80" : "none",
             }}
           />
-          {watching ? "live" : "static"}
+          {watching ? t("i18n.liveSync") : t("i18n.notWatching")}
         </span>
       </div>
       <div style={{ flex: 1, minHeight: 0, background: "var(--bg-panel)" }}>
         {error ? (
-          <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, color: "#f87171", fontSize: 13, textAlign: "center" }}>
-            {error}
+          <div role="alert" style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: 24, color: "var(--ansi-red)", fontSize: 13, textAlign: "center" }}>
+            <span>{error === DOCX_TOO_LARGE_ERROR ? t("files.docxTooLarge") : error}</span>
+            {error === DOCX_TOO_LARGE_ERROR && (
+              <a
+                href={getFileApiUrl(filePath, "download", sourceSessionId)}
+                download={getFileName(filePath)}
+                className="file-viewer-mode-button"
+                style={{ display: "inline-flex", alignItems: "center", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text)", textDecoration: "none" }}
+              >
+                {t("files.download")}
+              </a>
+            )}
           </div>
         ) : (
           <iframe
@@ -1490,16 +1542,16 @@ export function FileViewer({
   const pageHidden = usePageHiddenFor(HIDDEN_PAGE_GRACE_MS);
   const watchEnabled = watchRequested && !pageHidden;
   if (isImagePath(filePath)) {
-    return <ImageViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
+    return <ImageViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} onAtMention={onAtMention} watchEnabled={watchEnabled} />;
   }
   if (isAudioPath(filePath)) {
-    return <AudioViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
+    return <AudioViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} onAtMention={onAtMention} watchEnabled={watchEnabled} />;
   }
   if (isVideoPath(filePath)) {
-    return <VideoViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} watchEnabled={watchEnabled} />;
+    return <VideoViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} onAtMention={onAtMention} watchEnabled={watchEnabled} />;
   }
   if (isDocumentPreviewPath(filePath)) {
-    return <DocumentViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} initialPage={initialPage} watchEnabled={watchEnabled} />;
+    return <DocumentViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} onAtMention={onAtMention} initialPage={initialPage} watchEnabled={watchEnabled} />;
   }
   return (
     <TextFileViewer
@@ -2128,8 +2180,41 @@ function TextFileViewer({
 
   if (error && !isDeletedDiff) {
     return (
-      <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#f87171", fontSize: 13 }}>
-        {error}
+      <div className="file-viewer-shell" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", position: "relative" }}>
+        <div
+          className="file-viewer-toolbar"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "5px 12px",
+            borderBottom: "1px solid var(--border)",
+            fontSize: 11,
+            color: "var(--text-dim)",
+            background: "var(--bg)",
+            flexShrink: 0,
+          }}
+        >
+          <FileBreadcrumb filePath={filePath} cwd={cwd} />
+        </div>
+        <div
+          role="alert"
+          style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: 24, color: "var(--ansi-red)", fontSize: 13, textAlign: "center" }}
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            className="file-viewer-mode-button"
+            onClick={() => {
+              setLoading(true);
+              setError(null);
+              void fetchContent(filePath).finally(() => setLoading(false));
+            }}
+            style={{ border: "1px solid var(--border)", borderRadius: 6, color: "var(--text)" }}
+          >
+            {t("overview.retry")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -2149,7 +2234,7 @@ function TextFileViewer({
     ? t("files.deleted")
     : isBinary
       ? `${t("files.binary")} · ${formatSize(data!.size)}`
-      : `${language} · ${lines.length} lines · ${formatSize(data!.size)}`;
+      : `${language} · ${t("files.lineCount", { count: lines.length })} · ${formatSize(data!.size)}`;
 
   return (
     <div className="file-viewer-shell" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", position: "relative" }}>
@@ -2235,7 +2320,7 @@ function TextFileViewer({
                       color: active ? "var(--text)" : "var(--text-muted)",
                     }}
                   >
-                    {DISPLAY_MODE_LABELS[mode]}
+                    {t(DISPLAY_MODE_LABEL_KEYS[mode])}
                   </button>
                 );
               })}
@@ -2243,43 +2328,51 @@ function TextFileViewer({
           )}
 
           <div className="file-viewer-actions">
-            <FileSearch
-              contentRef={contentRef}
-              enabled={watchEnabled}
-              partial={Boolean(data?.truncated) && effectiveDisplayMode !== "diff"}
-              mode={effectiveDisplayMode === "preview" && (isHtml || isDelimitedTable) ? "embedded" : effectiveDisplayMode}
-              prepareSearch={() => {
-                // Search actual file contents rather than an iframe's document
-                // or only the mounted rows of a virtualized table.
-                if (effectiveDisplayMode === "preview" && (isHtml || isDelimitedTable)) updateDisplayMode("source");
-              }}
-            />
-            {(onAtMention || onMentionLines) && (
-              <button
-                type="button"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  // Mention selected lines when a range is active (and line
-                  // mention is wired up); otherwise fall back to a whole-file
-                  // @mention. Same button, behavior follows the selection.
-                  if (selectedLineRange && onMentionLines) {
-                    mentionLineRange(selectedLineRange);
-                  } else {
-                    onAtMention?.(getRelativeFilePath(filePath, cwd), false);
-                  }
+            {!isBinary && (
+              <FileSearch
+                contentRef={contentRef}
+                enabled={watchEnabled}
+                partial={Boolean(data?.truncated) && effectiveDisplayMode !== "diff"}
+                mode={effectiveDisplayMode === "preview" && (isHtml || isDelimitedTable) ? "embedded" : effectiveDisplayMode}
+                prepareSearch={() => {
+                  // Search actual file contents rather than an iframe's document
+                  // or only the mounted rows of a virtualized table.
+                  if (effectiveDisplayMode === "preview" && (isHtml || isDelimitedTable)) updateDisplayMode("source");
                 }}
-                title={
-                  selectedLineRange && onMentionLines
-                    ? `${t("i18n.mentionSelectedLines")} (L${selectedLineRange.startLine}${selectedLineRange.startLine !== selectedLineRange.endLine ? `-L${selectedLineRange.endLine}` : ""})`
-                    : t("files.insertPath")
-                }
-                aria-label={t("files.mention")}
-                disabled={!onAtMention && !onMentionLines}
-                className="file-viewer-icon-button"
-              >
-                <MentionIcon size={14} />
-              </button>
+              />
             )}
+            {(onAtMention || onMentionLines) && (() => {
+              const lineRangeLabel = selectedLineRange && onMentionLines
+                ? `L${selectedLineRange.startLine}${selectedLineRange.startLine !== selectedLineRange.endLine ? `-${selectedLineRange.endLine}` : ""}`
+                : null;
+              return (
+                <button
+                  type="button"
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    // Mention selected lines when a range is active (and line
+                    // mention is wired up); otherwise fall back to a whole-file
+                    // @mention. Same button, behavior follows the selection.
+                    if (selectedLineRange && onMentionLines) {
+                      mentionLineRange(selectedLineRange);
+                    } else {
+                      onAtMention?.(getRelativeFilePath(filePath, cwd), false);
+                    }
+                  }}
+                  title={
+                    lineRangeLabel
+                      ? `${t("i18n.mentionSelectedLines")} (${lineRangeLabel})`
+                      : t("files.insertPath")
+                  }
+                  aria-label={lineRangeLabel ? t("files.mentionLines", { range: lineRangeLabel }) : t("files.mention")}
+                  disabled={!onAtMention && !onMentionLines}
+                  className={`file-viewer-icon-button${lineRangeLabel ? " is-line-mention" : ""}`}
+                >
+                  <MentionIcon size={14} />
+                  {lineRangeLabel && <span className="file-viewer-mention-range">{lineRangeLabel}</span>}
+                </button>
+              );
+            })()}
             {/* A split diff always wraps (see SplitDiffView): no wrap choice to offer there. */}
             {(effectiveDisplayMode === "source" || (effectiveDisplayMode === "diff" && diffLayout === "stacked")) && !isBinary && (
               <>

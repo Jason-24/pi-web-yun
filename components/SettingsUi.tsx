@@ -3,6 +3,7 @@
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { ButtonHTMLAttributes, ClipboardEvent, CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
 import { useSurfaceTransition } from "@/hooks/useSurfaceTransition";
+import { listenForStackedDialogEscape } from "@/lib/stacked-dialog";
 
 type ConfigButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 type ConfigButtonSize = "small" | "default";
@@ -883,5 +884,61 @@ export function ConfigStatusDot({ active, color }: { active?: boolean; color?: s
       className={`config-status-dot${active ? " is-active" : active === false ? " is-inactive" : ""}`}
       style={color ? { backgroundColor: color } : undefined}
     />
+  );
+}
+
+/** Shared native modal confirmation dialog for destructive or discard actions in Settings. */
+export function ConfigConfirmDialog({
+  heading,
+  body,
+  cancelLabel,
+  confirmLabel,
+  confirmVariant = "danger",
+  onCancel,
+  onConfirm,
+}: {
+  heading: string;
+  body: string;
+  cancelLabel: string;
+  confirmLabel: string;
+  confirmVariant?: ConfigButtonVariant;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const titleId = useId();
+  const ref = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    const stopListening = listenForStackedDialogEscape(document, () => cancelRef.current());
+    return () => {
+      stopListening();
+      if (dialog?.open) dialog.close();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      className="config-confirm-dialog agents-discard-dialog"
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") event.stopPropagation();
+      }}
+    >
+      <h3 id={titleId}>{heading}</h3>
+      <p>{body}</p>
+      <div>
+        <ConfigButton autoFocus onClick={onCancel}>{cancelLabel}</ConfigButton>
+        <ConfigButton variant={confirmVariant} onClick={onConfirm}>{confirmLabel}</ConfigButton>
+      </div>
+    </dialog>
   );
 }

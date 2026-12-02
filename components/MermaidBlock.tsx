@@ -211,11 +211,13 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
 }) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const backdropPressRef = useRef(false);
   const [zoom, setZoom] = useState(1);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    const opener = document.activeElement as (Element & Partial<HTMLElement>) | null;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -224,6 +226,9 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
     return () => {
       document.body.style.overflow = previousOverflow;
       if (dialog.open) dialog.close();
+      if (opener?.isConnected && typeof opener.focus === "function") {
+        opener.focus({ preventScroll: true });
+      }
     };
   }, []);
 
@@ -234,12 +239,25 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
       aria-label={label}
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         onClose();
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        onClose();
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        } else if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "+" || event.key === "=")) {
+          event.preventDefault();
+          setZoom((value) => Math.min(ZOOM_MAX, value + ZOOM_STEP));
+        } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === "-") {
+          event.preventDefault();
+          setZoom((value) => Math.max(ZOOM_MIN, value - ZOOM_STEP));
+        } else if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === "0") {
+          event.preventDefault();
+          setZoom(1);
+        }
       }}
     >
       <div className="mermaid-zoom-layout">
@@ -297,8 +315,12 @@ export function DiagramZoomDialog({ title, label, onClose, children }: {
         </div>
         <div
           className="mermaid-zoom-viewport"
+          onPointerDown={(event) => { backdropPressRef.current = event.target === event.currentTarget; }}
+          onPointerCancel={() => { backdropPressRef.current = false; }}
           onClick={(event) => {
-            if (event.target === event.currentTarget) onClose();
+            const pressedBackdrop = backdropPressRef.current;
+            backdropPressRef.current = false;
+            if (pressedBackdrop && event.target === event.currentTarget) onClose();
           }}
         >
           <div className="mermaid-zoom-canvas" style={{ width: `${zoom * 100}%` }}>

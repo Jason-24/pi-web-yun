@@ -146,7 +146,7 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
     <button ref={triggerRef} type="button" className="model-reasoning-trigger composer-model-trigger"
       aria-label={t("chat.modelReasoning")} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       aria-busy={modelSwitching || undefined} disabled={locked}
-      title={modelSwitching ? "Switching model" : !options.length && !model ? "No available models"
+      title={modelSwitching ? t("chat.switchingModel") : !options.length && !model ? t("chat.noAvailableModels")
         : `${modelName}${onThinkingLevelChange ? ` · ${reasoningLabel}` : ""}`}
       onClick={() => { setPosition(null); setDrag(null); setOpen(value => !value); }}>
       {modelSwitching && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: "spin 0.8s linear infinite" }} aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /></svg>}
@@ -157,7 +157,7 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
     {open && createPortal(<div ref={panelRef} id={id} role="dialog" aria-label={t("chat.modelReasoning")}
       tabIndex={-1} className="model-reasoning-card composer-model-card" style={{ ...position, visibility: position ? "visible" : "hidden" }}
       onKeyDown={event => {
-        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); }
+        if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); close(true); }
         if (event.key === "Tab") {
           const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex="0"]')]
             .filter(element => element.getClientRects().length > 0);

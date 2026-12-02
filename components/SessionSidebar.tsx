@@ -271,6 +271,8 @@ interface Props {
     projectKey?: string | null,
   ) => void;
   onOpenFile?: (filePath: string, fileName: string, options?: { sourceSessionId?: string | null; modeHint?: "diff" }) => void;
+  /** Opens the docked files workspace panel when the explorer is portaled out of the sidebar. */
+  onRevealFiles?: () => void;
   /** The explorer moved or renamed an entry (lexical paths, as tabs hold them). */
   onFileEntryMoved?: (from: string, to: string) => void;
   onFileEntryDeleted?: (path: string) => void;
@@ -290,6 +292,11 @@ interface Props {
    */
   hiddenFinishedSessionIds?: Set<string>;
   onRunningSessionIdsChange?: (ids: Set<string>) => void;
+  onSessionActivityChange?: (activity: {
+    awaiting: Set<string>;
+    unread: Set<string>;
+    subagentsActive: Set<string>;
+  }) => void;
   onSessionsChange?: (sessions: SessionInfo[]) => void;
 }
 
@@ -593,7 +600,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align };
 }
 
-export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchiveStateChange, fileExplorerTarget, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchiveStateChange, fileExplorerTarget, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -1254,6 +1261,14 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   }, [onRunningSessionIdsChange, runningSessionIds]);
 
   useEffect(() => {
+    onSessionActivityChange?.({
+      awaiting: awaitingInputSessionIds,
+      unread: unreadSessionIds,
+      subagentsActive: subagentsActiveSessionIds,
+    });
+  }, [onSessionActivityChange, awaitingInputSessionIds, unreadSessionIds, subagentsActiveSessionIds]);
+
+  useEffect(() => {
     onSessionsChange?.(allSessions);
   }, [allSessions, onSessionsChange]);
 
@@ -1384,6 +1399,13 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
       project?.key ?? null,
     );
   }, [selectedCwd, onCwdChange, projectFor]);
+
+  const pendingDockedRevealCwdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!filesDocked || !pendingDockedRevealCwdRef.current || pendingDockedRevealCwdRef.current !== selectedCwd) return;
+    pendingDockedRevealCwdRef.current = null;
+    onRevealFiles?.();
+  }, [filesDocked, onRevealFiles, selectedCwd]);
 
   // Sync the worktree switcher to the selected session's cwd. Sessions of all
   // worktrees in a project share one group, so clicking a session from another
@@ -1679,10 +1701,16 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     createWorktree,
   }), [createWorktree, refreshWorktrees, refreshUiState]);
 
-  // Header "+": a new session in the sidebar's current cwd (worktree).
-  const handleNewSession = useCallback(() => {
-    if (!selectedCwd) return;
-    startNewSessionIn({ cwd: selectedCwd });
+  // Header "+": a new session in the sidebar's current cwd (worktree), or pick a folder when none is open yet.
+  const handleNewSession = useCallback((opener?: HTMLElement | null) => {
+    if (selectedCwd) {
+      startNewSessionIn({ cwd: selectedCwd });
+      return;
+    }
+    folderPickRef.current = (target) => startNewSessionIn(target);
+    folderReturnFocusRef.current = opener ?? null;
+    setCustomPathError(null);
+    setCustomPathOpen("new-session");
   }, [selectedCwd, startNewSessionIn]);
 
   const recentProjects = useMemo(() => getRecentProjects(allSessions), [allSessions]);
@@ -2291,7 +2319,8 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   // Focus stays put, except where a fork says it may move. Nothing else
   // scrolls the tree: a run, the running poll, a list reload or another
   // tab's change reach the effect only while a selection still waits.
-  const mainTreeShown = (stacked || sidebarTab === "sessions")
+  const sessionsShown = filesDocked || stacked || sidebarTab === "sessions";
+  const mainTreeShown = sessionsShown
     && !archiveView
     && !(sessionSearchOpen && sessionSearchQuery.trim() !== "");
   // The selection still to reveal, and the last one seen.
@@ -2734,7 +2763,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   // the archive view it shows the session list, as the recent one (as the
   // search opens the sessions' where the files have none to offer).
   const handleToggleListMode = () => {
-    const listInView = (stacked || sidebarTab === "sessions") && !archiveView;
+    const listInView = sessionsShown && !archiveView;
     const next: SidebarListMode = listInView && listMode === "recent" ? "projects" : "recent";
     if (!listInView) {
       switchTab("sessions");
@@ -2769,18 +2798,27 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   // Everything that goes to the files goes through here: the files tab, or
   // the files section below the sessions, opened (and saved so) if folded.
   // The focus follows once they show.
-  const revealFiles = useCallback((focusTarget: "project-button" | "file-search") => {
+  const revealFiles = useCallback((focusTarget: "project-button" | "file-search", targetCwd?: string) => {
     filesFocusRef.current = focusTarget;
     setFilesFocusRequest((count) => count + 1);
+    if (filesDocked) {
+      if (targetCwd && targetCwd !== selectedCwd) {
+        pendingDockedRevealCwdRef.current = targetCwd;
+      } else {
+        pendingDockedRevealCwdRef.current = null;
+        onRevealFiles?.();
+      }
+      return;
+    }
     if (stacked) setFilesSectionCollapsed(false);
     else switchTab("files");
-  }, [setFilesSectionCollapsed, stacked, switchTab]);
+  }, [filesDocked, onRevealFiles, selectedCwd, setFilesSectionCollapsed, stacked, switchTab]);
 
   // "Open in Files" of another project is a deliberate project switch, the
   // same as choosing it in the files' project list.
   const openProjectInFiles = (project: SidebarProject) => {
     if (!project.current) setSelectedCwd(project.root);
-    revealFiles("project-button");
+    revealFiles("project-button", project.current ? undefined : project.root);
   };
 
   const openProjectInNewTab = (project: SidebarProject) => {
@@ -3196,7 +3234,6 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   // The toolbar row's search button searches the files on the files tab:
   // the head has no search of its own. Below the sessions it is the
   // sessions' search alone; the files section's header has the files'.
-  const sessionsShown = filesDocked || stacked || sidebarTab === "sessions";
   focusSessionSearchRef.current = () => {
     if (!sessionsShown) switchTab("sessions");
     setSessionSearchOpen(true);
@@ -3370,7 +3407,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
           opens the application menu, and
           the search is the sessions'. */}
       <div ref={headerRef} className="sidebar-header">
-        {(stacked || filesDocked) && <PiWebTitle canCreate={Boolean(selectedCwd)} onNewSession={handleNewSession}
+        {(stacked || filesDocked) && <PiWebTitle canCreate onNewSession={(opener) => handleNewSession(opener)}
           onOpenProject={handleCustomPathClick} onOpenSettings={onOpenSettings} />}
         {!stacked && !filesDocked && (
           <div className="sidebar-tabs-list" role="tablist" aria-label={t("sidebar.tabsLabel")}>
@@ -3412,8 +3449,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
         <button
           type="button"
           className="sidebar-new-button"
-          onClick={handleNewSession}
-          disabled={!selectedCwd}
+          onClick={(event) => handleNewSession(event.currentTarget)}
           title={selectedCwd ? t("sidebar.newSessionTitle", { path: selectedCwd }) : t("sidebar.selectProject")}
         >
           <ComposeIcon size={15} />

@@ -1,8 +1,9 @@
 "use client";
 
 import { LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
-import { useState, useEffect, useCallback, useId, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useId, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { openStackedDialog } from "@/lib/stacked-dialog";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
@@ -46,6 +47,7 @@ import {
 } from "./models-config-helpers";
 import {
   ConfigButton,
+  ConfigConfirmDialog,
   ConfigDetail,
   ConfigDetailActions,
   ConfigDetailHeader,
@@ -1102,29 +1104,6 @@ function ModelDetail({
           <SectionTitle>{t("i18n.model")}</SectionTitle>
         </ConfigDetailHeaderInfo>
         <ConfigDetailActions>
-          {testSummary && (
-            <span
-              title={testSummary}
-              style={{
-                maxWidth: 260,
-                height: 28,
-                padding: "0 8px",
-                border: `1px solid ${testState.phase === "error" ? "#fecaca" : testState.phase === "success" ? "#bbf7d0" : "var(--border)"}`,
-                borderRadius: 4,
-                background: testState.phase === "error" ? "#fee2e2" : testState.phase === "success" ? "#dcfce7" : "#e5e7eb",
-                color: "#111827",
-                fontSize: 11,
-                display: "inline-flex",
-                alignItems: "center",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                boxSizing: "border-box",
-              }}
-            >
-              {testSummary}
-            </span>
-          )}
           <ConfigButton
             size="small"
             variant={testState.phase === "success" ? "primary" : "secondary"}
@@ -1138,11 +1117,32 @@ function ModelDetail({
                 <polyline points="20 6 9 17 4 12" />
               </svg>
             )}
-             {testState.phase === "testing" ? t("i18n.checking") : testState.phase === "success" ? t("common.ok") : t("i18n.test")}
+             {testState.phase === "testing" ? t("i18n.checking") : testState.phase === "success" ? t("models.testPassed") : t("i18n.test")}
           </ConfigButton>
           <ConfigButton variant="danger" size="small" onClick={onDelete}>{t("i18n.remove")}</ConfigButton>
         </ConfigDetailActions>
       </ConfigDetailHeader>
+      {testSummary && (
+        <div
+          role={testState.phase === "error" ? "alert" : "status"}
+          style={{
+            padding: "8px 11px",
+            border: `1px solid ${testState.phase === "error" ? "color-mix(in srgb, var(--ansi-red) 40%, var(--border))" : testState.phase === "success" ? "color-mix(in srgb, var(--ansi-green) 40%, var(--border))" : "var(--border)"}`,
+            borderRadius: 6,
+            background: testState.phase === "error"
+              ? "color-mix(in srgb, var(--ansi-red) 10%, var(--bg-panel))"
+              : testState.phase === "success"
+                ? "color-mix(in srgb, var(--ansi-green) 10%, var(--bg-panel))"
+                : "var(--bg-panel)",
+            color: testState.phase === "error" ? "var(--ansi-red)" : testState.phase === "success" ? "var(--ansi-green)" : "var(--text-muted)",
+            fontSize: 12,
+            lineHeight: 1.45,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {testSummary}
+        </div>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <ConfigField label="ID *"><TextInput value={model.id} onChange={(v) => set("id", v)} placeholder="model-id" mono /></ConfigField>
@@ -1402,6 +1402,8 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   const [loginState, setLoginState] = useState<OAuthLoginState>({ phase: "idle" });
   const { t } = useI18n();
   const [inputValue, setInputValue] = useState("");
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const eventSourceRef = useRef<EventSource | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -1415,6 +1417,7 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   useEffect(() => {
     setLoginState({ phase: "idle" });
     setInputValue("");
+    setConfirmDisconnect(false);
     eventSourceRef.current?.close();
     eventSourceRef.current = null;
   }, [provider.id]);
@@ -1475,10 +1478,23 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   }, [provider.id, onRefresh, t]);
 
   const handleLogout = useCallback(async () => {
-    await fetch(`/api/auth/logout/${encodeURIComponent(provider.id)}`, { method: "POST" });
-    setLoginState({ phase: "idle" });
-    onRefresh();
-  }, [provider.id, onRefresh]);
+    if (disconnecting) return;
+    setDisconnecting(true);
+    try {
+      const res = await fetch(`/api/auth/logout/${encodeURIComponent(provider.id)}`, { method: "POST" });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({})) as { error?: string };
+        setLoginState({ phase: "error", message: d.error ?? t("models.serverError", { status: res.status }) });
+        return;
+      }
+      setLoginState({ phase: "idle" });
+      onRefresh();
+    } catch (e) {
+      setLoginState({ phase: "error", message: e instanceof Error ? e.message : t("i18n.networkError") });
+    } finally {
+      setDisconnecting(false);
+    }
+  }, [disconnecting, onRefresh, provider.id, t]);
 
   const submitCode = useCallback(async (token: string, code: string) => {
     if (!code.trim()) return;
@@ -1555,9 +1571,10 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
                 <ConfigButton
                   variant="danger"
                   size="small"
-                  onClick={handleLogout}
+                  onClick={() => setConfirmDisconnect(true)}
+                  disabled={disconnecting}
                 >
-                   {t("i18n.disconnect")}
+                   {disconnecting ? t("i18n.removing") : t("i18n.disconnect")}
                 </ConfigButton>
               )}
             </>
@@ -1647,6 +1664,19 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
       <ProviderUsageSummary providerId={provider.id} enabled={provider.loggedIn} />
 
       {provider.loggedIn && <EnabledModelsSection providerId={provider.id} controller={enabledModels} contextSettings={contextSettings} />}
+      {confirmDisconnect && (
+        <ConfigConfirmDialog
+          heading={t("models.disconnectConfirmTitle", { provider: provider.name })}
+          body={t("models.disconnectConfirmBody", { provider: provider.name })}
+          cancelLabel={t("i18n.cancel")}
+          confirmLabel={t("i18n.disconnect")}
+          onCancel={() => setConfirmDisconnect(false)}
+          onConfirm={() => {
+            setConfirmDisconnect(false);
+            void handleLogout();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1665,6 +1695,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedOk, setSavedOk] = useState(false);
   const { t } = useI18n();
@@ -1690,7 +1721,6 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
         setApiKey("");
         if (llama) {
           setServerUrl("");
-          enabledModels.refresh();
           if (!d.catalog?.completed) setError(t(d.catalog?.reason === "offline" ? "models.catalogOffline" : "models.catalogUnreachable"));
         }
         setSavedOk(true);
@@ -1736,7 +1766,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
             <ConfigButton
               variant="danger"
               size="small"
-              onClick={handleRemove}
+              onClick={() => setConfirmDisconnect(true)}
               disabled={removing}
             >
                {removing ? t("i18n.removing") : t("i18n.disconnect")}
@@ -1809,6 +1839,19 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
           emptyCatalogHint={llama ? t("models.llamaEmptyCatalog") : undefined}
         />
       )}
+      {confirmDisconnect && (
+        <ConfigConfirmDialog
+          heading={t("models.disconnectConfirmTitle", { provider: provider.displayName })}
+          body={t("models.disconnectConfirmBody", { provider: provider.displayName })}
+          cancelLabel={t("i18n.cancel")}
+          confirmLabel={t("i18n.disconnect")}
+          onCancel={() => setConfirmDisconnect(false)}
+          onConfirm={() => {
+            setConfirmDisconnect(false);
+            void handleRemove();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1830,15 +1873,31 @@ function AddProviderPicker({
 }: AddProviderPickerProps) {
   const [search, setSearch] = useState("");
   const { t } = useI18n();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const backdropPressRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  useEffect(() => { setTimeout(() => inputRef.current?.focus(), 30); }, []);
+  useLayoutEffect(() => {
+    const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+    const stopDialog = openStackedDialog(document, dialogRef.current, () => onCloseRef.current());
+    if (!coarse) inputRef.current?.focus({ preventScroll: true });
+    return stopDialog;
+  }, []);
 
   const q = search.trim().toLowerCase();
+  const customLabel = t("models.customCompatible");
 
   const availableOAuth = oauthProviders.filter((p) => !p.loggedIn && providerMatchesSearch(q, p.id, p.name));
   const availableApiKey = apiKeyProviders.filter((p) => !p.configured && !p.unresolved && providerMatchesSearch(q, p.id, p.displayName));
-  const showCustom = !q || "custom".includes(q) || "openai-compatible".includes(q) || "anthropic-compatible".includes(q);
+  const showCustom = !q
+    || "custom".includes(q)
+    || "openai-compatible".includes(q)
+    || "anthropic-compatible".includes(q)
+    || customLabel.toLowerCase().includes(q)
+    || t("i18n.custom").toLowerCase().includes(q)
+    || t("i18n.customEndpoint").toLowerCase().includes(q);
 
   const totalCount = availableOAuth.length + availableApiKey.length + (showCustom ? 1 : 0);
 
@@ -1856,32 +1915,40 @@ function AddProviderPicker({
     width: "100%",
   };
 
-
-
   return (
     <div
-      style={{ position: "fixed", inset: 0, zIndex: 1100, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center" }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.nativeEvent.isComposing || e.keyCode === 229) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
+      style={{ position: "fixed", top: 0, left: 0, right: 0, height: "var(--app-viewport-height, 100dvh)", zIndex: 1100, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center" }}
+      onPointerDown={(e) => { backdropPressRef.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        const pressedBackdrop = backdropPressRef.current;
+        backdropPressRef.current = false;
+        if (pressedBackdrop && e.target === e.currentTarget) onClose();
       }}
+      onPointerCancel={() => { backdropPressRef.current = false; }}
     >
-      <div role="dialog" aria-modal="true" aria-label={t("i18n.addProvider")} style={{ width: 820, maxWidth: "calc(100vw - 32px)", maxHeight: "min(72vh, calc(100vh - 32px))", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, display: "flex", flexDirection: "column", boxShadow: "0 8px 32px rgba(0,0,0,0.22)", overflow: "hidden" }}>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("i18n.addProvider")} style={{ width: 820, maxWidth: "calc(100vw - 32px)", maxHeight: "min(72vh, calc(var(--app-viewport-height, 100dvh) - 32px))", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, display: "flex", flexDirection: "column", boxShadow: "0 8px 32px rgba(0,0,0,0.22)", overflow: "hidden", outline: "none" }}>
         {/* Search */}
         <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", flexShrink: 0, display: "flex", alignItems: "center", gap: 8 }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
             <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
           <input
             ref={inputRef}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-             placeholder={t("i18n.searchProviders")}
-            style={{ flex: 1, background: "none", border: "none", outline: "none", color: "var(--text)", fontSize: 13, boxSizing: "border-box" }}
+            aria-label={t("i18n.searchProviders")}
+            placeholder={t("i18n.searchProviders")}
+            style={{ flex: 1, minWidth: 0, background: "none", border: "none", outline: "none", color: "var(--text)", fontSize: 13, boxSizing: "border-box" }}
           />
+          <button
+            type="button"
+            className="config-close-button"
+            onClick={onClose}
+            aria-label={t("i18n.close")}
+            title={t("i18n.close")}
+          >
+            ×
+          </button>
         </div>
 
         {/* Card grid */}
@@ -1901,7 +1968,7 @@ function AddProviderPicker({
                   onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.background = "var(--bg-panel)"; }}
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>OpenAI / Anthropic compatible</div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{customLabel}</div>
                      <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>{t("i18n.customEndpoint")}</div>
                   </div>
                   <span style={{ width: 26, height: 26, borderRadius: 5, background: "var(--bg-hover)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -2052,8 +2119,8 @@ function DefaultModelSetting({ cwd, revision, scope, onConfigure }: { cwd: strin
   </details>;
 }
 
-export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
-  onClose: () => void; embedded?: boolean; cwd?: string | null;
+export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyChange }: {
+  onClose: () => void; embedded?: boolean; cwd?: string | null; onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   const { openDetail, closeDetail } = useConfigDetailNavigation();
@@ -2514,6 +2581,40 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     || Boolean(providerNameDraft && providerNameDraft.name.trim() !== providerNameDraft.provider));
   const showSaved = savedOk && !dirty;
 
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
+
+  const discardChanges = useCallback(() => {
+    if (saving || savedConfigJson === null) return;
+    try {
+      const parsed = JSON.parse(savedConfigJson) as ModelsJson;
+      const normalized = parsed.providers ? parsed : { ...parsed, providers: {} };
+      setConfig(normalized);
+      savedProvidersRef.current = new Set(Object.keys(normalized.providers ?? {}));
+      savedModelIdsRef.current = savedModelIds(normalized);
+      renamesRef.current.clear();
+      setProviderNameDraft(null);
+      setSaveError(null);
+      setSavedOk(false);
+      setModelSelection(null);
+      selectionAnchorRef.current = null;
+      draggedModelRef.current = null;
+      setModelDrop(null);
+      setSelection((current) => {
+        if (!current || current.type === "oauth" || current.type === "apikey") return current;
+        if (customSelectionExists(normalized, current)) return current;
+        const keys = Object.keys(normalized.providers ?? {});
+        return keys[0] ? { type: "provider", name: keys[0] } : null;
+      });
+    } catch {
+      // savedConfigJson is always serialized by JSON.stringify
+    }
+  }, [savedConfigJson, saving]);
+
   const providers = Object.entries(config.providers ?? {}).filter(([id, entry]) => {
     if (!isOverridesOnly(entry) || savedNames.has(id)) return true;
     const managed = oauthProviders.some((provider) => provider.id === id) || apiKeyProviders.some((provider) => provider.id === id);
@@ -2532,9 +2633,17 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     const label = providerBadgeLabel(enabledModels.view, providerId);
     return label ? <span className="models-sidebar-badge">{label}</span> : null;
   };
+  const refreshEnabledModels = enabledModels.refresh;
+  const handleAuthChanged = useCallback(() => {
+    void refreshAuthProviders();
+    refreshEnabledModels();
+    setDefaultModelRevision((value) => value + 1);
+  }, [refreshAuthProviders, refreshEnabledModels]);
+
   const activeOAuth = oauthProviders.filter((p) => p.loggedIn);
   // An unresolved stored key still owns its provider, so it is listed with the configured ones.
   const activeApiKey = apiKeyProviders.filter((p) => p.configured || p.unresolved);
+  const hasAnyProvider = activeOAuth.length > 0 || activeApiKey.length > 0 || providers.length > 0;
 
   // Resolve current detail
   const detailContent = (() => {
@@ -2542,12 +2651,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
     if (selection.type === "oauth") {
       const p = oauthProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAuthProviders} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <OAuthDetail key={p.id} provider={p} onRefresh={handleAuthChanged} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "apikey") {
       const p = apiKeyProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAuthProviders} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <ApiKeyDetail key={p.id} provider={p} onRefresh={handleAuthChanged} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "provider") {
       const provider = config.providers?.[selection.name];
@@ -2817,7 +2926,18 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
           <ConfigDetail motionKey={selection ? JSON.stringify(selection) : ""}>
             <ConfigDetailStack className="is-fill">
               {loading ? null : detailContent ?? (
-                <ConfigEmptyState>{t("i18n.selectProviderModel")}</ConfigEmptyState>
+                !hasAnyProvider && authListed ? (
+                  <ConfigEmptyState>
+                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+                      <span>{t("models.noProvidersConfigured")}</span>
+                      <ConfigButton variant="primary" onClick={() => setPickerOpen(true)}>
+                        {t("i18n.addProvider")}
+                      </ConfigButton>
+                    </div>
+                  </ConfigEmptyState>
+                ) : (
+                  <ConfigEmptyState>{t("i18n.selectProviderModel")}</ConfigEmptyState>
+                )
               )}
             </ConfigDetailStack>
           </ConfigDetail>
@@ -2830,10 +2950,13 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
           </span>
         ) : <span role="status">{t(saving ? "i18n.saving" : dirty ? "config.unsavedChanges" : showSaved ? "i18n.saved" : "config.noPendingChanges")} · {t("models.applyHelp")}</span>}>
           {!embedded && <ConfigButton onClick={onClose}>{t("i18n.cancel")}</ConfigButton>}
+          {dirty && savedConfigJson !== null && (
+            <ConfigButton onClick={discardChanges} disabled={saving}>{t("models.discardChanges")}</ConfigButton>
+          )}
           <ConfigButton
             variant="primary"
             onClick={handleSave}
-            disabled={saving || (showSaved && !dirty) || loadError !== null}
+            disabled={saving || !dirty || loadError !== null}
             className={showSaved ? "is-success" : undefined}
           >
             {showSaved && (

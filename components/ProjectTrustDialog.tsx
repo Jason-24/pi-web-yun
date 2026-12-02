@@ -188,6 +188,7 @@ export function ProjectTrustDialogView({
   const loading = listing.state === "loading";
   const notice = listing.state === "loaded" ? settledTrustNotice(listing.status) : undefined;
   const dialogRef = useRef<HTMLDivElement>(null);
+  const backdropPressRef = useRef(false);
   // Read through refs, so the Escape listener registered once sees the current props.
   const busyRef = useRef(busy);
   const onCancelRef = useRef(onCancel);
@@ -208,8 +209,12 @@ export function ProjectTrustDialogView({
     <div
       role="presentation"
       className="project-trust-backdrop"
+      onPointerDown={(event) => { backdropPressRef.current = event.target === event.currentTarget; }}
+      onPointerCancel={() => { backdropPressRef.current = false; }}
       onClick={(event) => {
-        if (!busy && event.target === event.currentTarget) onCancel();
+        const pressedBackdrop = backdropPressRef.current;
+        backdropPressRef.current = false;
+        if (!busy && pressedBackdrop && event.target === event.currentTarget) onCancel();
       }}
     >
       <div
