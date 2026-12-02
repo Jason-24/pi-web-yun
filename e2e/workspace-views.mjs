@@ -144,7 +144,7 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     const contextTooltip = page.getByRole("tooltip");
     await contextTooltip.waitFor();
     assert.match(await contextTooltip.innerText(), /16% 已用（剩余 84%）/);
-    assert.match(await contextTooltip.innerText(), /已用 78k 标记，共 475k/);
+    assert.match(await contextTooltip.innerText(), /已用 78k Token，共 475k/);
     assert.equal(await page.locator("#workspace-usage-page").count(), 0, "Hover never opens the usage page");
     await page.screenshot({ path: resolve(artifacts, "context-usage-hover.png") });
     await page.mouse.move(20, 20);

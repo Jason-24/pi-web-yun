@@ -2956,7 +2956,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
           <ConfigButton
             variant="primary"
             onClick={handleSave}
-            disabled={saving || !dirty || loadError !== null}
+            disabled={saving || (showSaved && !dirty) || loadError !== null}
             className={showSaved ? "is-success" : undefined}
           >
             {showSaved && (
