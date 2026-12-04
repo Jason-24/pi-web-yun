@@ -843,9 +843,9 @@ export function SettingsPanel({
         backdropPressRef.current = false;
         if (!embedded && pressedBackdrop && event.target === event.currentTarget) requestClose();
       }}
-      className={`settings-dialog-backdrop${embedded ? " is-embedded" : ""}`}
+      className={`settings-dialog-backdrop motion-open-backdrop${embedded ? " is-embedded" : ""}`}
     >
-      <div className="settings-dialog-surface">
+      <div className="settings-dialog-surface motion-open-dialog">
         <div ref={headerRef} className="settings-dialog-header">
           {isPhone && phone.level !== "home" && (() => {
             const backName = phone.level === "detail" ? sectionLabel : t("settings.title");

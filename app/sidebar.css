@@ -28,7 +28,7 @@
 
 .session-tree-message.is-error {
   padding: 12px 14px;
-  color: #f87171;
+  color: var(--danger);
 }
 
 .session-tree-scroll {
@@ -196,6 +196,21 @@
   background: var(--bg-hover);
 }
 
+/* The rows take the app's hover motion (globals.css, Motion): a fill shows
+   at once and fades once the pointer leaves or the row is no longer the
+   selected one. */
+.session-tree-session,
+.session-tree-group,
+.file-tree-row {
+  transition: background-color var(--motion-hover-out) ease-out;
+}
+
+.session-tree-session:hover,
+.session-tree-group:hover,
+.file-tree-row:hover {
+  transition-duration: 0s;
+}
+
 .session-tree-session.is-selected {
   background: var(--bg-selected);
 }
@@ -287,7 +302,7 @@ a.session-tree-main {
   content: "";
   position: absolute;
   inset: -3px;
-  border: 1.4px solid #d97706;
+  border: 1.4px solid var(--warning);
   border-radius: 50%;
   opacity: 0.35;
   animation: session-tree-status-pulse 1.6s ease-in-out infinite;
@@ -583,7 +598,7 @@ a.session-tree-main {
 }
 
 .session-tree-confirm-delete {
-  border: 1px solid #ef4444;
+  border: 1px solid var(--danger);
   background: #ef4444;
   color: #fff;
   font-weight: 600;
@@ -1098,7 +1113,6 @@ a.session-tree-main {
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
 }
 
 .sidebar-tab,
@@ -1653,7 +1667,6 @@ a.session-tree-main {
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  transition: color 0.12s, background 0.12s;
 }
 
 .sidebar-tool-button:not(:disabled):hover {

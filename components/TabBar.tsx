@@ -12,7 +12,7 @@ export interface Tab {
   id: string;
   label: string;
   filePath: string;
-  kind?: "terminal" | "agent" | "side" | "files" | "changes" | "launcher" | "subagents";
+  kind?: "extension" | "terminal" | "agent" | "side" | "files" | "changes" | "launcher" | "subagents";
   closing?: boolean;
   sourceSessionId?: string | null;
   initialDisplayMode?: FileViewerDisplayMode;
@@ -151,6 +151,10 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles
               ) : tab.kind === "side" ? (
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M21 12a8 8 0 0 1-8 8H5.5a2 2 0 0 1-1.4-3.4A8 8 0 1 1 21 12z" />
+                </svg>
+              ) : tab.kind === "extension" ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3h7z" />
                 </svg>
               ) : getFileIcon(tab.label, 17)}
             </span>

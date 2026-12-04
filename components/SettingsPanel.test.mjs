@@ -10,6 +10,8 @@ test("the trust dialog Settings › MCP opens stacks above Settings", () => {
   assert.ok(zIndex(".project-trust-backdrop") > zIndex(".settings-dialog-backdrop"));
 });
 
+// Draft-discard confirmation is covered by the ConfigConfirmDialog test below.
+
 test("signing out removes the stored drafts once the server signed out", async () => {
   const panelSource = (await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
   assert.match(

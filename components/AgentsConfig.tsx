@@ -1,11 +1,15 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { ProjectTrustStatus, SubagentProfilesResponse, SubagentSettingsResponse } from "@/lib/api-types";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { displayPathWithin, shortenPath } from "@/lib/display-path";
 import type { ModelsData } from "@/lib/models-cache";
+import { THINKING_LEVELS } from "@/lib/thinking-levels";
+import { editableProfile, profileKey, profileModelBase, withSortedTools, type EditableProfile } from "./agents-config-helpers";
 import { isSubagentProfileOverridden } from "@/lib/subagent-profile-precedence";
 import type { SubagentProfile, SubagentScope, SubagentWritableScope } from "@/lib/subagents";
 import {
@@ -38,13 +42,13 @@ import {
 } from "./SettingsUi";
 import { ModelSelector } from "./ModelSelector";
 import { projectTrustReloadKey } from "./settings-ui-helpers";
+import { sameSettingsDraft } from "@/lib/settings-draft";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
 const TOOL_OPTIONS = ["read", "bash", "edit", "write", "grep", "find", "ls"];
-const THINKING_OPTIONS = ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const THINKING_OPTIONS = ["", ...THINKING_LEVELS] as const;
 
-type EditableProfile = Omit<SubagentProfile, "scope" | "filePath">;
 type EditorMode = "view" | "edit" | "create";
 
 const EMPTY_PROFILE: EditableProfile = {
@@ -81,44 +85,6 @@ const disabledInputStyle: CSSProperties = {
   color: "var(--text-dim)",
   cursor: "default",
 };
-
-function editableProfile(profile: SubagentProfile): EditableProfile {
-  return {
-    name: profile.name,
-    displayName: profile.displayName,
-    description: profile.description,
-    systemPrompt: profile.systemPrompt,
-    tools: [...profile.tools],
-    loadSkills: profile.loadSkills,
-    ...(profile.skills !== undefined ? { skills: [...profile.skills] } : {}),
-    loadExtensions: profile.loadExtensions,
-    codemode: profile.codemode ?? "off",
-    mcp: profile.mcp ?? "off",
-    ...(profile.extensions !== undefined ? { extensions: [...profile.extensions] } : {}),
-    promptMode: profile.promptMode,
-    ...(profile.model ? { model: profile.model } : {}),
-    ...(profile.thinking ? { thinking: profile.thinking } : {}),
-    ...(profile.maxTurns ? { maxTurns: profile.maxTurns } : {}),
-    inheritContext: profile.inheritContext,
-    runInBackground: profile.runInBackground,
-    enabled: profile.enabled,
-  };
-}
-
-/**
- * The model a profile reference names. It may end in pi's `:<thinking level>` (`provider/model:high`),
- * which the runtime reads as the model plus its level; a listed id that contains a colon matches whole.
- */
-function profileModelBase(reference: string, isListed: (reference: string) => boolean): string {
-  if (isListed(reference)) return reference;
-  const colon = reference.lastIndexOf(":");
-  const level = reference.slice(colon + 1);
-  return colon > 0 && level && (THINKING_OPTIONS as readonly string[]).includes(level) ? reference.slice(0, colon) : reference;
-}
-
-function profileKey(profile: Pick<SubagentProfile, "scope" | "name">): string {
-  return `${profile.scope}:${profile.name}`;
-}
 
 function duplicateProfileName(name: string, profiles: readonly SubagentProfile[]): string {
   const existing = new Set(profiles.map((profile) => profile.name.toLowerCase()));
@@ -204,6 +170,7 @@ export function AgentsConfig({
   embedded?: boolean;
   /** The page's trust status for `cwd`; a new decision loads the model list again. */
   trust?: ProjectTrustStatus | null;
+  /** Reports whether closing Settings, or opening another profile, would discard the draft. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
@@ -248,6 +215,12 @@ export function AgentsConfig({
     name: model.name,
   })), [modelOptions]);
 
+  /**
+   * The draft as the file holds it: the list's profile, or the create form's
+   * first value. A read-only built-in is never a change. Changing every field
+   * back to its loaded value makes the panel clean again; the tools are an
+   * allow-list, so a tool switched off and on again (now last) is no change.
+   */
   const loadProfiles = useCallback(async (preferredKey?: string) => {
     setLoading(true);
     setError(null);
@@ -311,6 +284,7 @@ export function AgentsConfig({
     if (selectedKey) setLastSettingsSelection("agents", selectedKey, cwd);
   }, [cwd, selectedKey]);
 
+
   // The model list follows the folder's trust: GET /api/models leaves out an
   // untrusted project's extensions, which can register providers. Trust can
   // change while this section stays mounted (hidden) in Settings, by trusting
@@ -368,12 +342,13 @@ export function AgentsConfig({
     createSource.current = selectedKey;
     createScope.current = isWritableScope(selected.scope) ? selected.scope : "global";
     const name = duplicateProfileName(selected.name, profiles);
-    setSelectedKey(null);
-    setDraft({
+    const duplicated = {
       ...editableProfile(selected),
       name,
       displayName: t("agents.copyName", { name: selected.displayName }),
-    });
+    };
+    setSelectedKey(null);
+    setDraft(duplicated);
     setBaseline(JSON.stringify({ ...editableProfile(selected), name, displayName: t("agents.copyName", { name: selected.displayName }) }));
     setMode("create");
     setTargetScope(isWritableScope(selected.scope) ? selected.scope : "global");
@@ -426,7 +401,8 @@ export function AgentsConfig({
   const editing = mode !== "view";
   const creating = mode === "create";
   const isCoarsePointer = typeof window !== "undefined" && Boolean(window.matchMedia?.("(pointer: coarse)").matches);
-  const dirty = editing && (JSON.stringify(draft) !== baseline || (creating && targetScope !== createScope.current));
+  const savedDraft = useMemo(() => JSON.parse(baseline) as EditableProfile, [baseline]);
+  const dirty = editing && (!sameSettingsDraft(withSortedTools(draft), withSortedTools(savedDraft)) || (creating && targetScope !== createScope.current));
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -744,7 +720,7 @@ export function AgentsConfig({
                   <div className="agents-tool-presets">{[
                     ["agents.toolsReadOnly", ["read", "grep", "find", "ls"]],
                     ["agents.toolsAll", TOOL_OPTIONS], ["agents.toolsClear", []],
-                  ].map(([label, tools]) => <ConfigButton key={label as string} size="small" disabled={disabled} onClick={() => update("tools", [...draft.tools.filter(tool => !TOOL_OPTIONS.includes(tool)), ...(tools as string[])])}>{t(label as string)}</ConfigButton>)}</div>
+                  ].map(([label, tools]) => <ConfigButton key={label as string} size="small" disabled={disabled} onClick={() => update("tools", [...draft.tools.filter(tool => !TOOL_OPTIONS.includes(tool)), ...(tools as string[])])}>{t(label as MessageKey)}</ConfigButton>)}</div>
                   <ConfigField label={t("agents.tools")}>
                     <div className="agents-tool-options">
                       {/* `powershell` gets a switch only when the profile names it, so it can be turned off. */}
@@ -805,7 +781,7 @@ export function AgentsConfig({
                           variant="field"
                           placement="auto"
                         />
-                        {modelsError && <span style={{ color: "#ef4444", fontSize: 10 }}>{modelsError}</span>}
+                        {modelsError && <span style={{ color: "var(--danger)", fontSize: 10 }}>{modelsError}</span>}
                       </div>
                     </ConfigField>
                     <ConfigField label={t("agents.thinking")}>
@@ -850,7 +826,7 @@ export function AgentsConfig({
           </ConfigDetailStack>
         </ConfigDetail>
       </ConfigSplitView>
-      <ConfigFooter status={(settingsError || error) ? <span role="alert" style={{ color: "#ef4444" }}>{settingsError || error}</span> : <span role="status">{editing && !validDraft ? t("agents.invalidDraft") : dirty ? t("agents.unsaved") : savedOk ? t("i18n.saved") : editing ? t("agents.saveHint") : t("agents.viewHint")}</span>}>
+      <ConfigFooter status={(settingsError || error) ? <span role="alert" style={{ color: "var(--danger)" }}>{settingsError || error}</span> : <span role="status">{editing && !validDraft ? t("agents.invalidDraft") : dirty ? t("agents.unsaved") : savedOk ? t("i18n.saved") : editing ? t("agents.saveHint") : t("agents.viewHint")}</span>}>
         {editing && (
           <>
           <ConfigButton onClick={() => requestNavigation(cancelEditing)} disabled={saving || toggling}>{t("i18n.cancel")}</ConfigButton>

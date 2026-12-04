@@ -393,7 +393,6 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, embe
             color: open ? "var(--text)" : "var(--text-muted)",
             fontSize: 11,
             whiteSpace: "nowrap",
-            transition: "color 0.1s, background 0.1s",
           }}
           onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
           onMouseLeave={(e) => { e.currentTarget.style.color = open ? "var(--text)" : "var(--text-muted)"; }}
@@ -471,7 +470,7 @@ export function BranchNavigator({ tree, activeLeafId, onLeafChange, inline, embe
 
       {/* Tree panel - overlay */}
       {open && (
-        <div
+        <div className="motion-open-down"
           onKeyDown={(event) => handleTreeKeyDown(event, true)}
           style={{
           position: "absolute",

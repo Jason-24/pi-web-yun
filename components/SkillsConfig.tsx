@@ -323,7 +323,7 @@ function SkillDetail({
             )}
           </div>
           {updateError && (
-            <span style={{ fontSize: 12, color: "#ef4444" }}>{updateError}</span>
+            <span style={{ fontSize: 12, color: "var(--danger)" }}>{updateError}</span>
           )}
         </ConfigField>
       )}
@@ -525,11 +525,11 @@ function AddSkillPanel({
 
         {/* Errors */}
         {searchError && (
-          <div role="alert" style={{ fontSize: 12, color: "#f87171" }}>{t("skills.searchFailed")}<details><summary>{t("skills.errorDetails")}</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{searchError}</pre></details></div>
+          <div role="alert" style={{ fontSize: 12, color: "var(--danger)" }}>{t("skills.searchFailed")}<details><summary>{t("skills.errorDetails")}</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{searchError}</pre></details></div>
         )}
         {installError && (
           <div
-            style={{ fontSize: 12, color: "#f87171", wordBreak: "break-word" }}
+            style={{ fontSize: 12, color: "var(--danger)", wordBreak: "break-word" }}
           >
             {installError}
           </div>
@@ -628,7 +628,7 @@ function AddSkillPanel({
                     flexShrink: 0,
                     background: isInstalled ? "rgba(34,197,94,0.1)" : "none",
                     color: isInstalled
-                      ? "#16a34a"
+                      ? "var(--success)"
                       : isInstalling
                         ? "var(--accent)"
                         : "var(--text-muted)",
@@ -956,8 +956,8 @@ export function SkillsConfig({
       const response = await fetch("/api/skills/transfer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "undo", cwd, undoToken: undoTransfer.token }) });
       const data = await response.json() as { code?: string; targetPath?: string };
       if (!response.ok) {
-        const known = ["conflict", "undo-expired", "undo-changed", "project-untrusted"];
-        throw new Error(t(`skills.transfer.error.${known.includes(data.code ?? "") ? data.code : "failed"}`));
+        const known = ["conflict", "undo-expired", "undo-changed", "project-untrusted"] as const;
+        throw new Error(t(`skills.transfer.error.${known.find(code => code === data.code) ?? "failed"}`));
       }
       await loadSkills();
       setSelected(data.targetPath ?? null);
@@ -1169,7 +1169,7 @@ export function SkillsConfig({
             Object.values(updateStatuses).filter(
               (status) => status.state === "update-available",
             ).length > 0 && (
-              <span style={{ fontSize: 12, color: "#d97706" }}>
+              <span style={{ fontSize: 12, color: "var(--warning)" }}>
                 {
                   Object.values(updateStatuses).filter(
                     (status) => status.state === "update-available",

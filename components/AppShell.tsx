@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import type { MessageKey } from "@/lib/i18n/types";
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { useSurfaceTransition } from "@/hooks/useSurfaceTransition";
@@ -21,9 +22,15 @@ import { NewSessionContextBar, type NewSessionContextControl, type NewSessionCon
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { FileViewer } from "./FileViewer";
 import { TabBar, type Tab } from "./TabBar";
-import { movePanelTab, orderPanelTabs } from "@/lib/panel-tab-order";
-import { dropDeletedFileTabs, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, type ParkedFileWorkspace } from "./file-tab-state";
+import { movePanelTab, orderPanelTabs, panelTabAfterClosing } from "@/lib/panel-tab-order";
+import { dropDeletedFileTabs, movedFilePath, updateKeptFileTabIds, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, type ParkedFileWorkspace } from "./file-tab-state";
 import { SettingsPanel } from "./SettingsPanel";
+import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
+import { LongLivedUiTab } from "./LongLivedUiTab";
+import { LONG_LIVED_UI_TAB_PREFIX, type LongLivedUiFeed, type LongLivedUiTab as LongLivedUiTabInfo } from "@/lib/long-lived-ui-feed";
+import { isAudioPath, isVideoPath } from "@/lib/file-types";
+import { dropFileDrafts, endFileDraft, hasUnsavedFileDraft, moveFileDrafts } from "@/lib/file-drafts";
+
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
@@ -48,8 +55,9 @@ import { useIsMobile, useIsNarrowMobile, useIsWorkbenchDesktop } from "@/hooks/u
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
+import { noteSessionNavigation } from "@/lib/session-view-prefetch";
 import { CLIPBOARD_FAILURE_EVENT, copyText } from "@/lib/clipboard";
-import { getFileName } from "@/lib/file-paths";
+import { getFileName, normalizeFilePathSlashes } from "@/lib/file-paths";
 import { buildAtMentionText, buildAtMentionsText, buildFileLineMentionText } from "@/lib/file-fuzzy";
 import {
   claimExtensionAttentionNotification,
@@ -60,6 +68,8 @@ import { setupPushSubscription } from "@/lib/push-client";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
+import { sidebarOpenAtBreakpoint, toggleSidebarOpen } from "@/lib/sidebar-open";
+import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
 import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
@@ -89,15 +99,14 @@ import {
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
 } from "@/lib/panel-layout";
-import type { BlockingExtensionUiRequest, SessionInfo, SessionTreeNode } from "@/lib/types";
+import type { BlockingExtensionUiRequest, SessionInfo } from "@/lib/types";
 import type { McpErrorResponse, ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { AgentEndInfo, NewSessionChoices } from "@/hooks/useAgentSession";
-import type { SessionStatsInfo } from "@/lib/pi-types";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { FileLinkTarget } from "@/lib/file-links";
-import { PRESET_READ_ONLY, type ToolEntry } from "@/lib/tool-presets";
+import { PRESET_READ_ONLY } from "@/lib/tool-presets";
 import { createSideChat, deleteSideChat } from "@/lib/side-chat-client";
 import { sideChatHit } from "@/lib/session-search-hit";
 import { getAgentStripMembers, getAgentsBadge, getSessionFamily, isHiddenRelation, sideChatTitle } from "@/lib/session-family";
@@ -107,6 +116,7 @@ import { loadAgentStripLocked, saveAgentStripLocked } from "@/lib/agent-strip-lo
 import { claimDoneChime } from "@/lib/done-chime";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
+import { missingCwdFromBody } from "@/lib/missing-cwd";
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 type AutoNameStatus =
@@ -122,10 +132,12 @@ const READ_ONLY_TOOL_NAMES = new Set(PRESET_READ_ONLY);
 const TOOL_END_REFRESH_MS = 1000;
 
 /** Panel tab id of the last sub-agent tab, or null when there is none. */
-function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
-  const last = tabs.at(-1);
-  return last ? `agent:${last.sessionId}` : null;
-}
+const NO_LONG_LIVED_UI_TABS: readonly LongLivedUiTabInfo[] = [];
+const noLongLivedUiTabs = () => NO_LONG_LIVED_UI_TABS;
+const subscribeNowhere = () => () => {};
+
+/** No toolbar feed to watch (no chat shown, or another session's): its state is the empty one. */
+const subscribeToNothing = () => () => {};
 
 export function AppShell() {
   const router = useRouter();
@@ -453,7 +465,7 @@ export function AppShell() {
   // is visible on load. Runs once the breakpoint resolves after hydration.
   // Mobile drawer actions must not change the remembered desktop preference.
   useEffect(() => {
-    setSidebarOpen(isMobile ? false : desktopSidebarOpenRef.current);
+    setSidebarOpen(sidebarOpenAtBreakpoint(isMobile, desktopSidebarOpenRef.current));
   }, [isMobile]);
   useEffect(() => {
     setMobileSidebarReady(true);
@@ -468,68 +480,52 @@ export function AppShell() {
   const [sideChatPrompts, setSideChatPrompts] = useState<Record<string, string>>({});
   const topBarRef = useRef<HTMLDivElement>(null);
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
-  // Branch navigator state — populated by ChatWindow via onBranchDataChange
-  const [branchTree, setBranchTree] = useState<SessionTreeNode[]>([]);
-  const [branchActiveLeafId, setBranchActiveLeafId] = useState<string | null>(null);
-  const [branchSwitchLocked, setBranchSwitchLocked] = useState(false);
-  const branchLeafChangeFnRef = useRef<((leafId: string | null) => void) | null>(null);
+  // The main chat's side of the toolbar (lib/chat-toolbar-feed.ts): branches, system prompt and
+  // tools, session stats and context usage, and the chat's actions. Read only while it belongs
+  // to the chat now shown: a session switch (a new sessionKey) shows an empty toolbar in the same
+  // render, before the old chat's unmount withdraws its feed and the new one hands in its own.
+  const [toolbarFeedEntry, setToolbarFeedEntry] = useState<{ sessionKey: number; feed: ChatToolbarFeed } | null>(null);
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+  const handleToolbarFeed = useCallback((feed: ChatToolbarFeed | null) => {
+    setToolbarFeedEntry(feed ? { sessionKey: sessionKeyRef.current, feed } : null);
+  }, []);
+  const toolbarFeed = toolbarFeedEntry?.sessionKey === sessionKey ? toolbarFeedEntry.feed : null;
+  const toolbarFeedRef = useRef(toolbarFeed);
+  toolbarFeedRef.current = toolbarFeed;
+  const {
+    branchTree, branchActiveLeafId, branchSwitchLocked,
+    systemPrompt, systemTools, systemInfoLoading,
+    sessionStats, contextUsage,
+  } = useSyncExternalStore(
+    toolbarFeed?.subscribe ?? subscribeToNothing,
+    () => toolbarFeed?.getState() ?? EMPTY_CHAT_TOOLBAR_STATE,
+    () => EMPTY_CHAT_TOOLBAR_STATE,
+  );
   const sessionHasBranches = hasSessionBranches(branchTree);
 
-  const handleBranchDataChange = useCallback((tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => {
-    setBranchTree(tree);
-    setBranchActiveLeafId(activeLeafId);
-    setBranchSwitchLocked(locked);
-    branchLeafChangeFnRef.current = onLeafChange;
-  }, []);
-
   const handleBranchLeafChange = useCallback((leafId: string | null) => {
-    if (branchSwitchLocked || !branchLeafChangeFnRef.current) return;
-    branchLeafChangeFnRef.current(leafId);
+    if (branchSwitchLocked) return;
+    toolbarFeedRef.current?.changeLeaf(leafId);
     setActiveTopPanel(null);
   }, [branchSwitchLocked]);
 
-  const [systemPrompt, setSystemPrompt] = useState<string | null>(null);
-  const [systemTools, setSystemTools] = useState<ToolEntry[] | null>(null);
-  const [systemInfoLoading, setSystemInfoLoading] = useState(false);
-  const systemInfoLoaderRef = useRef<(() => Promise<void>) | null>(null);
-  const systemInfoLoadIdRef = useRef(0);
   const systemBtnRef = useRef<HTMLButtonElement>(null);
 
-  const handleSystemPromptChange = useCallback((prompt: string | null) => {
-    setSystemPrompt(prompt);
-    setSystemInfoLoading(false);
-  }, []);
-
-  const handleSystemToolsChange = useCallback((tools: ToolEntry[] | null) => {
-    setSystemTools(tools);
-  }, []);
-
-  const handleSystemInfoLoaderChange = useCallback((loader: (() => Promise<void>) | null) => {
-    systemInfoLoadIdRef.current += 1;
-    systemInfoLoaderRef.current = loader;
-    setSystemInfoLoading(false);
-  }, []);
-
-  // The debug panel's reader of the chat's own state: kept in a ref, so registering renders
-  // nothing, and read only by the open panel (DebugPanel), never on AppShell's renders.
-  const debugSnapshotReaderRef = useRef<(() => DebugClientSession) | null>(null);
-  const handleDebugSnapshotReaderChange = useCallback((reader: (() => DebugClientSession) | null) => {
-    debugSnapshotReaderRef.current = reader;
-  }, []);
+  // The debug panel's reader of the chat's own state, read only by the open panel (DebugPanel),
+  // never on AppShell's renders.
+  const debugSnapshotReaderRef = useMemo<RefObject<(() => DebugClientSession) | null>>(() => ({
+    get current() { return toolbarFeedRef.current?.debugSnapshotReader ?? null; },
+  }), []);
   // The panel reports the page's visibility history from the first mount on, opened or not.
   useEffect(() => {
     startPageVisibilityTracking();
   }, []);
 
-  // Session stats (tokens + cost) — populated by ChatWindow, displayed in top bar
-  const [sessionStats, setSessionStats] = useState<SessionStatsInfo | null>(null);
   const [autoNameStatus, setAutoNameStatus] = useState<AutoNameStatus>({ kind: "idle" });
   const autoNameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSessionIdRef = useRef<string | null>(selectedSession?.id ?? null);
   activeSessionIdRef.current = selectedSession?.id ?? null;
-  const handleSessionStatsChange = useCallback((stats: SessionStatsInfo | null) => {
-    setSessionStats(stats);
-  }, []);
   const [copiedSessionField, setCopiedSessionField] = useState<SessionCopyField | null>(null);
   const sessionCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleCopySessionField = useCallback((field: SessionCopyField, value: string) => {
@@ -546,12 +542,6 @@ export function AppShell() {
       if (sessionCopyTimerRef.current) clearTimeout(sessionCopyTimerRef.current);
       if (autoNameTimerRef.current) clearTimeout(autoNameTimerRef.current);
     };
-  }, []);
-
-  // Context usage — desktop composer status, mobile header status.
-  const [contextUsage, setContextUsage] = useState<{ percent: number | null; contextWindow: number; tokens: number | null } | null>(null);
-  const handleContextUsageChange = useCallback((usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => {
-    setContextUsage(usage);
   }, []);
 
   // One embedded workspace view; the conversation stays mounted behind it.
@@ -607,20 +597,9 @@ export function AppShell() {
   ) => {
     const opening = activeTopPanel !== panel;
     toggleTopPanel(panel);
-    if (!opening || systemInfoLoading) return;
-
-    const load = systemInfoLoaderRef.current;
-    if (!load) return;
-    const loadId = ++systemInfoLoadIdRef.current;
-    setSystemInfoLoading(true);
-    void load().catch((error) => {
-      console.error("Failed to load system information:", error);
-    }).finally(() => {
-      if (systemInfoLoadIdRef.current === loadId) {
-        setSystemInfoLoading(false);
-      }
-    });
-  }, [activeTopPanel, systemInfoLoading, toggleTopPanel]);
+    if (!opening) return;
+    toolbarFeedRef.current?.loadSystemInfo();
+  }, [activeTopPanel, toggleTopPanel]);
 
   const openSessionStatsPanel = useCallback(() => {
     setExpandedPane("conversation");
@@ -654,16 +633,11 @@ export function AppShell() {
     );
     const focusOnRestore = Boolean(active && active === sidebarRestoreRef.current);
     setSidebarOpen((open) => {
-      const next = !open;
-      if (!isMobile) {
-        desktopSidebarOpenRef.current = next;
-        if (!next && focusInSidebar) {
-          requestAnimationFrame(() => sidebarRestoreRef.current?.focus({ preventScroll: true }));
-        } else if (next && focusOnRestore) {
-          requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-resize-handle="sidebar"]')?.focus({ preventScroll: true }));
-        }
-      }
-      return next;
+      const next = toggleSidebarOpen({ open, desktopOpen: desktopSidebarOpenRef.current }, isMobile);
+      desktopSidebarOpenRef.current = next.desktopOpen;
+      if (!isMobile && !next.open && focusInSidebar) requestAnimationFrame(() => sidebarRestoreRef.current?.focus({ preventScroll: true }));
+      if (!isMobile && next.open && focusOnRestore) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-resize-handle="sidebar"]')?.focus({ preventScroll: true }));
+      return next.open;
     });
   }, [dismissSidebarPeek, isMobile]);
 
@@ -712,8 +686,33 @@ export function AppShell() {
     setMobileToolbarMoreOpen(false);
   }, [isMobile, isNarrowMobile, selectedSession?.id, newSessionDraftId]);
 
-  // Files unmount when inactive; workspace terminals stay mounted until closed.
+  // Keep up to MAX_KEPT_FILE_TABS file viewers mounted (hidden when inactive)
+  // for instant switching; an evicted tab remounts from its viewerState.
+  // Audio and video unmount when left, as before: a hidden player would keep
+  // playing with no control in sight.
   const [fileTabs, setFileTabs] = useState<Tab[]>([]);
+  const [keptFileTabIds, setKeptFileTabIds] = useState<string[]>([]);
+  const effectiveKeptFileTabIds = useMemo(
+    () => updateKeptFileTabIds(
+      keptFileTabIds,
+      fileTabs.filter((tab) => tab.id === activeFileTabId
+        || !tab.filePath
+        || (!isAudioPath(tab.filePath) && !isVideoPath(tab.filePath))),
+      activeFileTabId,
+    ),
+    [activeFileTabId, fileTabs, keptFileTabIds],
+  );
+  useEffect(() => {
+    if (effectiveKeptFileTabIds !== keptFileTabIds) {
+      setKeptFileTabIds(effectiveKeptFileTabIds);
+    }
+  }, [effectiveKeptFileTabIds, keptFileTabIds]);
+  const mountedFileTabs = useMemo(() => {
+    const keptSet = new Set(effectiveKeptFileTabIds);
+    // Render in stable `fileTabs` order so toggling tabs never reorders DOM
+    // nodes (which would reload embedded HTML/PDF iframes).
+    return fileTabs.filter((tab) => Boolean(tab.filePath) && keptSet.has(tab.id));
+  }, [effectiveKeptFileTabIds, fileTabs]);
   const fileWorkspaceStatesRef = useRef(new Map<string, ParkedFileWorkspace>());
   // Bumped on every workspace switch. The active viewer reports its state as
   // it unmounts, tagged with the generation it rendered in, so the report of a
@@ -730,6 +729,13 @@ export function AppShell() {
   const [activeCwd, setActiveCwd] = useState<string | null>(null);
   const activeProjectKeyRef = useRef<string | null>(null);
   const [panelTabOrder, setPanelTabOrder] = useState<string[]>([]);
+  // The main chat's long-lived extension UIs, one tab each while they are open (LongLivedUiTab).
+  const [longLivedUiFeed, setLongLivedUiFeed] = useState<LongLivedUiFeed | null>(null);
+  const longLivedTabs = useSyncExternalStore(
+    longLivedUiFeed?.subscribe ?? subscribeNowhere,
+    longLivedUiFeed?.getTabs ?? noLongLivedUiTabs,
+    noLongLivedUiTabs,
+  );
   const panelTabs: Tab[] = orderPanelTabs([
     ...fileTabs.map(tab => tab.kind === "files" ? { ...tab, label: translate("workbench.openFile") }
       : tab.kind === "changes" ? { ...tab, label: translate("panel.changes") }
@@ -751,6 +757,12 @@ export function AppShell() {
         kind: (tab.side ? "side" : "agent") as "agent" | "side",
       };
     }),
+    ...longLivedTabs.map((tab) => ({
+      id: tab.id,
+      label: tab.label || translate("chat.extensionPanel"),
+      filePath: tab.label || translate("chat.extensionPanel"),
+      kind: "extension" as const,
+    })),
   ], panelTabOrder);
   // A closed tab leaves the saved order, so reopening it appends it like any new tab.
   // A restored side tab can remain open on desktop while a workspace page is
@@ -758,11 +770,15 @@ export function AppShell() {
   useEffect(() => {
     if (isMobile && activeTopPanel) setRightPanelOpen(false);
   }, [isMobile, activeTopPanel]);
-  const panelTabIds = panelTabs.map((tab) => tab.id).join("\n");
+  // A key that changes only with the ids, in JSON: a file tab's id holds its path, and a
+  // path may hold any character a separator could be.
+  const panelTabIdsKey = JSON.stringify(panelTabs.map((tab) => tab.id));
+  // The strip's tabs in the order it shows them: a closed shown tab gives way to the last one left.
+  const panelStripIds = useMemo(() => JSON.parse(panelTabIdsKey) as string[], [panelTabIdsKey]);
   useEffect(() => {
-    const open = new Set(panelTabIds.split("\n"));
+    const open = new Set(panelStripIds);
     setPanelTabOrder((order) => order.every((id) => open.has(id)) ? order : order.filter((id) => open.has(id)));
-  }, [panelTabIds]);
+  }, [panelStripIds]);
 
   useEffect(() => {
     try {
@@ -827,6 +843,7 @@ export function AppShell() {
     fileWorkspaceGenerationRef.current += 1;
     setFileWorkspaceGeneration(fileWorkspaceGenerationRef.current);
     setFileTabs(next.tabs);
+    setKeptFileTabIds(next.activeTabId ? [next.activeTabId] : []);
     // Subagent tabs are project-scoped; side tabs are saved under their main session.
     setAgentTabs((tabs) => tabs.filter((tab) => tab.side));
     if (sideTabsReadyRef.current && sideTabOwnerRef.current) {
@@ -960,6 +977,9 @@ export function AppShell() {
     setInitialCwdStatus("validating");
     setInitialCwdError(null);
 
+    // Only a definite "does not exist" forgets the folder: a server that is
+    // restarting or a folder it could not read keeps it for the next reload.
+    let missing = false;
     void fetch("/api/cwd/validate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -969,6 +989,7 @@ export function AppShell() {
       .then(async (response) => {
         const data = await response.json().catch(() => ({})) as { cwd?: string; error?: string };
         if (!response.ok || !data.cwd) {
+          missing = missingCwdFromBody(data) !== null;
           throw new Error(data.error ?? `HTTP ${response.status}`);
         }
         if (controller.signal.aborted || restoreToken !== workspaceRestoreTokenRef.current) return;
@@ -988,6 +1009,7 @@ export function AppShell() {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || restoreToken !== workspaceRestoreTokenRef.current) return;
+        if (missing) forgetRequestedCwd(requestedCwd, router);
         setInitialCwdError(errorMessage(error));
         setInitialCwdStatus("error");
       });
@@ -1105,12 +1127,6 @@ export function AppShell() {
       return prev;
     });
     setSessionKey((k) => k + 1);
-    setBranchTree([]);
-    setBranchActiveLeafId(null);
-    setBranchSwitchLocked(false);
-    setSystemPrompt(null);
-    setSystemTools(null);
-    setSystemInfoLoading(false);
     // The debug panel stays open across the switch: it follows whichever session is shown.
     setActiveTopPanel((panel) => panel === "debug" ? panel : null);
     // Keep the URL pinned to this folder for empty projects before workspace
@@ -1137,6 +1153,8 @@ export function AppShell() {
     setHomeOpen(false);
     setActiveTopPanel((panel) => panel === "debug" ? panel : null);
     setSettingsSection(null);
+    // A sidebar pick still waiting for its view yields to this one.
+    noteSessionNavigation();
     setSearchTarget(entryId ? { sessionId: session.id, entryId, blockIndex } : null);
     invalidateWorkspaceRestore();
     const activeDraftKey = activeNewSessionDraftKeyRef.current;
@@ -1167,13 +1185,6 @@ export function AppShell() {
     setNewSessionCwd(null);
     setSelectedSession(session);
     setSessionKey((k) => k + 1);
-    setBranchTree([]);
-    setBranchActiveLeafId(null);
-    setBranchSwitchLocked(false);
-    branchLeafChangeFnRef.current = null;
-    setSystemPrompt(null);
-    setSystemTools(null);
-    setSystemInfoLoading(false);
     setInitialSessionRestored(true);
     // On mobile, collapse the overlay drawer so the chat is revealed after pick
     // (unless the sidebar still has something to show: a fork's row and toast).
@@ -1197,6 +1208,7 @@ export function AppShell() {
     dismissSidebarPeek();
     setHomeOpen(false);
     setSettingsSection(null);
+    noteSessionNavigation();
     invalidateWorkspaceRestore();
     const draftKey = `new:${sessionId}:${cwd}`;
     // Leaving a fresh composer for another cwd parks its draft there, as a
@@ -1229,12 +1241,6 @@ export function AppShell() {
     setSelectedSession(null);
     setNewSessionCwd(cwd);
     setSessionKey((k) => k + 1);
-    setBranchTree([]);
-    setBranchActiveLeafId(null);
-    setBranchSwitchLocked(false);
-    setSystemPrompt(null);
-    setSystemTools(null);
-    setSystemInfoLoading(false);
     setActiveTopPanel((panel) => panel === "debug" ? panel : null);
     if (isMobile) setSidebarOpen(false);
     router.replace(`?cwd=${encodeURIComponent(cwd)}`, { scroll: false });
@@ -1251,8 +1257,12 @@ export function AppShell() {
   }, [activeCwd, changeFileWorkspace, dismissSidebarPeek, invalidateWorkspaceRestore, isMobile, newSessionCwd, router, selectedSession]);
 
   // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N etc.)
+  // Ctrl+Alt+N is the sidebar's "+": it starts where that button would, the
+  // project's root in place of a removed worktree's folder (#1875).
   useGlobalKeyboardShortcuts({
-    onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
+    onNewSession: (cwd: string) => {
+      if (!sidebarControlRef.current?.startNewSession()) handleNewSession(`kb-${Date.now()}`, cwd);
+    },
     activeCwd,
   });
 
@@ -1402,7 +1412,7 @@ export function AppShell() {
       setRefreshKey((key) => key + 1);
       if (activeSessionIdRef.current !== sessionId) return;
       setSelectedSession((current) => current?.id === sessionId ? { ...current, name: title } : current);
-      setSessionStats((current) => current?.sessionId === sessionId ? { ...current, sessionName: title } : current);
+      toolbarFeedRef.current?.renameSession(sessionId, title);
       setAutoNameStatus({ kind: "success" });
       autoNameTimerRef.current = setTimeout(() => setAutoNameStatus({ kind: "idle" }), 1800);
     } catch (error) {
@@ -1484,19 +1494,13 @@ export function AppShell() {
       setSelectedSession(null);
       setNewSessionCwd(cwd ?? null);
       setSessionKey((k) => k + 1);
-      setBranchTree([]);
-      setBranchActiveLeafId(null);
-      setBranchSwitchLocked(false);
-      setSystemPrompt(null);
-      setSystemTools(null);
-      setSystemInfoLoading(false);
       setActiveTopPanel((panel) => panel === "archive" || panel === "debug" ? panel : null);
       router.replace(cwd ? `?cwd=${encodeURIComponent(cwd)}` : (typeof window !== "undefined" ? window.location.pathname : "/"), { scroll: false });
     }
   }, [invalidateWorkspaceRestore, router]);
 
   const handleOpenFile = useCallback((
-    filePath: string,
+    openedPath: string,
     fileName: string,
     options?: { sourceSessionId?: string | null; modeHint?: "diff"; target?: FileLinkTarget },
   ) => {
@@ -1507,6 +1511,10 @@ export function AppShell() {
         shouldCollapseFileTreeForReading(rightPanelWidthRef.current, fileTreeWidthRef.current)) {
       setFileTreeCollapsed(true);
     }
+    // One form per file, so every list opens the same tab and a tree move or
+    // delete finds it: a Windows path with `/`, as the tree and chat links write
+    // it. The changed files carry the server's `C:\p\a.ts` (path.join).
+    const filePath = normalizeFilePathSlashes(openedPath);
     const sourceSessionId = options?.sourceSessionId;
     const modeHint = options?.modeHint;
     const tabId = `file:${filePath}`;
@@ -1528,7 +1536,9 @@ export function AppShell() {
   // The explorer moved, renamed or deleted an entry: open tabs of it (or of
   // anything below a folder) follow it or close, parked workspaces included.
   const handleFileEntryMoved = useCallback((from: string, to: string) => {
+    moveFileDrafts((filePath) => movedFilePath(filePath, from, to));
     setFileTabs((prev) => retargetFileTabs(prev, from, to));
+    setKeptFileTabIds((ids) => ids.map((id) => retargetFileTabId(id, from, to)));
     setActiveFileTabId((id) => (id ? retargetFileTabId(id, from, to) : id));
     setPanelTabOrder((order) => order.map((id) => retargetFileTabId(id, from, to)));
     for (const [key, workspace] of fileWorkspaceStatesRef.current) {
@@ -1541,14 +1551,14 @@ export function AppShell() {
   }, []);
 
   const handleFileEntryDeleted = useCallback((deleted: string) => {
+    dropFileDrafts((filePath) => movedFilePath(filePath, deleted, deleted) !== null);
     const remaining = dropDeletedFileTabs(fileTabs, deleted);
     if (remaining !== fileTabs) {
+      const closing = fileTabs.filter((tab) => !remaining.includes(tab)).map((tab) => tab.id);
+      const next = panelTabAfterClosing(panelStripIds, closing);
       setFileTabs(remaining);
-      setActiveFileTabId((id) => {
-        if (!id || remaining.some((tab) => tab.id === id) || !id.startsWith("file:")) return id;
-        return remaining.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? lastAgentTabId(agentTabs);
-      });
-      if (remaining.length === 0 && terminalTabs.length === 0 && agentTabs.length === 0) setRightPanelOpen(false);
+      setActiveFileTabId((id) => (id && closing.includes(id) ? next : id));
+      if (!next) setRightPanelOpen(false);
     }
     for (const [key, workspace] of fileWorkspaceStatesRef.current) {
       const tabs = dropDeletedFileTabs(workspace.tabs, deleted);
@@ -1556,7 +1566,7 @@ export function AppShell() {
       const activeTabId = tabs.some((tab) => tab.id === workspace.activeTabId) ? workspace.activeTabId : tabs.at(-1)?.id ?? null;
       fileWorkspaceStatesRef.current.set(key, { ...workspace, tabs, activeTabId, open: workspace.open && activeTabId !== null });
     }
-  }, [agentTabs, fileTabs, terminalTabs]);
+  }, [fileTabs, panelStripIds]);
 
   const handleOpenLinkedFile = useCallback((filePath: string, target?: FileLinkTarget) => {
     handleOpenFile(filePath, getFileName(filePath), { sourceSessionId: selectedSession?.id ?? null, target });
@@ -1672,38 +1682,73 @@ export function AppShell() {
 
   const handleTerminalClosed = (tab: TerminalTab) => {
     const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd) : null;
-    const remaining = terminalTabs.filter((item) => item.id !== tab.id);
+    const next = panelTabAfterClosing(panelStripIds, [tab.id], replacement?.id);
     setTerminalTabs((tabs) => tabs.flatMap((item) => item.id !== tab.id ? [item] : replacement ? [replacement] : []));
-    setActiveFileTabId((current) => current !== tab.id ? current : replacement?.id ?? remaining.at(-1)?.id ?? fileTabs.at(-1)?.id ?? lastAgentTabId(agentTabs));
-    if (activeFileTabId !== PANEL_LAUNCHER_ID && !replacement && !remaining.length && !fileTabs.length && !agentTabs.length) setRightPanelOpen(false);
+    setActiveFileTabId((current) => current !== tab.id ? current : next);
+    if (!next) setRightPanelOpen(false);
   };
 
+  // A long-lived UI opening shows its tab at once, as pi's TUI shows the component (a phone
+  // swaps the chat for the panel, as opening a file does). One the page saw before, replayed
+  // when the chat comes back to its session, only returns as a tab. A closed one's tab goes,
+  // and the panel closes with its last tab.
+  const seenLongLivedTabsRef = useRef(new Set<string>());
+  const longLivedTabIds = longLivedTabs.map((tab) => tab.id).join("\n");
+  const previousLongLivedTabIdsRef = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const ids = longLivedTabIds ? longLivedTabIds.split("\n") : [];
+    const previous = previousLongLivedTabIdsRef.current;
+    previousLongLivedTabIdsRef.current = ids;
+    const opened = ids.filter((id) => !seenLongLivedTabsRef.current.has(id));
+    for (const id of opened) seenLongLivedTabsRef.current.add(id);
+    const newest = opened.at(-1);
+    if (newest) {
+      setActiveFileTabId(newest);
+      setRightPanelOpen(true);
+      if (isMobile) {
+        setSidebarOpen(false);
+        setActiveTopPanel(null);
+        setMobileToolbarMoreOpen(false);
+      }
+      return;
+    }
+    const closed = previous.filter((id) => !ids.includes(id));
+    if (closed.length === 0) return;
+    // The strip no longer has the closed UIs' tabs.
+    const next = panelTabAfterClosing(panelStripIds, closed);
+    setActiveFileTabId((current) => current && closed.includes(current) ? next : current);
+    if (!next) setRightPanelOpen(false);
+  }, [longLivedTabIds, isMobile, panelStripIds]);
+
   const handleCloseFileTab = useCallback((tabId: string) => {
+    // A long-lived UI closes itself: its card is cancelled, or its TUI gets Esc, and its tab
+    // goes once the UI is gone.
+    if (tabId.startsWith(LONG_LIVED_UI_TAB_PREFIX)) {
+      longLivedUiFeed?.close(tabId.slice(LONG_LIVED_UI_TAB_PREFIX.length));
+      return;
+    }
     if (terminalTabs.some((tab) => tab.id === tabId)) {
       setTerminalTabs((tabs) => tabs.map((tab) => tab.id === tabId && !tab.closing ? { ...tab, closing: "close" } : tab));
       return;
     }
-    if (tabId.startsWith("agent:")) {
-      const remainingAgents = agentTabs.filter((tab) => `agent:${tab.sessionId}` !== tabId);
-      setAgentTabs(remainingAgents);
-      setActiveFileTabId((cur) => {
-        if (cur !== tabId) return cur;
-        return fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? lastAgentTabId(remainingAgents);
-      });
-      if (activeFileTabId !== PANEL_LAUNCHER_ID && fileTabs.length === 0 && terminalTabs.length === 0 && remainingAgents.length === 0) setRightPanelOpen(false);
-      return;
+    // A file with unsaved edits asks first; closing its tab ends the edit.
+    const fileTab = tabId.startsWith("file:") ? fileTabs.find((tab) => tab.id === tabId) : undefined;
+    if (fileTab?.filePath) {
+      if (
+        hasUnsavedFileDraft(fileTab.filePath)
+        && !window.confirm(translate("files.discardEdit", { file: fileTab.label }))
+      ) return;
+      endFileDraft(fileTab.filePath);
     }
-    setFileTabs((prev) => {
-      const next = prev.filter((t) => t.id !== tabId);
-      if (activeFileTabId !== PANEL_LAUNCHER_ID && next.length === 0 && terminalTabs.length === 0 && agentTabs.length === 0) setRightPanelOpen(false);
-      return next;
-    });
-    setActiveFileTabId((cur) => {
-      if (cur !== tabId) return cur;
-      const remaining = fileTabs.filter((t) => t.id !== tabId);
-      return remaining.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? lastAgentTabId(agentTabs);
-    });
-  }, [fileTabs, terminalTabs, agentTabs, activeFileTabId]);
+    const next = panelTabAfterClosing(panelStripIds, [tabId]);
+    if (tabId.startsWith("agent:")) {
+      setAgentTabs((tabs) => tabs.filter((tab) => `agent:${tab.sessionId}` !== tabId));
+    } else {
+      setFileTabs((tabs) => tabs.filter((tab) => tab.id !== tabId));
+    }
+    setActiveFileTabId((cur) => (cur === tabId ? next : cur));
+    if (!next) setRightPanelOpen(false);
+  }, [terminalTabs, longLivedUiFeed, panelStripIds, fileTabs, translate]);
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
@@ -1904,6 +1949,7 @@ export function AppShell() {
   const effectiveFileTreeHidden = fileTreeHidden || !fileTreeApplicable;
   // Subagent work tabs: like files, only the active one is mounted.
   const activeAgentTab = agentTabs.find((tab) => `agent:${tab.sessionId}` === activeFileTabId) ?? null;
+  const activeLongLivedTab = longLivedTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
   const windowTitle = activeCwdName ? `${activeCwdName} - PI-YUN` : "PI-YUN";
 
@@ -2119,7 +2165,7 @@ export function AppShell() {
           border: "none",
           borderRight: mobileBanner ? "none" : "1px solid var(--border)",
           borderBottom: mobileBanner ? "1px solid var(--border)" : "none",
-          color: "#d97706",
+          color: "var(--warning)",
           cursor: "pointer",
           flexShrink: 0,
           fontSize: 11,
@@ -2202,7 +2248,6 @@ export function AppShell() {
         color: activeTopPanel === "agents" ? "var(--text)" : activeSessionFamily ? "var(--text-muted)" : "var(--text-dim)",
         cursor: activeSessionFamily ? "pointer" : "not-allowed", opacity: activeSessionFamily ? 1 : 0.45,
         flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
-        transition: "color 0.1s, background 0.1s",
       }}
       data-mobile-toolbar-action={mobile ? "agents" : undefined}
     >
@@ -2250,7 +2295,6 @@ export function AppShell() {
             flexShrink: 0,
             fontSize: 11,
             whiteSpace: "nowrap",
-            transition: "color 0.1s, background 0.1s, opacity 0.1s",
           }}
           onMouseEnter={(event) => {
             if (!selectedSession) return;
@@ -2325,19 +2369,18 @@ export function AppShell() {
                 background: "none", border: "none",
                 borderTop: "2px solid transparent",
                 borderRight: "1px solid var(--border)",
-                color: isError ? "#dc2626" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)",
+                color: isError ? "var(--danger)" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)",
                 cursor: disabled ? "not-allowed" : "pointer",
                 opacity: disabled && autoNameStatus.kind !== "naming" ? 0.45 : 1,
                 flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
-                transition: "color 0.1s, background 0.1s, opacity 0.1s",
               }}
               onMouseEnter={(event) => {
                 if (disabled) return;
-                event.currentTarget.style.color = isError ? "#dc2626" : "var(--text)";
+                event.currentTarget.style.color = isError ? "var(--danger)" : "var(--text)";
                 event.currentTarget.style.background = "var(--bg-hover)";
               }}
               onMouseLeave={(event) => {
-                event.currentTarget.style.color = isError ? "#dc2626" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)";
+                event.currentTarget.style.color = isError ? "var(--danger)" : isSuccess ? "var(--accent)" : disabled ? "var(--text-dim)" : "var(--text-muted)";
                 event.currentTarget.style.background = "none";
               }}
               data-mobile-toolbar-action={mobile ? "name" : undefined}
@@ -2409,7 +2452,7 @@ export function AppShell() {
             cursor: mobile && !showChat ? "not-allowed" : "pointer",
             color: activeTopPanel === "system" ? "var(--text)" : "var(--text-muted)",
             opacity: mobile && !showChat ? 0.45 : 1,
-            fontSize: 11, whiteSpace: "nowrap", transition: "color 0.1s, background 0.1s",
+            fontSize: 11, whiteSpace: "nowrap",
           }}
           onMouseEnter={(event) => {
             if (mobile && !showChat) return;
@@ -2446,7 +2489,7 @@ export function AppShell() {
             cursor: mobile && !showChat ? "not-allowed" : "pointer",
             color: activeTopPanel === "tools" ? "var(--text)" : "var(--text-muted)",
             opacity: mobile && !showChat ? 0.45 : 1,
-            fontSize: 11, whiteSpace: "nowrap", transition: "color 0.1s, background 0.1s",
+            fontSize: 11, whiteSpace: "nowrap",
           }}
           onMouseEnter={(event) => {
             if (mobile && !showChat) return;
@@ -2477,8 +2520,8 @@ export function AppShell() {
     let mobileContextText: string | null = null;
     if (contextUsage?.contextWindow) {
       const percent = contextUsage.percent;
-      if (percent !== null && percent > 90) contextColor = "#ef4444";
-      else if (percent !== null && percent > 70) contextColor = "rgba(234,179,8,0.95)";
+      if (percent !== null && percent > 90) contextColor = "var(--danger)";
+      else if (percent !== null && percent > 70) contextColor = "var(--warning)";
       mobileContextText = percent !== null ? `${percent.toFixed(0)}%` : null;
     }
 
@@ -2533,7 +2576,6 @@ export function AppShell() {
           fontSize: 11, color: "var(--text-muted)",
           whiteSpace: "nowrap", cursor: showChat ? "pointer" : "default",
           fontVariantNumeric: "tabular-nums",
-          transition: "color 0.1s, background 0.1s",
         }}
         onMouseEnter={(event) => {
           if (showChat && !covered) event.currentTarget.style.color = "var(--text)";
@@ -2599,7 +2641,7 @@ export function AppShell() {
           borderTop: open ? "2px solid var(--accent)" : "2px solid transparent",
           ...(mobile ? { borderRight: "1px solid var(--border)" } : { borderLeft: "1px solid var(--border)" }),
           color: open ? "var(--text)" : "var(--text-muted)",
-          cursor: "pointer", flexShrink: 0, transition: "color 0.1s, background 0.1s",
+          cursor: "pointer", flexShrink: 0,
         }}
         onMouseEnter={(event) => {
           event.currentTarget.style.color = "var(--text)";
@@ -2775,7 +2817,7 @@ export function AppShell() {
               display: "flex", alignItems: "center", justifyContent: "center",
               width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
               background: "none", border: "none", borderRight: "1px solid var(--border)",
-              color: "var(--text-muted)", cursor: "pointer", flexShrink: 0, transition: "color 0.12s",
+              color: "var(--text-muted)", cursor: "pointer", flexShrink: 0,
             }}
             onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-muted)"; }}
@@ -2852,7 +2894,7 @@ export function AppShell() {
                     background: mobileToolbarMoreOpen ? "var(--bg-selected)" : "none",
                     border: "none", borderRight: "1px solid var(--border)",
                     color: mobileToolbarMoreOpen ? "var(--text)" : "var(--text-muted)",
-                    cursor: "pointer", flexShrink: 0, transition: "color 0.12s, background 0.12s",
+                    cursor: "pointer", flexShrink: 0,
                   }}
                 >
                   {mobileToolbarMoreOpen ? (
@@ -3081,7 +3123,7 @@ export function AppShell() {
                           </div>
                         </div>
                       );
-                    const copyTitleKey: Record<SessionCopyField, string> = {
+                    const copyTitleKey: Record<SessionCopyField, MessageKey> = {
                       file: "session.copyFile",
                       id: "session.copyId",
                       projectDir: "session.copyProjectDir",
@@ -3109,7 +3151,6 @@ export function AppShell() {
                             borderRadius: 4,
                             cursor: "pointer",
                             flex: "0 0 auto",
-                            transition: "color 0.12s, border-color 0.12s, background 0.12s",
                           }}
                           onMouseEnter={(e) => {
                             e.currentTarget.style.color = "var(--accent)";
@@ -3258,16 +3299,11 @@ export function AppShell() {
               onSideSession={handleSideSession}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
-              onBranchDataChange={handleBranchDataChange}
-              onSystemPromptChange={handleSystemPromptChange}
-              onSystemToolsChange={handleSystemToolsChange}
-              onSystemInfoLoaderChange={handleSystemInfoLoaderChange}
-              onDebugSnapshotReaderChange={handleDebugSnapshotReaderChange}
-              onSessionStatsChange={handleSessionStatsChange}
+              onToolbarFeed={handleToolbarFeed}
+              onLongLivedUiFeed={setLongLivedUiFeed}
               onSessionStatsPanelOpen={openSessionStatsPanel}
               sessionStatsControl={!isMobile ? renderSessionStatsButton(false) : undefined}
               onOpenSettings={openSettingsSection}
-              onContextUsageChange={handleContextUsageChange}
               onOpenFile={handleOpenLinkedFile}
               onFilesUploaded={handleExplorerRefresh}
               onOpenSubagent={handleOpenSubagentTab}
@@ -3293,11 +3329,36 @@ export function AppShell() {
               role="alert"
               style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, padding: 24, color: "var(--text-muted)", textAlign: "center" }}
             >
-               <div style={{ fontSize: 14, color: "#dc2626" }}>{translate("workspace.unable")}</div>
+               <div style={{ fontSize: 14, color: "var(--danger)" }}>{translate("workspace.unable")}</div>
               <div style={{ maxWidth: "min(720px, 100%)", overflowWrap: "anywhere", fontFamily: "var(--font-mono)", fontSize: 12 }}>
                 {initialNavigation.requestedCwd}
               </div>
               <div style={{ maxWidth: 720, fontSize: 12 }}>{initialCwdError}</div>
+              {/* A way out without the sidebar (closed at phone width): as
+                  for a linked session that is gone, the project the sidebar
+                  adopts next opens a fresh composer (#1879). */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (initialNavigation.requestedCwd) forgetRequestedCwd(initialNavigation.requestedCwd, router);
+                  skipWorkspaceRestoreRef.current = true;
+                  setInitialNavigation((navigation) => ({ ...navigation, requestedCwd: null }));
+                  setInitialCwdError(null);
+                  setInitialCwdStatus("idle");
+                }}
+                style={{
+                  marginTop: 4,
+                  padding: "6px 12px",
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
+                  background: "transparent",
+                  color: "var(--text)",
+                  fontSize: 12,
+                  cursor: "pointer",
+                }}
+              >
+                {translate("workspace.startNewSession")}
+              </button>
             </div>
           ) : showPlaceholder ? (
             activeCwd ? (
@@ -3414,8 +3475,45 @@ export function AppShell() {
         </div>
 
         <div className="workbench-files-body" inert={expandedConversationVisible} aria-hidden={expandedConversationVisible || undefined}>
-        {/* Only the active viewer is mounted. Lightweight per-tab state is restored on activation. */}
+        {/* Keep recent viewers mounted; hidden viewers pause watches and selection listeners. */}
         <div ref={filePreviewRef} className="workbench-file-preview" style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden", paddingBottom: "env(safe-area-inset-bottom)" }}>
+          {mountedFileTabs.map((tab) => {
+            const isActive = tab.id === activeFileTabId;
+            const activeAndOpen = fileWorkspaceOpen && !expandedConversationVisible && isActive;
+            return <div key={`${fileWorkspaceGeneration}:${tab.id}:${tab.viewerRevision ?? 0}`} hidden={!isActive} style={{ width: "100%", height: "100%" }}>
+            <FileViewer
+              key={`${fileWorkspaceGeneration}:${tab.id}:${tab.viewerRevision ?? 0}`}
+              filePath={tab.filePath}
+              cwd={activeCwd ?? undefined}
+              sourceSessionId={tab.sourceSessionId}
+              gitRefreshKey={explorerRefreshKey}
+              initialDisplayMode={tab.initialDisplayMode}
+              initialPage={tab.page}
+              initialLines={tab.lines}
+              initialState={tab.viewerState}
+              watchEnabled={activeAndOpen}
+              onStateChange={(viewerState) => handleFileViewerStateChange(
+                fileWorkspaceGeneration,
+                tab.id,
+                tab.viewerRevision ?? 0,
+                viewerState,
+              )}
+              onMentionLines={activeAndOpen ? handleFileLineMention : undefined}
+              onAtMention={handleAtMention}
+              onOpenFile={(filePath, target) => handleOpenFile(
+                filePath,
+                getFileName(filePath),
+                { sourceSessionId: tab.sourceSessionId, target },
+              )}
+              onOpenDiffFile={(targetPath) => handleOpenFile(
+                targetPath,
+                getFileName(targetPath),
+                { modeHint: "diff", sourceSessionId: tab.sourceSessionId },
+              )}
+            />
+
+            </div>;
+          })}
           {panelLauncherActive ? <PanelToolLauncher key={`${selectedSession?.id ?? "new"}:${activeCwd ?? ""}`}
             cwd={selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd} sideDisabled={sideToolDisabled}
             onOpen={openPanelTool} />
@@ -3424,38 +3522,7 @@ export function AppShell() {
               onOpen={handleOpenSubagentTab} onOpenCollaboration={() => { setRightPanelOpen(false); navigateWorkspace("agents"); }} />
           : activeFileTab?.kind === "changes" && activeCwd ? <PanelChanges cwd={activeCwd} refreshKey={explorerRefreshKey}
             onOpenFile={path => handleOpenFile(path, getFileName(path), { modeHint: "diff", sourceSessionId: selectedSession?.id })} />
-          : activeFileTab?.filePath ? (
-            <FileViewer
-              key={`${fileWorkspaceGeneration}:${activeFileTab.id}:${activeFileTab.viewerRevision ?? 0}`}
-              filePath={activeFileTab.filePath}
-              cwd={activeCwd ?? undefined}
-              sourceSessionId={activeFileTab.sourceSessionId}
-              gitRefreshKey={explorerRefreshKey}
-              initialDisplayMode={activeFileTab.initialDisplayMode}
-              initialPage={activeFileTab.page}
-              initialLines={activeFileTab.lines}
-              initialState={activeFileTab.viewerState}
-              watchEnabled={fileWorkspaceOpen}
-              onStateChange={(viewerState) => handleFileViewerStateChange(
-                fileWorkspaceGeneration,
-                activeFileTab.id,
-                activeFileTab.viewerRevision ?? 0,
-                viewerState,
-              )}
-              onMentionLines={fileWorkspaceOpen ? handleFileLineMention : undefined}
-              onAtMention={handleAtMention}
-              onOpenFile={(filePath, target) => handleOpenFile(
-                filePath,
-                getFileName(filePath),
-                { sourceSessionId: activeFileTab.sourceSessionId, target },
-              )}
-              onOpenDiffFile={(targetPath) => handleOpenFile(
-                targetPath,
-                getFileName(targetPath),
-                { modeHint: "diff", sourceSessionId: activeFileTab.sourceSessionId },
-              )}
-            />
-          ) : !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab ? (
+          : !activeFileTab?.filePath && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeLongLivedTab ? (
             <div className="workbench-file-empty">
               <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
               <strong>{translate("workbench.openFile")}</strong>
@@ -3473,6 +3540,9 @@ export function AppShell() {
               />
             </div>
           ))}
+          {activeLongLivedTab && longLivedUiFeed && (
+            <LongLivedUiTab key={activeLongLivedTab.id} feed={longLivedUiFeed} requestId={activeLongLivedTab.requestId} />
+          )}
           {activeAgentTab && (
             <SessionChatPanel
               key={activeAgentTab.sessionId}

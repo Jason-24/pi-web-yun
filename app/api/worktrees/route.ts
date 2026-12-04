@@ -4,6 +4,7 @@ import { addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, re
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
 import { errorMessage } from "@/lib/errors";
+import { cwdMissingBody } from "@/lib/missing-cwd";
 
 /** Same gate as /api/files: only session cwds / project roots / explicitly
  *  allowed dirs may be inspected or mutated through this endpoint. */
@@ -15,12 +16,27 @@ async function checkCwdAllowed(cwd: string): Promise<NextResponse | null> {
   return null;
 }
 
-// GET /api/worktrees?cwd=  →  { projectRoot, projectKey, isGit, isTopLevel, currentWorktreePath, worktrees }
+/** True when `repoRoot`'s worktree list answers and `cwd` is none of its checkouts. */
+async function isRemovedFrom(repoRoot: string, cwd: string): Promise<boolean> {
+  try {
+    return findCurrentWorktreePath(await listWorktrees(repoRoot), cwd) === null;
+  } catch {
+    return false;
+  }
+}
+
+// GET /api/worktrees?cwd=  →  { projectRoot, projectKey, isGit, isTopLevel, currentWorktreePath, worktrees, removedWorktree? }
 export async function GET(req: Request) {
   try {
     const cwd = new URL(req.url).searchParams.get("cwd");
     if (!cwd) {
       return NextResponse.json({ error: "cwd is required" }, { status: 400 });
+    }
+    // A removed worktree's folder is gone, so the existing-path check below
+    // would refuse it as outside the roots: answer the typed refusal instead,
+    // for a path the roots allow by name, so a new session leaves it (#1875).
+    if (!existsSync(cwd) && isFilePathAllowed(cwd, await getAllowedFileRoots())) {
+      return NextResponse.json(cwdMissingBody(cwd), { status: 400 });
     }
     const denied = await checkCwdAllowed(cwd);
     if (denied) return denied;
@@ -29,13 +45,18 @@ export async function GET(req: Request) {
     let worktrees: Awaited<ReturnType<typeof listWorktrees>> = [];
     let currentWorktreePath: string | null = null;
     let isGit = true;
+    let removedWorktree = false;
     try {
-      // For a removed-worktree cwd (session of a deleted worktree), fall back
-      // to the inferred project root so the switcher still shows the project.
-      worktrees = await listWorktrees(existsSync(cwd) ? cwd : project.projectRoot);
+      worktrees = await listWorktrees(cwd);
       currentWorktreePath = findCurrentWorktreePath(worktrees, cwd);
     } catch {
       isGit = false;
+      // Git refused a folder resolveProject() takes for a linked worktree:
+      // maybe one removed with its folder still standing (an interrupted
+      // removal, or something that recreated it), no place for a new session
+      // just as when the folder is gone (#1875, #1925). Only the repository
+      // can say so: a live worktree fails here too (a timeout, ownership).
+      removedWorktree = project.isWorktree && await isRemovedFrom(project.projectRoot, cwd);
     }
     // Every listed path is a git-verified worktree of this project; allow the
     // file explorer to browse them even before they have any session (the
@@ -48,6 +69,7 @@ export async function GET(req: Request) {
       isTopLevel: project.isTopLevel,
       currentWorktreePath,
       worktrees,
+      ...(removedWorktree ? { removedWorktree: true } : {}),
     });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });

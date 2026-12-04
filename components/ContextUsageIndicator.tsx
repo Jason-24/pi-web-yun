@@ -15,7 +15,7 @@ export function ContextUsageIndicator({ usage, onClick, expanded }: { usage: Usa
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const percent = usage.percent === null ? null : Math.max(0, Math.min(100, usage.percent));
-  const color = percent !== null && percent > 90 ? "#ef4444" : percent !== null && percent > 70 ? "#d9a323" : "var(--text-muted)";
+  const color = percent !== null && percent > 90 ? "var(--danger)" : percent !== null && percent > 70 ? "#d9a323" : "var(--text-muted)";
   const summary = percent === null ? t("session.contextUnknown") : t("session.contextPercent", { used: Math.round(percent), remaining: 100 - Math.round(percent) });
   const counts = t("session.contextTokens", { used: usage.tokens === null ? "?" : formatCompactCount(usage.tokens), total: formatCompactCount(usage.contextWindow) });
   const close = () => { clearTimeout(timer.current); setPosition(null); };

@@ -1,5 +1,7 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
+
 import type { ReactNode, Ref } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { HistoryIcon } from "./SidebarIcons";
@@ -8,7 +10,7 @@ import { AppUpdateButton } from "./AppUpdateButton";
 export type WorkspacePanel = "archive" | "history" | "system" | "tools" | "agents" | "branches" | "session" | "debug";
 export type WorkspaceView = "home" | "chat" | "settings" | WorkspacePanel;
 
-export const WORKSPACE_VIEW_LABELS: Record<WorkspaceView, string> = {
+export const WORKSPACE_VIEW_LABELS: Record<WorkspaceView, MessageKey> = {
   home: "navigation.home", chat: "navigation.chat", settings: "common.settings", archive: "sidebar.archived",
   history: "history.full", system: "system.prompt", tools: "tools.title",
   agents: "agentSwitcher.title", branches: "i18n.branches", session: "session.title", debug: "debug.title",

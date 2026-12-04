@@ -1,5 +1,7 @@
 "use client";
 
+import { isMessageKey, type MessageKey } from "@/lib/i18n/types";
+
 import { useEffect, useRef, useState } from "react";
 import type { McpServerInfo } from "@/lib/api-types";
 import type { McpEditData, McpEditField, McpEditPatch } from "@/lib/mcp-edit";
@@ -21,7 +23,11 @@ export function McpServerEditor({ server, cwd, onCancel, onSaved, onDirtyChange 
   const nextId = useRef(0);
   const request = useRef<AbortController | null>(null);
   const mounted = useRef(true);
-  const errorText = (reason: string) => t(`mcp.edit.error.${reason}`);
+  const errorText = (reason: string) => {
+    const key = `mcp.edit.error.${reason}`;
+    return t(isMessageKey(key) ? key : "mcp.edit.error.network");
+  };
+  const knownText = (key: string, fallback: MessageKey) => t(isMessageKey(key) ? key : fallback);
   useEffect(() => {
     mounted.current = true;
     let disposed = false;
@@ -79,7 +85,7 @@ export function McpServerEditor({ server, cwd, onCancel, onSaved, onDirtyChange 
     <header className="mcp-edit-heading"><div><ConfigScopeTag scope={server.scope}>{t(server.scope === "global" ? "skills.scope.global" : "skills.scope.project")}</ConfigScopeTag><h3>{t("mcp.edit.title")} · {revealHiddenCharacters(server.name)}</h3></div></header>
     <p className="mcp-edit-hint">{t("mcp.edit.hint")}</p>
     <p className="mcp-edit-path">{server.sourcePath}</p>
-    {error && <p role="alert" className="mcp-config-line is-error">{["config-changed", "invalid-request", "server-invalid", "secret-global-only", "network"].includes(error) ? errorText(error) : t(`mcp.reason.${error}`)}</p>}
+    {error && <p role="alert" className="mcp-config-line is-error">{["config-changed", "invalid-request", "server-invalid", "secret-global-only", "network"].includes(error) ? errorText(error) : knownText(`mcp.reason.${error}`, "mcp.reason.invalid-request")}</p>}
     {!data && !error && <p>{t("i18n.loading")}</p>}
     {data && <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <fieldset disabled={saving}>
@@ -87,7 +93,7 @@ export function McpServerEditor({ server, cwd, onCancel, onSaved, onDirtyChange 
           const replacing = Object.hasOwn(fields, name);
           const value = replacing ? fields[name] : field.value;
           return <div className="mcp-edit-field" key={name}>
-            <label htmlFor={`mcp-edit-${name}`}>{t(`mcp.edit.field.${name}`)}</label>
+            <label htmlFor={`mcp-edit-${name}`}>{knownText(`mcp.edit.field.${name}`, "mcp.edit.valueName")}</label>
             {field.hidden && <label className="mcp-edit-replace"><input type="checkbox" checked={replacing} onChange={(event) => setFields((current) => { const next = { ...current }; if (event.target.checked) next[name] = ""; else delete next[name]; return next; })} />{t("mcp.edit.replaceHidden")}</label>}
             {(!field.hidden || replacing) && (name === "args" || name === "description" ? <textarea id={`mcp-edit-${name}`} rows={name === "description" ? 3 : 4} value={value} spellCheck={name === "description"} onChange={(event) => setFields({ ...fields, [name]: event.target.value })} /> : <input id={`mcp-edit-${name}`} value={value} autoComplete="off" spellCheck={false} onChange={(event) => setFields({ ...fields, [name]: event.target.value })} />)}
             {name === "args" && <span className="mcp-edit-hint">{t("mcp.edit.argsHint")}</span>}

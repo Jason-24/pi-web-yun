@@ -268,13 +268,13 @@ function readProjectFile(cwd: string, allowedRoots: Set<string>): { info: McpCon
 
 /** The file's `mcpServers` entries, parsed as the SDK's `loadMcpConfig()` parses them. */
 function parseConfigText(info: McpConfigFileInfo, text: string): [name: string, value: unknown][] {
-  // pi 1.4 accepts the UTF-8 BOM PowerShell 5.1 writes.
-  text = text.replace(/^\uFEFF/, "");
+  // A leading byte-order mark is dropped, as the SDK's `loadMcpConfig()` drops it.
+  const source = text.replace(/^\uFEFF/, "");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(source);
   } catch (error) {
-    problem(info, "unparsable", jsonErrorMessage(error, text));
+    problem(info, "unparsable", jsonErrorMessage(error, source));
     return [];
   }
   if (!isRecord(parsed) || (parsed.mcpServers !== undefined && !isRecord(parsed.mcpServers))) {
@@ -307,6 +307,8 @@ function readAuthState(agentDir: string): McpAuthState | undefined {
   const state: McpAuthState = new Map();
   if (!existsSync(path)) return state;
   try {
+    // No byte-order mark is stripped: the SDK's credential store strips none,
+    // so it cannot read a file with one, and the state stays unknown.
     const text = readFileSync(path, "utf8");
     if (!text.trim()) return state;
     const parsed: unknown = JSON.parse(text);

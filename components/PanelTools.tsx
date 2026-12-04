@@ -1,5 +1,7 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
+
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { getFileName, getRelativeFilePath } from "@/lib/file-paths";
@@ -19,7 +21,7 @@ export function PanelToolIcon({ tool, size = 20 }: { tool: PanelTool | "launcher
   </svg>;
 }
 
-const TOOLS: { tool: PanelTool; label: string; shortcut: string; macShortcut: string }[] = [
+const TOOLS: { tool: PanelTool; label: MessageKey; shortcut: string; macShortcut: string }[] = [
   { tool: "changes", label: "panel.changes", shortcut: "Ctrl+Shift+G", macShortcut: "⌘⇧G" },
   { tool: "terminal", label: "panel.terminal", shortcut: "Ctrl+`", macShortcut: "⌘`" },
   { tool: "side", label: "sideChat.title", shortcut: "Ctrl+Alt+S", macShortcut: "⌘⌥S" },

@@ -1,5 +1,7 @@
 "use client";
 
+import type { Translate } from "@/lib/i18n/types";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -98,7 +100,7 @@ function useAgentUsage(ids: readonly string[], runningKey: string): Record<strin
   return usage;
 }
 
-function usageTooltip(usage: SessionUsageSummary, t: (key: string) => string, locale: string): string {
+function usageTooltip(usage: SessionUsageSummary, t: Translate, locale: string): string {
   const { tokens } = usage;
   return [
     `${t("session.totalActive")}: ${formatActiveDuration(usage.totalActiveMs)}`,
@@ -177,7 +179,7 @@ function SessionIcon({ session }: { session: SessionInfo }) {
   return <AgentKindIcon kind={session.relation?.kind === "subagent" ? "subagent" : "main"} size={18} />;
 }
 
-function memberTitle(session: SessionInfo, t: (key: string) => string, family: readonly SessionInfo[]): string {
+function memberTitle(session: SessionInfo, t: Translate, family: readonly SessionInfo[]): string {
   return session.relation?.kind === "side" ? sideChatTitle(session, t("agentSwitcher.sideChat"), family)
     : session.relation?.kind === "subagent" ? subagentTitle(session) : sessionTitle(session);
 }

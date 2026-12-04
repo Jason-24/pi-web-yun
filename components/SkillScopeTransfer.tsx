@@ -24,8 +24,8 @@ export function SkillScopeTransfer({ skill, cwd, projectResourcesLoaded, busy, o
   const targetScope = skill.install.scope === "global" ? "project" : "global";
   const scopeLabel = t(`skills.scope.${targetScope}`);
   const parseError = (data: { code?: string; targetPath?: string; details?: string }) => {
-    const known = ["conflict", "project-untrusted", "unsupported", "linked-files", "overlap", "source-changed", "invalid-lock", "too-large", "undo-expired", "undo-changed", "recover"];
-    const code = data.code && known.includes(data.code) ? data.code : "failed";
+    const known = ["conflict", "project-untrusted", "unsupported", "linked-files", "overlap", "source-changed", "invalid-lock", "too-large", "undo-expired", "undo-changed", "recover"] as const;
+    const code = known.find(code => code === data.code) ?? "failed";
     setError(t(`skills.transfer.error.${code}`));
     setDetails(data.targetPath ?? data.details ?? null);
   };

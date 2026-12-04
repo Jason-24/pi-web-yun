@@ -42,13 +42,7 @@ function runHandleSessionDeleted(capturedSelectedSession, active, initialPanel =
     setSelectedSession: (value) => { state.setSelectedSession.push(value); },
     setNewSessionCwd: (value) => { state.setNewSessionCwd.push(value); },
     setSessionKey: (fn) => { state.sessionKey = fn(state.sessionKey); },
-    setBranchTree() {},
-    setBranchActiveLeafId() {},
-    setBranchSwitchLocked() {},
-    setSystemPrompt() {},
-    setSystemTools() {},
-    setSystemInfoLoading() {},
-    setActiveTopPanel(value) { state.panel = typeof value === "function" ? value(state.panel) : value; },
+    setActiveTopPanel() {},
     useCallback: (callback) => callback,
   });
   vm.runInContext(stripTypeScriptTypes(`${handleSessionDeletedBody()}

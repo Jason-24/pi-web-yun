@@ -146,6 +146,17 @@ file. Provider errors fail safe by preserving that session. This lease only
 affects automatic idle eviction; explicit shutdown and Stop fallback cleanup
 still take precedence.
 
+### 扩展网页卡片
+
+pi 扩展可将工具调用和命令显示为 PI-YUN 聊天中的卡片或右侧标签页，同时保留 pi CLI 中的 TUI。安装示例后，新建会话即可看到使用提示：
+
+  ```bash
+  pi install npm:@agegr/pi-ask-user
+  pi install npm:@agegr/pi-tic-tac-toe
+  ```
+
+`/ask-user-demo` 使用卡片提问，`/tic-tac-toe` 在侧边标签页中打开棋盘。开发自己的卡片请参阅 [Integration Hooks](./docs/integrations.md#web-cards-for-extension-tools-and-commands)。
+
 ## 本地开发
 
 ```bash

@@ -15,6 +15,10 @@ import "./workspace-pages.css";
 import "./file-workspace.css";
 import "./sidebar-menu.css";
 import "./interaction.css";
+import "./debug-panel.css";
+import "./system-panels.css";
+import "./session-info.css";
+
 
 export const metadata: Metadata = {
   title: "PI-YUN",

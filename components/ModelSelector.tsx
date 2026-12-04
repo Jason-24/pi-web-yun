@@ -78,6 +78,25 @@ export function groupModelOptions(options: ModelSelectorOption[]): ModelSelector
   return groups;
 }
 
+/**
+ * A picked row closes the menu. Another model, or any pick while the current one was chosen
+ * automatically, changes the model; the current model again is reapplied where the owner can.
+ */
+export function chooseModelOption(
+  option: ModelSelectorOption,
+  selector: Pick<ModelSelectorProps, "value" | "isAutoSelection" | "onChange" | "onReselect"> & {
+    setOpen: (open: boolean) => void;
+    setFilter: (filter: string) => void;
+  },
+): void {
+  const { value, isAutoSelection, setOpen, setFilter, onChange, onReselect } = selector;
+  const active = option.modelId === value?.modelId && option.provider === value?.provider;
+  setOpen(false);
+  setFilter("");
+  if (!active || isAutoSelection) onChange(option.provider, option.modelId);
+  else onReselect?.(option.provider, option.modelId);
+}
+
 export function ModelSelector({
   options,
   value,
@@ -222,15 +241,11 @@ export function ModelSelector({
         cursor: locked ? "not-allowed" : "pointer",
         fontSize: 12,
         opacity: locked ? 0.5 : 1,
-        transition: "background 0.12s, color 0.12s",
       };
 
-  const choose = (option: ModelSelectorOption) => {
-    const active = option.modelId === value?.modelId && option.provider === value?.provider;
-    closeAndRestoreFocus();
-    if (!active || isAutoSelection) onChange(option.provider, option.modelId);
-    else onReselect?.(option.provider, option.modelId);
-  };
+  const choose = (option: ModelSelectorOption) => chooseModelOption(option, {
+    value, isAutoSelection, setOpen: (open) => { if (!open) closeAndRestoreFocus(); else setOpen(open); }, setFilter, onChange, onReselect,
+  });
 
   const saveDefault = (option: ModelSelectorOption) => {
     closeAndRestoreFocus();
@@ -366,8 +381,8 @@ export function ModelSelector({
           <div
             ref={panelRef}
             id={listId}
-            className="model-selector-panel"
             role="listbox"
+            className={`model-selector-panel ${openAbove ? "motion-open-up" : "motion-open-down"}`}
             aria-label={ariaLabel}
             style={{
               position: "fixed",

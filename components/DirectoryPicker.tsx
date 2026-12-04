@@ -138,24 +138,36 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
   const mountedRef = useRef(false);
   const latestRef = useRef({ busy, createOpen, creating, onCancel, closeCreateDialog: () => {} });
 
-  // Resolves to the listed folder's path, or null when it could not be listed.
+  // Each listing is numbered, and only the newest one's answer applies: an
+  // earlier one answering late (dev's StrictMode opens with two) neither lists
+  // over it nor ends its loading.
+  const browseRef = useRef(0);
+  // Counts edits of the path field. A listing that answers after the person
+  // typed shows its folder but keeps their text, which Select then browses.
+  const editRef = useRef(0);
+
+  // Resolves to the listed folder's path, or null when it could not be listed
+  // or a newer listing took its place.
   const navigateTo = useCallback(async (directory?: string): Promise<string | null> => {
+    const browse = ++browseRef.current;
+    const edit = editRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const data = await loadDirectories(directory);
+      if (browse !== browseRef.current) return null;
       const nextPath = data.path ?? directory ?? "/";
       setCurrentPath(nextPath);
       setParentDirectory(data.parentPath ?? null);
-      setPathInput(nextPath);
+      if (edit === editRef.current) setPathInput(nextPath);
       setDirectories(data.directories ?? []);
       setDrives(data.drives ?? null);
       return nextPath;
     } catch (cause) {
-      setLoadError(errorMessage(cause));
+      if (browse === browseRef.current) setLoadError(errorMessage(cause));
       return null;
     } finally {
-      setLoading(false);
+      if (browse === browseRef.current) setLoading(false);
     }
   }, []);
 
@@ -259,7 +271,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
 
   return createPortal(
     <div
-      className="directory-picker-backdrop"
+      className="directory-picker-backdrop motion-open-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={t("directoryPicker.selectDirectory")}
@@ -283,7 +295,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="directory-picker-panel"
+        className="directory-picker-panel motion-open-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Tab" || createOpen) return;
           const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
@@ -336,6 +348,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             autoComplete="off"
             spellCheck={false}
             onChange={(event) => {
+              editRef.current += 1;
               setPathInput(event.target.value);
               setLoadError(null);
             }}
@@ -428,6 +441,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
 
         {createOpen && (
           <div
+            className="motion-open-backdrop"
             style={{ position: "absolute", inset: 0, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 12, background: "rgba(0,0,0,0.35)" }}
             onPointerDown={(event) => {
               createBackdropPressRef.current = event.target === event.currentTarget;
@@ -444,6 +458,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
             <form
               ref={createDialogRef}
               tabIndex={-1}
+              className="motion-open-dialog"
               role="dialog"
               aria-modal="true"
               aria-label={t("directoryPicker.createDirectory")}
@@ -475,7 +490,7 @@ export function DirectoryPicker({ onCancel, onSelect, initialPath, busy = false,
                   className="directory-picker-path"
                   style={{ ...textInputStyle, width: "100%", boxSizing: "border-box" }}
                 />
-                {createError && <div role="alert" style={{ marginTop: 7, color: "var(--ansi-red)", fontSize: 11, lineHeight: 1.35, overflowWrap: "anywhere" }}>{createError}</div>}
+                {createError && <div role="alert" style={{ marginTop: 7, color: "var(--danger)", fontSize: 11, lineHeight: 1.35, overflowWrap: "anywhere" }}>{createError}</div>}
                 <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
                   <button
                     className="directory-picker-action"
