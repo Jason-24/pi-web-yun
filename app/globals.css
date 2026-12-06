@@ -37,7 +37,7 @@
   --border: #e5e5e7;
   --text: #202123;
   --text-muted: #66676e;
-  --text-dim: #767780;
+  --text-dim: #66676f;
   --accent: #25262b;
   --accent-hover: #0d0e11;
   --accent-contrast: #ffffff;
@@ -87,7 +87,7 @@ html.dark,
   --border: #343538;
   --text: #eeeef0;
   --text-muted: #b0b1b6;
-  --text-dim: #96979e;
+  --text-dim: #999aa1;
   --accent: #e8e8eb;
   --accent-hover: #ffffff;
   --accent-contrast: #18191b;

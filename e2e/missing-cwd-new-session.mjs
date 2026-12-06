@@ -56,7 +56,11 @@ export function createMissingCwdNewSessionFixtures({ agentDir, sessionDir, times
 }
 
 export async function checkMissingCwdNewSession({ browser, base, artifacts, fixture, api }) {
-  const initialIds = (await api("/api/sessions")).sessions.map((session) => session.id).sort();
+  const initialSessions = (await api("/api/sessions")).sessions;
+  const initialIds = initialSessions.map((session) => session.id).sort();
+  const plainProjectKey = initialSessions.find((session) => session.id === fixture.plain.id)?.projectKey;
+  const worktreeProjectKey = initialSessions.find((session) => session.id === fixture.worktree.id)?.projectKey;
+  assert.ok(plainProjectKey && worktreeProjectKey, "the fixture projects have their server identities");
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     const mobile = viewport.width < 500;
     const context = await browser.newContext({ viewport, locale: "en-US", hasTouch: mobile, isMobile: mobile });
@@ -102,10 +106,10 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       ]);
       await showSessions();
     };
-    const group = (root) => page.locator(`[data-row-key=${JSON.stringify(`group:${root}`)}]`);
-    const groupNew = async (root) => {
-      await group(root).hover();
-      const button = group(root).getByRole("button", { name: /^New session in / });
+    const group = (key) => page.locator(`[data-row-key=${JSON.stringify(`group:${key}`)}]`);
+    const groupNew = async (key) => {
+      await group(key).hover();
+      const button = group(key).getByRole("button", { name: /^New session in / });
       await button.click();
       return button;
     };
@@ -160,8 +164,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       // pointer has left the group its "+" is hidden, so a click's Cancel
       // gives focus to the group's toggle, as the group's menu does.
       await showSessions();
-      await groupNew(fixture.plain.cwd);
-      await cancelKeeps(fixture.plain, mobile ? null : group(fixture.plain.cwd).locator("button.session-tree-group-toggle"));
+      await groupNew(plainProjectKey);
+      await cancelKeeps(fixture.plain, mobile ? null : group(plainProjectKey).locator("button.session-tree-group-toggle"));
 
       if (!mobile) {
         // Ctrl+Alt+N from the composer: focus comes back to it.
@@ -173,7 +177,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
 
       // Another project's "+" starts in that project's root at once.
       await showSessions();
-      await groupNew(fixture.worktree.root);
+      await groupNew(worktreeProjectKey);
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree.root);
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       assert.equal(await picker.count(), 0);

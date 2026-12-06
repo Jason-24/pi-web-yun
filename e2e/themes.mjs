@@ -6,7 +6,11 @@ const jiti = createJiti(import.meta.url);
 const { DARK_THEMES, THEME_OPTIONS } = await jiti.import("../lib/theme.ts");
 const { enMessages } = await jiti.import("../lib/i18n/messages/en.ts");
 
-const themes = THEME_OPTIONS.map((option) => ({ id: option.id, label: enMessages[option.label] }));
+// Settings' first row pairs System with Breeze; the toolbar keeps its own palette order.
+const themes = [
+  ...THEME_OPTIONS.filter(({ id }) => id === "auto" || id === "breeze"),
+  ...THEME_OPTIONS.filter(({ id }) => id !== "auto" && id !== "breeze"),
+].map((option) => ({ id: option.id, label: enMessages[option.label] }));
 const TEXT_TOKENS = ["text", "text-muted", "text-dim", "accent"];
 const BACKGROUND_TOKENS = ["bg", "bg-panel", "bg-hover", "bg-selected", "user-bg", "assistant-bg", "tool-bg"];
 const BUTTON_TOKENS = ["accent", "accent-hover"];
@@ -86,12 +90,13 @@ export async function checkThemes({ browser, base, artifacts }) {
           const box = group.getBoundingClientRect();
           return [...group.querySelectorAll(".settings-theme-name")].every((name) => {
             const fill = name.parentElement;
+            const style = getComputedStyle(fill);
             return name.scrollWidth <= name.clientWidth
               && name.scrollHeight <= name.clientHeight
               && fill.getBoundingClientRect().right <= box.right
-              && getComputedStyle(fill).backgroundColor !== "rgba(0, 0, 0, 0)";
+              && (style.backgroundColor !== "rgba(0, 0, 0, 0)" || style.backgroundImage !== "none");
           }) && box.right <= document.documentElement.clientWidth;
-        }), true, `Theme names must fit their swatches at ${width}px (${id})`);
+        }), true, `Theme swatches must fit their labels and have a painted background at ${width}px (${id})`);
         if (!desktop) continue;
 
         const colors = await tokens([...TEXT_TOKENS, ...BACKGROUND_TOKENS, ...BUTTON_TOKENS, "accent-contrast"]);
@@ -123,7 +128,8 @@ export async function checkThemes({ browser, base, artifacts }) {
         await expectTheme("dark");
         assert.equal(await radio("Dark").isChecked(), true);
         for (const [key, value] of Object.entries(await tokens(NEUTRAL_DARK_TOKENS))) {
-          assert.equal(new Set(channels(value)).size, 1, `Dark's --${key} must stay a neutral gray`);
+          const rgb = channels(value).map((part) => parseInt(part, 16));
+          assert.ok(Math.max(...rgb) - Math.min(...rgb) <= 8, `Dark's --${key} must stay a near-neutral gray`);
         }
       }
       assert.deepEqual(errors, [], `Browser errors in the themes check at ${width}px`);

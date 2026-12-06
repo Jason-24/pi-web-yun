@@ -5,7 +5,7 @@ import { DARK_THEMES, LIGHT_THEMES } from "../lib/theme.ts";
 
 // Status text (--danger / --warning / --success) and a diff's changed lines must read in
 // every theme: WCAG AA (4.5:1) on the surfaces they sit on, and a changed line's text on
-// its tint over them. e2e/themes.mjs checks the body text against the live page.
+// its tint over them. Body text is checked here too; e2e/themes.mjs verifies the live page.
 const css = readFileSync(new URL("./globals.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The top-level rules (not those inside @media or @supports), in source order. */
@@ -90,6 +90,21 @@ const SURFACES = ["bg", "bg-panel", "tool-bg", "assistant-bg"];
 const DIFF_TINTS = { danger: "diff-removed-bg", success: "diff-added-bg" };
 
 for (const theme of [...LIGHT_THEMES, ...DARK_THEMES]) {
+  test(`${theme}: body text and buttons meet WCAG AA`, () => {
+    const variables = themeVariables(theme);
+    for (const foreground of ["text", "text-muted", "text-dim", "accent"]) {
+      const text = parseColor(variables[foreground]).rgb;
+      for (const surface of [...SURFACES, "bg-hover", "bg-selected", "user-bg"]) {
+        const ratio = contrast(text, parseColor(variables[surface]).rgb);
+        assert.ok(ratio >= 4.5, `--${foreground} on --${surface}: ${ratio.toFixed(2)}:1`);
+      }
+    }
+    for (const surface of ["accent", "accent-hover"]) {
+      const ratio = contrast(parseColor(variables["accent-contrast"]).rgb, parseColor(variables[surface]).rgb);
+      assert.ok(ratio >= 4.5, `--accent-contrast on --${surface}: ${ratio.toFixed(2)}:1`);
+    }
+  });
+
   test(`${theme}: status colors and diff lines meet WCAG AA`, () => {
     const variables = themeVariables(theme);
     for (const status of ["danger", "warning", "success"]) {
