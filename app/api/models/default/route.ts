@@ -44,8 +44,9 @@ function parseEdit(body: DefaultPreferencesRequest): DefaultPreferencesEdit | nu
  *
  * Picking a model for one chat is session-scoped, as in the TUI; this is the
  * explicit "save as default" behind the selectors' star. The cwd decides which
- * project settings could shadow the global value and which models are in scope,
- * so it goes through the same allow-list as `/api/models`.
+ * project settings could shadow the global value and which models are in scope.
+ * An explicit project uses the same allow-list as `/api/models`; without one,
+ * use the agent directory's global configuration, even before the first chat.
  */
 export async function PUT(req: Request) {
   let body: DefaultPreferencesRequest;
@@ -54,24 +55,31 @@ export async function PUT(req: Request) {
   } catch {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
+  if (!body || typeof body !== "object" || Array.isArray(body)
+    || (body.cwd !== undefined && typeof body.cwd !== "string")) {
+    return Response.json({ error: "Expected an object with an optional cwd string" }, { status: 400 });
+  }
   const edit = parseEdit(body);
   if (!edit) {
     return Response.json({ error: "Expected provider and modelId, or a valid thinkingLevel" }, { status: 400 });
   }
 
-  const cwd = resolve(typeof body.cwd === "string" && body.cwd ? body.cwd : process.cwd());
-  let cwdStat;
-  try {
-    cwdStat = await stat(cwd);
-  } catch {
-    return Response.json({ error: `Directory does not exist: ${cwd}` }, { status: 400 });
-  }
-  if (!cwdStat.isDirectory()) {
-    return Response.json({ error: `Not a directory: ${cwd}` }, { status: 400 });
-  }
-  const allowedRoots = await getAllowedFileRoots();
-  if (!isExistingFilePathAllowed(cwd, allowedRoots)) {
-    return Response.json({ error: "Access denied" }, { status: 403 });
+  const projectCwd = typeof body.cwd === "string" && body.cwd ? body.cwd : undefined;
+  const cwd = resolve(projectCwd ?? getAgentDir());
+  if (projectCwd) {
+    let cwdStat;
+    try {
+      cwdStat = await stat(cwd);
+    } catch {
+      return Response.json({ error: `Directory does not exist: ${cwd}` }, { status: 400 });
+    }
+    if (!cwdStat.isDirectory()) {
+      return Response.json({ error: `Not a directory: ${cwd}` }, { status: 400 });
+    }
+    const allowedRoots = await getAllowedFileRoots();
+    if (!isExistingFilePathAllowed(cwd, allowedRoots)) {
+      return Response.json({ error: "Access denied" }, { status: 403 });
+    }
   }
 
   try {

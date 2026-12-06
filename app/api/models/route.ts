@@ -112,7 +112,10 @@ const EMPTY_MODELS: ModelsData = {
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const requestedCwd = resolve(url.searchParams.get("cwd") || process.cwd());
+  const projectCwd = url.searchParams.get("cwd");
+  // Settings can configure a fresh installation before any project or session
+  // exists. No project means global configuration, not the server's launch cwd.
+  const requestedCwd = resolve(projectCwd || getAgentDir());
   const scopeAll = url.searchParams.get("scope") === "all";
   // A subagent run isolated in a worktree has that worktree removed when the run
   // finishes, yet its session file still records the worktree as its cwd. Fall back
@@ -121,24 +124,26 @@ export async function GET(req: Request) {
   // actually answered from, so the fallback reaches no project that was not allowed
   // by name already. The list still says the asked folder is gone (`missingCwd`):
   // a prompt there is refused all the same, so the composer warns before it (#1891).
-  const cwd = existsSync(requestedCwd)
+  const cwd = !projectCwd || existsSync(requestedCwd)
     ? requestedCwd
     : inferRemovedWorktree(requestedCwd)?.projectRoot ?? requestedCwd;
   const missingCwd = cwd === requestedCwd ? undefined : requestedCwd;
 
-  let cwdStat;
-  try {
-    cwdStat = await stat(cwd);
-  } catch {
-    // Typed: a moved project's session is not a model problem (#1422).
-    return Response.json(cwdMissingBody(cwd), { status: 400 });
-  }
-  if (!cwdStat.isDirectory()) {
-    return Response.json({ error: `Not a directory: ${cwd}` }, { status: 400 });
-  }
-  const allowedRoots = await getAllowedFileRoots();
-  if (!isExistingFilePathAllowed(cwd, allowedRoots)) {
-    return Response.json({ error: "Access denied" }, { status: 403 });
+  if (projectCwd) {
+    let cwdStat;
+    try {
+      cwdStat = await stat(cwd);
+    } catch {
+      // Typed: a moved project's session is not a model problem (#1422).
+      return Response.json(cwdMissingBody(cwd), { status: 400 });
+    }
+    if (!cwdStat.isDirectory()) {
+      return Response.json({ error: `Not a directory: ${cwd}` }, { status: 400 });
+    }
+    const allowedRoots = await getAllowedFileRoots();
+    if (!isExistingFilePathAllowed(cwd, allowedRoots)) {
+      return Response.json({ error: "Access denied" }, { status: 403 });
+    }
   }
 
   try {

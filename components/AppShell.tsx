@@ -329,6 +329,8 @@ export function AppShell() {
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
+  const [projectTrustRefreshKey, setProjectTrustRefreshKey] = useState(0);
+  const projectTrustRequestRef = useRef<{ cwd: string; revision: number; saving: boolean } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
   const { phase: sidebarMotionPhase, start: startSidebarMotion } = useSidebarMotion();
   const previousSidebarOpen = useRef(sidebarOpen);
@@ -1882,27 +1884,39 @@ export function AppShell() {
     setProjectTrust(null);
     setProjectTrustDialogOpen(false);
     setProjectTrustError(null);
+    setProjectTrustBusy(false);
     if (!projectTrustCwd) return;
 
+    const request = { cwd: projectTrustCwd, revision: 0, saving: false };
+    projectTrustRequestRef.current = request;
     const controller = new AbortController();
     // The answer also lists the project's MCP servers (`mcpFile`, `mcpServers`), unused here: the
     // trust dialog fetches the listing again when it opens, since the file can change in between.
     fetch(`/api/project-trust?cwd=${encodeURIComponent(projectTrustCwd)}`, {
       signal: controller.signal,
+      cache: "no-store",
     })
       .then(async (response) => {
         const data = await readJsonOrThrow<ProjectTrustStatus>(response);
-        setProjectTrust(data);
+        // A dialog read or a save supersedes this initial snapshot, even if it arrives later.
+        if (projectTrustRequestRef.current === request && request.revision === 0) setProjectTrust(data);
       })
       .catch((error) => {
+        if (projectTrustRequestRef.current !== request || request.revision !== 0) return;
         if (error instanceof DOMException && error.name === "AbortError") return;
         console.error("Failed to load project trust:", error);
       });
-    return () => controller.abort();
-  }, [projectTrustCwd]);
+    return () => {
+      if (projectTrustRequestRef.current === request) projectTrustRequestRef.current = null;
+      controller.abort();
+    };
+  }, [projectTrustCwd, projectTrustRefreshKey]);
 
   const handleTrustProject = useCallback(async () => {
-    if (!projectTrustCwd || projectTrustBusy) return;
+    const request = projectTrustRequestRef.current;
+    if (!request || request.cwd !== projectTrustCwd || request.saving) return;
+    request.saving = true;
+    request.revision++;
     setProjectTrustBusy(true);
     setProjectTrustError(null);
     try {
@@ -1912,21 +1926,32 @@ export function AppShell() {
         body: JSON.stringify({ cwd: projectTrustCwd }),
       });
       const data = await response.json() as ProjectTrustStatus & Partial<McpErrorResponse>;
+      const current = projectTrustRequestRef.current;
+      if (!current || current.cwd !== request.cwd) return;
       if (!response.ok || data.error) {
         // The dialog translates the reason; the English error is only its diagnostic.
-        setProjectTrustError({ error: data.error ?? `HTTP ${response.status}`, ...(data.reason ? { reason: data.reason } : {}) });
+        if (current === request) {
+          setProjectTrustError({ error: data.error ?? `HTTP ${response.status}`, ...(data.reason ? { reason: data.reason } : {}) });
+        }
         return;
       }
-      setProjectTrust(data);
-      setProjectTrustDialogOpen(false);
+      if (current === request) {
+        setProjectTrust(data);
+        setProjectTrustDialogOpen(false);
+      } else {
+        // The user left and returned while the save was pending. Revalidate the
+        // current visit and invalidate its pre-save GET, rather than replaying an old decision.
+        setProjectTrustRefreshKey((key) => key + 1);
+      }
       setModelsRefreshKey((key) => key + 1);
       setSessionKey((key) => key + 1);
     } catch (error) {
-      setProjectTrustError({ error: errorMessage(error) });
+      if (projectTrustRequestRef.current === request) setProjectTrustError({ error: errorMessage(error) });
     } finally {
-      setProjectTrustBusy(false);
+      request.saving = false;
+      if (projectTrustRequestRef.current === request) setProjectTrustBusy(false);
     }
-  }, [projectTrustBusy, projectTrustCwd]);
+  }, [projectTrustCwd]);
 
   // The restricted-mode banner and Settings › MCP's trust notice open the same dialog.
   const openProjectTrustDialog = useCallback(() => {
@@ -1934,12 +1959,19 @@ export function AppShell() {
     setProjectTrustDialogOpen(true);
   }, []);
 
+  const handleProjectTrustStatus = useCallback((status: ProjectTrustStatus) => {
+    const request = projectTrustRequestRef.current;
+    if (!request || request.cwd !== projectTrustCwd || request.saving) return;
+    request.revision++;
+    setProjectTrust(status);
+  }, [projectTrustCwd]);
+
   // Settings › MCP added a project server: `.pi/mcp.json` alone makes a folder require trust, and a
   // fresh folder was trusted in the same step. Every mounted section reloads in place on the new
   // status (projectTrustReloadKey); nothing was rebuilt, so the chat needs no new session key.
   const handleProjectTrustChanged = useCallback((cwd: string, status: ProjectTrustStatus) => {
-    if (cwd === projectTrustCwd) setProjectTrust(status);
-  }, [projectTrustCwd]);
+    if (cwd === projectTrustCwd) handleProjectTrustStatus(status);
+  }, [projectTrustCwd, handleProjectTrustStatus]);
 
   const activeFileTab = fileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const subagentListFamily = activeFileTab?.kind === "subagents"
@@ -3607,7 +3639,7 @@ export function AppShell() {
           if (!projectTrustBusy) setProjectTrustDialogOpen(false);
         }}
         onConfirm={() => void handleTrustProject()}
-        onStatus={setProjectTrust}
+        onStatus={handleProjectTrustStatus}
       />
     )}
     </OpenSessionContext.Provider>
