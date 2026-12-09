@@ -501,6 +501,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
 
   let archivedCount = 0;
   const pinnedFamilies: SessionFamily[] = [];
+  const recentFamilies: SessionFamily[] = [];
   // Live families outside the pinned section, newest first: the recent list's.
   const otherFamilies: SessionFamily[] = [];
   // Insertion order follows family activity (newest first).
@@ -514,8 +515,10 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
       archivedCount++;
       continue;
     }
-    resolver.noteFamily(family);
     const key = familyProjectKey(family);
+    if (isProjectRemoved(uiState, key)) continue;
+    if (!family.root.transient) recentFamilies.push(family);
+    resolver.noteFamily(family);
     const activity = timeOf(family.latestModified);
     projectActivity.set(key, Math.max(projectActivity.get(key) ?? -Infinity, activity));
     if (!family.root.transient) savedKeys.add(key);
@@ -637,7 +640,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   // Sectioned navigation opens projects from its header's plus button.
   if (!input.sections) rows.push({ kind: "footer-open", key: "footer-open" });
   if (input.sections) {
-    const recent = families.filter((family) => !family.root.transient && !isFamilyArchived(family, uiState, runningIds)).slice(0, 10);
+    const recent = recentFamilies.slice(0, 10);
     const { running, awaiting, unread } = activityCounts(recent, input);
     rows.push({ kind: "section", key: "section-recents", label: "recents", collapsed: !!input.recentsCollapsed, count: recent.length, running, awaiting, unread });
     if (!input.recentsCollapsed) for (const family of recent) rows.push({ kind: "recent", key: `recent:${family.root.id}`, family,
@@ -1122,6 +1125,7 @@ export function locateSessionRow(
   const family = getSessionFamily(input.sessions, sessionId);
   if (!family) return null;
   const projectKey = familyProjectKey(family);
+  if (isProjectRemoved(input.uiState, projectKey)) return null;
   if (isFamilyArchived(family, input.uiState, input.runningIds)) return null;
   if (isFamilyPinned(family, input.uiState, input.runningIds)) {
     return { rowKey: `session:pinned:${family.root.id}`, projectKey, unfoldPinned: input.pinnedCollapsed, unfoldGroup: false, unfoldRecent: null };

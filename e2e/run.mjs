@@ -23,6 +23,7 @@ import { checkModelSelector } from "./model-selector.mjs";
 import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
+import { checkProjectRemoval } from "./project-removal.mjs";
 import { checkWorkspaceViews } from "./workspace-views.mjs";
 import { checkArchiveWorkspace } from "./archive-workspace.mjs";
 import { checkChatMinimap } from "./chat-minimap.mjs";
@@ -586,6 +587,7 @@ try {
     api,
     deleteSession,
   });
+  await checkProjectRemoval({ browser, base, artifacts, fixture: projectNavigation, api, post });
   await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
   await checkWorkspaceViews({ browser, base, artifacts });
   await checkArchiveWorkspace({ browser, base, artifacts });

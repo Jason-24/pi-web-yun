@@ -443,6 +443,7 @@ test("the bar of the new composer shows the bar's own move until the sidebar rep
     callbackBody("handleCreateNewSessionWorktree", "handleNewSessionBarFocusDone"),
   ].join("\n");
   const starts = [];
+  const restored = [];
   const context = vm.createContext({ noteSessionNavigation() {},
         homeOpen: false,
         dismissSidebarPeek() {},
@@ -452,6 +453,7 @@ test("the bar of the new composer shows the bar's own move until the sidebar rep
     newSessionBarFocusRef: { current: null },
     sidebarControlRef: {
       current: {
+        restoreProject: (key, root) => restored.push([key, root]),
         startNewSessionIn: (target) => starts.push(target),
         createWorktree: async (_project, branch) => ({ path: `/work/app-worktrees/${branch.replace("/", "-")}` }),
       },
@@ -494,11 +496,19 @@ test("the bar of the new composer shows the bar's own move until the sidebar rep
   context.bar.handlePickNewSessionContext({ cwd: "/elsewhere/lib", projectKey: "lib-key", projectRoot: "/elsewhere/lib" }, "project");
   assert.equal(JSON.stringify(context.newSessionMoveRef.current), JSON.stringify({ cwd: "/elsewhere/lib", project: { key: "lib-key", root: "/elsewhere/lib" }, branch: null }));
 
-  // Refused moves leave nothing behind.
+  // Re-picking the same cwd restores its project without remounting the composer.
   context.newSessionMoveRef.current = null;
+  context.newSessionBarFocusRef.current = null;
   context.bar.handlePickNewSessionContext({ cwd: created.path, projectKey: app.key, projectRoot: app.root }, "project");
+  assert.deepEqual(restored, [[app.key, app.root]]);
+  assert.equal(context.newSessionBarFocusRef.current, null);
+  context.bar.handlePickNewSessionContext({ cwd: created.path }, "project");
+  assert.equal(restored.length, 1, "an unresolved identity is never persisted");
+  // A late folder answer after opening a real session cannot restore a project.
   context.selectedSession = { id: "open" };
+  context.bar.handlePickNewSessionContext({ cwd: created.path, projectKey: app.key, projectRoot: app.root }, "project");
   context.bar.handlePickNewSessionContext({ cwd: "/work/app", projectKey: app.key, projectRoot: app.root }, "worktree");
+  assert.equal(restored.length, 1);
   assert.equal(context.newSessionMoveRef.current, null);
   assert.equal(starts.length, 2);
 });

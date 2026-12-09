@@ -149,7 +149,7 @@ export function storedProjectName(state: SessionUiState, projectKey: string): st
   return names && hasOwn(names, projectKey) ? names[projectKey] : undefined;
 }
 
-export function isProjectRemoved(state: SessionUiState, projectKey: string): boolean {
+export function isProjectRemoved(state: Pick<SessionUiState, "removedProjects">, projectKey: string): boolean {
   return !!state.removedProjects && hasOwn(state.removedProjects, projectKey);
 }
 

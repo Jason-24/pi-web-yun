@@ -103,6 +103,7 @@ import {
   MAX_SESSION_UI_IDS_PER_REQUEST,
   type ProjectMovePosition,
   type SessionUiStateRequest,
+  type SessionUiState,
 } from "@/lib/session-ui-state-shared";
 import { countFaviconUnread, syncFaviconBadge } from "@/lib/favicon-badge";
 import { focusIfLost, type FocusDocument } from "@/lib/stacked-dialog";
@@ -305,6 +306,7 @@ interface Props {
     subagentsActive: Set<string>;
   }) => void;
   onSessionsChange?: (sessions: SessionInfo[]) => void;
+  onRemovedProjectsChange?: (projects: SessionUiState["removedProjects"]) => void;
 }
 
 /**
@@ -317,6 +319,8 @@ export interface SessionSidebarControl {
   deleteArchivedSession(sessionId: string): Promise<boolean>;
   deleteArchivedSessions(sessionIds: readonly string[]): Promise<boolean>;
   refreshArchive(): Promise<void>;
+  /** Restore an explicitly picked project's entry without changing the cwd or composer. */
+  restoreProject(projectKey: string, root: string): void;
   /** Identity, then the sidebar's cwd, then `onNewSession`, as any new session. */
   startNewSessionIn(target: NewSessionTarget): void;
   /** The header "+" (Ctrl+Alt+N too): false when the sidebar has no folder to start in; true also when it asks for one because that folder is gone. */
@@ -550,7 +554,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
 
 export { sameIdsOr };
 
-export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchiveStateChange, fileExplorerTarget, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange }: Props) {
+export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchiveStateChange, fileExplorerTarget, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange, onRemovedProjectsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
@@ -728,9 +732,41 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     focusAfterCommit(() => menuFocusReturnTarget(target()));
   }, [focusAfterCommit]);
 
-  // The folder picker and "Use default directory" (hooks/useCustomProjectPath.ts):
-  // a folder validated for the files tab becomes the sidebar's cwd; the
-  // composer's bar gets its own. Also the project identity learned last.
+  // Pins, archive and project order: pi-web's own state, kept on the server for every window.
+  const {
+    state: uiState,
+    loaded: uiStateLoaded,
+    synced: uiStateSynced,
+    error: uiStateError,
+    apply: applyUiStateRequest,
+    snapshot: snapshotUiState,
+    noteRevision: noteUiRevision,
+    refresh: refreshUiState,
+  } = useSessionUiState();
+
+  // Share the existing optimistic state with Home; no second reader or poller.
+  useEffect(() => {
+    if (uiStateLoaded) onRemovedProjectsChange?.(uiState.removedProjects);
+  }, [uiStateLoaded, uiState.removedProjects, onRemovedProjectsChange]);
+
+  // All project writes share ordered optimistic updates and failure feedback.
+  const applyUiState = useCallback(async (request: SessionUiStateRequest) => {
+    const ok = await applyUiStateRequest(request);
+    if (!ok) setUiWriteFailures((count) => count + 1);
+    return ok;
+  }, [applyUiStateRequest]);
+  const rememberOpenedProject = useCallback((projectKey: string, root: string) => {
+    void applyUiState({ action: "pin-project", projectKey, root, pinned: true });
+  }, [applyUiState]);
+  // Explicit folder picks restore the project even if its cwd is unchanged.
+  // Automatic retention below deliberately respects the removal marker.
+  const selectProjectCwd = useCallback(({ cwd, projectKey, projectRoot }: NewSessionTarget) => {
+    if (projectKey && projectRoot) rememberOpenedProject(projectKey, projectRoot);
+    setSelectedCwd(cwd);
+  }, [rememberOpenedProject]);
+
+  // The folder picker and "Use default directory" report the full target,
+  // so reopening a removed project shares the files picker's behavior.
   const {
     open: customPathOpen,
     value: customPathValue,
@@ -745,29 +781,8 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     cancel: cancelCustomPath,
     rememberProject,
     rememberCustomPath,
-  } = useCustomProjectPath({ onSelectCwd: setSelectedCwd, focusAfterCommit: focusOpenerAfterCommit });
+  } = useCustomProjectPath({ onPick: selectProjectCwd, focusAfterCommit: focusOpenerAfterCommit });
 
-  // Pins, archive and project order: pi-web's own state, kept on the server for every window.
-  const {
-    state: uiState,
-    loaded: uiStateLoaded,
-    synced: uiStateSynced,
-    error: uiStateError,
-    apply: applyUiStateRequest,
-    snapshot: snapshotUiState,
-    noteRevision: noteUiRevision,
-    refresh: refreshUiState,
-  } = useSessionUiState();
-
-  // All project writes share ordered optimistic updates and failure feedback.
-  const applyUiState = useCallback(async (request: SessionUiStateRequest) => {
-    const ok = await applyUiStateRequest(request);
-    if (!ok) setUiWriteFailures((count) => count + 1);
-    return ok;
-  }, [applyUiStateRequest]);
-  const rememberOpenedProject = useCallback((projectKey: string, root: string) => {
-    void applyUiState({ action: "pin-project", projectKey, root, pinned: true });
-  }, [applyUiState]);
   // The session list and who runs (hooks/useSessionCatalog.ts).
   const {
     allSessions, setAllSessions, loading, sessionDetailsLoaded, error,
@@ -1253,8 +1268,8 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   // project without sessions keeps its server key, as in startNewSessionIn.
   const handleFilesPick = useCallback((target: NewSessionTarget) => {
     rememberProject(target);
-    setSelectedCwd(target.cwd);
-  }, [rememberProject]);
+    selectProjectCwd(target);
+  }, [rememberProject, selectProjectCwd]);
 
   // Clicking a session moves the effective cwd to that session's worktree.
   // Done on the click path (not via the selectedCwd prop sync) so it also
@@ -1317,6 +1332,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     deleteArchivedSession: (sessionId) => deleteArchivedSessionRef.current(sessionId),
     deleteArchivedSessions: (sessionIds) => deleteArchivedSessionsRef.current(sessionIds),
     refreshArchive: refreshUiState,
+    restoreProject: rememberOpenedProject,
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
     startNewSession: () => startNewSessionRef.current(),
     openSession: (sessionId) => openSessionRef.current(sessionId),
@@ -1325,7 +1341,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     openDefaultDirectoryForNewSession,
     refreshWorktrees: reloadWorktrees,
     createWorktree,
-  }), [createWorktree, openDefaultDirectoryForNewSession, openFolderForNewSession, reloadWorktrees, refreshUiState]);
+  }), [createWorktree, openDefaultDirectoryForNewSession, openFolderForNewSession, reloadWorktrees, refreshUiState, rememberOpenedProject]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd is known to be a removed worktree, its folder gone (#1875)
@@ -2525,7 +2541,11 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
       deletableCount: deletable.ids.length,
       fileManagerLabel: fileManagerPlatformName === null ? null : fileManagerLabel,
     }, {
-      setPinned: (pinned) => { void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned }); },
+      remove: () => {
+        void applyUiState({ action: "remove-project", projectKey: project.key });
+        // The menu's opener disappears with the group; keep keyboard focus in the sidebar.
+        focusAfterCommit(() => groupHeaderButton(project.key));
+      },
       rename: () => startProjectRename(project),
       resetName: () => { void applyUiState({ action: "rename-project", projectKey: project.key, name: null }); },
       openInFiles: () => openProjectInFiles(project),

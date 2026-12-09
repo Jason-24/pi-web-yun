@@ -42,13 +42,13 @@ function saveLastCustomCwd(cwd: string): void {
 }
 
 interface CustomProjectPathOptions {
-  /** A folder validated for the files tab: the sidebar's cwd moves there. */
-  onSelectCwd: (cwd: string) => void;
+  /** An explicit folder pick, including the identity needed to restore a removed project. */
+  onPick: (target: NewSessionTarget) => void;
   /** Settles focus once the change is on the page (the sidebar's focusAfterCommit). */
   focusAfterCommit: (target: () => HTMLElement | null) => void;
 }
 
-export function useCustomProjectPath({ onSelectCwd, focusAfterCommit }: CustomProjectPathOptions) {
+export function useCustomProjectPath({ onPick, focusAfterCommit }: CustomProjectPathOptions) {
   // Open for the files tab's project list, or for the composer's bar ("new-session").
   const [open, setOpen] = useState<false | CustomPathPurpose>(false);
   // The last folder the user validated (this browser), the picker's starting path.
@@ -106,13 +106,13 @@ export function useCustomProjectPath({ onSelectCwd, focusAfterCommit }: CustomPr
         root: data.projectRoot,
         key: data.projectKey,
       });
-      onSelectCwd(data.cwd);
+      onPick({ cwd: data.cwd, projectKey: data.projectKey, projectRoot: data.projectRoot });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setValidating(false);
     }
-  }, [open, value, validating, focusAfterCommit, onSelectCwd]);
+  }, [open, value, validating, focusAfterCommit, onPick]);
 
   /** The files' "Custom path…" / "Open another project…". */
   const openForFiles = useCallback(() => {

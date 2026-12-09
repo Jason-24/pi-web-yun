@@ -7,6 +7,7 @@ import { listSessionFamilies } from "@/lib/session-family";
 import { sessionDisplayTitle } from "@/lib/session-fork-name";
 import { isPlainActivation, sessionDeepLink } from "@/lib/session-links";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
+import { isProjectRemoved, type SessionUiState } from "@/lib/session-ui-state-shared";
 import type { SessionInfo } from "@/lib/types";
 import { ChevronIcon, ComposeIcon, FolderIcon, MessageIcon } from "./SidebarIcons";
 import { WelcomeMark } from "./WelcomeMark";
@@ -15,6 +16,7 @@ const RECENT_PAGE_SIZE = 8;
 
 interface Props {
   sessions: SessionInfo[];
+  removedProjects?: SessionUiState["removedProjects"];
   runningSessionIds: Set<string>;
   awaitingInputSessionIds?: Set<string>;
   unreadSessionIds?: Set<string>;
@@ -29,6 +31,7 @@ interface Props {
 
 export function HomeView({
   sessions,
+  removedProjects,
   runningSessionIds,
   awaitingInputSessionIds,
   unreadSessionIds,
@@ -43,6 +46,7 @@ export function HomeView({
   const { t, locale } = useI18n();
   const [visibleCount, setVisibleCount] = useState(RECENT_PAGE_SIZE);
   const recent = listSessionFamilies(sessions)
+    .filter((family) => !isProjectRemoved({ removedProjects }, workspaceKeyOf(family.root)))
     .sort((a, b) => Date.parse(b.latestModified) - Date.parse(a.latestModified));
   const hasMore = visibleCount < recent.length;
   const dateFormat = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });

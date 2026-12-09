@@ -98,3 +98,53 @@ test("a successful first GET sets loaded and synced together and adopts the serv
   assert.equal(hook.result.error, "busy");
   assert.deepEqual(hook.result.state.projectOrder, ["/b", "/a"]);
 });
+
+test("removing then reopening a project stays ordered while the removal response is pending", async () => {
+  const original = uiState(1, {
+    projects: { "/repo": { root: "/repo", pinnedAt: 1 } },
+    sessions: { chat: { pinnedAt: 3 }, archived: { archivedAt: 4 } },
+    projectNames: { "/repo": "My project" }, projectOrder: ["/repo"],
+  });
+  answers.push(served(original));
+  const hook = render();
+  await settle(hook);
+  let acceptRemoval;
+  answers.push(() => new Promise((resolve) => { acceptRemoval = resolve; }));
+  const remove = { action: "remove-project", projectKey: "/repo" };
+  const reopen = { action: "pin-project", projectKey: "/repo", root: "/repo", pinned: true };
+  const removal = hook.result.apply(remove);
+  await settle(hook);
+  assert.equal(typeof hook.result.state.removedProjects["/repo"], "number");
+  assert.equal(hook.result.state.projects["/repo"], undefined);
+
+  const reopened = { ...original, revision: 3, projects: { "/repo": { root: "/repo", pinnedAt: 20 } } };
+  answers.push(served(reopened));
+  const reopening = hook.result.apply(reopen);
+  hook.flush();
+  assert.equal(hook.result.state.removedProjects, undefined, "the explicit reopen is optimistic too");
+  assert.deepEqual(requests.map(({ method }) => method), ["GET", "POST"], "reopen waits for removal on the server");
+
+  acceptRemoval(served({ ...original, revision: 2, projects: {}, removedProjects: { "/repo": 10 } })());
+  assert.equal(await removal, true);
+  assert.equal(await reopening, true);
+  hook.flush();
+  assert.deepEqual(hook.result.state, reopened);
+  assert.deepEqual(requests.filter(({ method }) => method === "POST").map(({ body }) => body), [remove, reopen]);
+});
+
+test("a refused project removal rolls back without changing its history or retrying in a loop", async () => {
+  const original = uiState(5, {
+    projects: { "/repo": { root: "/repo", pinnedAt: 1 } },
+    sessions: { chat: { pinnedAt: 3 }, archived: { archivedAt: 4 } },
+  });
+  answers.push(served(original));
+  const hook = render();
+  await settle(hook);
+  answers.push(refused(409, "locked"), served(original));
+  assert.equal(await hook.result.apply({ action: "remove-project", projectKey: "/repo" }), false);
+  hook.flush();
+  assert.deepEqual(hook.result.state, original);
+  assert.equal(hook.result.error, "locked");
+  await settle(hook);
+  assert.deepEqual(requests.map(({ method }) => method), ["GET", "POST", "GET"]);
+});

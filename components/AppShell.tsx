@@ -72,6 +72,7 @@ import { sidebarOpenAtBreakpoint, toggleSidebarOpen } from "@/lib/sidebar-open";
 import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
+import type { SessionUiState } from "@/lib/session-ui-state-shared";
 import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
 import {
   contextForCwd,
@@ -211,6 +212,8 @@ export function AppShell() {
   const selectedSessionRef = useRef(selectedSession);
   selectedSessionRef.current = selectedSession;
   const [sessionCatalog, setSessionCatalog] = useState<SessionInfo[]>([]);
+  // null until the sidebar loads visibility, so hidden sessions cannot flash on Home.
+  const [removedProjects, setRemovedProjects] = useState<SessionUiState["removedProjects"] | null>(null);
   const [archiveSnapshot, setArchiveSnapshot] = useState<ArchiveSnapshot>({ entries: [], loaded: false, error: null });
   const [archiveProjectKey, setArchiveProjectKey] = useState<string | null>(null);
   const homeSessions = useMemo(() => {
@@ -1803,7 +1806,11 @@ export function AppShell() {
   // somewhere else: the folder in use would remount it for nothing. The
   // control the move came from takes focus in the bar of the new composer.
   const handlePickNewSessionContext = useCallback((target: NewSessionTarget, from: NewSessionContextControl) => {
-    if (selectedSession !== null || !effectiveNewSessionCwd || target.cwd === effectiveNewSessionCwd) return;
+    if (selectedSession !== null || !effectiveNewSessionCwd) return;
+    if (target.cwd === effectiveNewSessionCwd) {
+      if (target.projectKey && target.projectRoot) sidebarControlRef.current?.restoreProject(target.projectKey, target.projectRoot);
+      return;
+    }
     newSessionBarFocusRef.current = from;
     // A worktree just created already left its move, with the branch.
     if (target.projectKey && target.projectRoot && newSessionMoveRef.current?.cwd !== target.cwd) {
@@ -2170,6 +2177,7 @@ export function AppShell() {
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
         onSessionActivityChange={setSessionActivity}
         onSessionsChange={handleSessionsChange}
+        onRemovedProjectsChange={setRemovedProjects}
       />
       {isMobile && settingsNavigation}
 
@@ -3291,7 +3299,8 @@ export function AppShell() {
             inert={Boolean(activeTopPanel || settingsSection)} aria-hidden={activeTopPanel || settingsSection ? true : undefined}>
           {homeOpen ? (
             <HomeView
-              sessions={homeSessions}
+              sessions={removedProjects === null ? [] : homeSessions}
+              removedProjects={removedProjects ?? undefined}
               runningSessionIds={runningSessionIds}
               awaitingInputSessionIds={sessionActivity.awaiting}
               unreadSessionIds={sessionActivity.unread}

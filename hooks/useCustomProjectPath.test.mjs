@@ -51,20 +51,21 @@ test.afterEach(() => {
 /** The hook with what it reports recorded: the cwds it selects, the focus it settles. */
 function render() {
   const selected = [];
+  const picks = [];
   const focused = [];
   const hook = renderHook(useCustomProjectPath, {
-    onSelectCwd: (cwd) => selected.push(cwd),
+    onPick: (target) => { selected.push(target.cwd); picks.push(target); },
     focusAfterCommit: (target) => focused.push(target()),
   });
   mounted.push(hook);
-  return { hook, selected, focused };
+  return { hook, selected, picks, focused };
 }
 
 const element = (name, connected = true) => ({ name, isConnected: connected });
 
 test("a folder picked for the files tab is validated, remembered and becomes the sidebar's cwd with its project", async () => {
   storage.set(LAST_CUSTOM_CWD, "/work/earlier");
-  const { hook, selected, focused } = render();
+  const { hook, selected, picks, focused } = render();
   assert.equal(hook.result.value, "/work/earlier", "the picker starts at the folder validated last");
   assert.equal(hook.result.open, false);
 
@@ -84,6 +85,7 @@ test("a folder picked for the files tab is validated, remembered and becomes the
   assert.equal(hook.result.error, null);
   assert.deepEqual(hook.result.validatedProject, { cwd: "/work/alpha/sub", root: "/work/alpha", key: "key:alpha" });
   assert.deepEqual(selected, ["/work/alpha/sub"]);
+  assert.deepEqual(picks, [{ cwd: "/work/alpha/sub", projectRoot: "/work/alpha", projectKey: "key:alpha" }], "the owner can restore the canonical project, including a linked worktree");
   assert.deepEqual(focused, [], "the files tab's focus is the picker's own business");
   // The server's path is what the picker shows next time, in this browser too.
   assert.equal(hook.result.value, "/work/alpha/sub");

@@ -45,6 +45,7 @@ export type SidebarMenuEntry =
       type: "item";
       id: string;
       label: string;
+      title?: string;
       icon: SidebarMenuIcon;
       shortcut?: string;
       danger?: boolean;
@@ -129,7 +130,7 @@ export interface GroupMenuInput {
 
 /** What a group menu's items do, each for the menu's project. */
 export interface GroupMenuActions {
-  setPinned(pinned: boolean): void;
+  remove(): void;
   rename(): void;
   resetName(): void;
   openInFiles(): void;
@@ -170,10 +171,11 @@ export function groupMenuItems(input: GroupMenuInput, actions: GroupMenuActions,
   return [
     {
       type: "item",
-      id: "pin-project",
-      label: t(project.pinned ? "sidebar.unpinProject" : "sidebar.pinProject"),
-      icon: project.pinned ? "pin-off" : "pin",
-      onSelect: () => actions.setPinned(!project.pinned),
+      id: "remove-project",
+      label: t("sidebar.removeProject"),
+      title: t("sidebar.removeProjectHint"),
+      icon: "pin-off",
+      onSelect: () => actions.remove(),
     },
     ...nameItems,
     {
