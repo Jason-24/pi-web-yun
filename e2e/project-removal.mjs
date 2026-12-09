@@ -52,6 +52,16 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         await showSidebarSessions(page);
         await page.locator("#session-sidebar-panel-sessions .session-tree-scroll").evaluate((element) => element.scrollTo(0, 0));
       };
+      const showRecents = async () => {
+        await showSessions();
+        const scroller = page.locator("#session-sidebar-panel-sessions .session-tree-scroll");
+        const heading = page.locator('[data-row-key="section-recents"]');
+        // Touch rows are taller than desktop rows, so Recents sits below the virtualized viewport at scrollTop = 0.
+        await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+        await heading.waitFor();
+        await heading.evaluate((element) => element.scrollIntoView({ block: "start" }));
+        await page.locator('#session-sidebar-panel-sessions [data-row-key^="recent:"]').first().waitFor();
+      };
       const waitForWrite = (action, key) => page.waitForResponse((response) => {
         const request = response.request();
         return new URL(response.url()).pathname === "/api/sessions/ui-state"
@@ -74,10 +84,14 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         assert.equal(typeof state.removedProjects[key], "number");
         assert.equal(state.projects[key], undefined);
         await group(key).waitFor({ state: "detached" });
-        for (const entry of initialSessions.filter((entry) => entry.projectKey === key)) {
-          await page.locator(`[data-row-key=${JSON.stringify(`recent:${entry.id}`)}]`).waitFor({ state: "detached" });
-        }
         await page.waitForFunction(() => Boolean(document.activeElement?.closest(".session-sidebar")));
+        const removedSessions = initialSessions.filter((entry) => entry.projectKey === key);
+        if (removedSessions.length > 0) {
+          await showRecents();
+          for (const entry of removedSessions) {
+            await page.locator(`[data-row-key=${JSON.stringify(`recent:${entry.id}`)}]`).waitFor({ state: "detached" });
+          }
+        }
       };
       const openFilesProjectMenu = async () => {
         await showSidebarFiles(page);
@@ -102,6 +116,7 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         await page.getByText("E2E linked-worktree answer", { exact: true }).waitFor();
         await showSessions();
         assert.equal(await group(session.projectKey).count(), 0, "a reload with the session still selected does not resurrect its project");
+        await showRecents();
         assert.equal(await page.locator(`[data-row-key=${JSON.stringify(`recent:${fixture.id}`)}]`).count(), 0, "its recent shortcut stays hidden after reload too");
 
         // A second page's Home reads the same visibility state without losing
@@ -111,6 +126,11 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         await homePage.goto(base, { waitUntil: "domcontentloaded" });
         const home = homePage.getByRole("region", { name: "Home", exact: true });
         await home.waitFor();
+        await home.locator(".home-session").first().waitFor();
+        const showMore = home.locator("button.home-recent-more");
+        while (await showMore.isVisible() && await showMore.getAttribute("data-show-less") !== "true") {
+          await showMore.click();
+        }
         const homeSession = home.locator(`.home-session[href=${JSON.stringify(`?session=${fixture.id}`)}]`);
         assert.equal(await homeSession.count(), 0, "removed projects do not appear in Home's recent tasks");
 
@@ -124,6 +144,7 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         assert.equal((await api("/api/sessions/ui-state")).state.removedProjects?.[session.projectKey], undefined);
         await showSessions();
         await group(session.projectKey).waitFor();
+        await showRecents();
         await page.locator(`[data-row-key=${JSON.stringify(`recent:${fixture.id}`)}]`).waitFor();
         await homeSession.waitFor();
         await homePage.close();
@@ -180,6 +201,7 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
             }
           };
           const [restored] = await Promise.all([waitForWrite("pin-project", empty.projectKey), action()]);
+          if (source === "default-directory") await page.unroute("**/api/default-cwd");
           assert.equal(restored.status(), 200);
           assert.equal((await restored.json()).state.removedProjects?.[empty.projectKey], undefined);
           assert.equal(await composer.evaluate((element) => element.isConnected), true, `${source} keeps the same editor`);
@@ -187,6 +209,8 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
           assert.equal(page.url(), composerUrl);
         }
         await composer.dispose();
+        await showSessions();
+        await group(empty.projectKey).waitFor();
 
         assert.deepEqual((await api("/api/sessions")).sessions.map((entry) => entry.id).sort(), expectedIds);
         assert.equal(readFileSync(session.path, "utf8"), transcript);
