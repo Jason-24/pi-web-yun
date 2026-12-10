@@ -262,7 +262,7 @@
 
 /* A separate action row and labelled navigation sections keep the sidebar scannable. */
 .workspace-shell .session-sidebar .sidebar-header {
-  display: grid; grid-template-columns: minmax(0, 1fr) 32px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-rows: 36px 36px; gap: 6px 4px;
   height: auto; min-height: 94px; padding: 8px;
 }
@@ -270,6 +270,7 @@
 .workspace-shell .sidebar-header .sidebar-tabs-list { grid-column: 1; grid-row: 1; justify-self: start; }
 .workspace-shell .sidebar-header .sidebar-header-spacer { display: none; }
 .workspace-shell .sidebar-header .sidebar-search-toggle { grid-column: 2; grid-row: 1; }
+.workspace-shell .sidebar-header .sidebar-list-mode-toggle { grid-column: 3; }
 .workspace-shell .sidebar-header .sidebar-new-button {
   grid-column: 1 / -1; grid-row: 2; justify-content: flex-start;
   width: 100%; min-width: 0; height: 36px; padding: 0 10px; gap: 9px;

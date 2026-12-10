@@ -1,5 +1,7 @@
 # Session sidebar
 
+- PI-YUN's two-row header gives Search and Recent sessions separate grid columns. Both buttons use `sidebar-search-toggle`; assign `sidebar-list-mode-toggle` its own column so their icons and click targets never overlap. Auto-sized action columns also accommodate the larger touch buttons.
+
 - `lib/sidebar-actions.ts` imports the shared draft store through `@/lib/draft-store`, matching the components. Jiti can load relative and aliased Windows paths as separate stateful modules; tests that load the helper use `tsconfigPaths: true` and the same alias. A successful family deletion must clear the main, side-chat and subagent drafts together.
 
 The session sidebar (project groups, pins, archive, row sizes, the toolbar row and its two layouts), session search, the new-session bar, `#` session mentions, and sessions or folders that are gone. Session runtime is in [sessions.md](sessions.md).
