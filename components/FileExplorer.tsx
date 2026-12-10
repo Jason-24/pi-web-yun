@@ -2,7 +2,7 @@
 
 import { createContext, forwardRef, useContext, useState, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { getFileIcon, FolderIcon } from "./FileIcons";
-import { DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
+import { DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MentionPathIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
 import { Disclosure } from "./Disclosure";
 import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import {
@@ -665,7 +665,7 @@ export function TreeNode({
             {onAtMention && !manage?.mobile && (
               <button
                 type="button"
-                className="file-tree-action file-tree-quick-action"
+                className="file-tree-action file-tree-wide-action file-tree-quick-action"
                 onClick={(e) => {
                   e.stopPropagation();
                   onAtMention(getRelativeFilePath(node.fullPath, cwd), node.isDir);
@@ -673,7 +673,7 @@ export function TreeNode({
                 title={t("files.insertPath")}
                 aria-label={t("files.insertPath")}
               >
-                <MentionIcon size={13} />
+                <MentionPathIcon />
               </button>
             )}
             {manage && (
@@ -872,7 +872,7 @@ function ChangeRow({
         <button
           type="button"
           // Its only action: shown without hover too, where there is none.
-          className="file-tree-action file-tree-change-mention"
+          className="file-tree-action file-tree-wide-action file-tree-change-mention"
           onClick={(e) => {
             e.stopPropagation();
             onAtMention(rel, false);
@@ -880,7 +880,7 @@ function ChangeRow({
           title={t("files.insertPath")}
           aria-label={t("files.insertPath")}
         >
-          <MentionIcon size={13} />
+          <MentionPathIcon />
         </button>
       )}
     </div>
@@ -1262,7 +1262,9 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   askConflictRef.current = ({ directory, items, conflicts, nonReplaceable, notes }) => {
     const names = (list: string[]) => summarizeNames(list, (count) => t("files.moreNames", { count }));
     const message = [
-      t("files.conflictSummary", { count: conflicts.length, countSuffix: conflicts.length === 1 ? "" : "s", files: names(conflicts) }),
+      conflicts.length === 1
+        ? t("files.conflictSummaryOne", { files: names(conflicts) })
+        : t("files.conflictSummary", { count: conflicts.length, files: names(conflicts) }),
       ...(nonReplaceable.length > 0 ? [t("files.cannotReplace", { files: names(nonReplaceable) })] : []),
     ].join(" · ");
     notify({

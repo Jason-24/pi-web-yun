@@ -139,6 +139,7 @@ try {
   await detail.getByRole("heading", { name: "你好", exact: true }).waitFor();
   await inspect(worker.id).click();
   await detail.getByRole("heading", { name: worker.name, exact: true }).waitFor();
+  assert.equal(await detail.getByRole("button", { name: "更多", exact: true }).count(), 0, "A running child cannot be deleted");
   assert.match(await inspect(worker.id).innerText(), new RegExp(worker.name));
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
   await page.screenshot({ path: resolve(artifacts, "desktop-light.png") });
@@ -202,6 +203,12 @@ try {
   await strip.waitFor();
   await strip.getByRole("button", { name: "锁定：主 Agent 上也显示这一条", exact: true }).click();
   await strip.waitFor({ state: "detached" });
+  await open();
+  await inspect(failed.id).click();
+  await deleteFromMore();
+  await inspect(failed.id).waitFor({ state: "detached" });
+  await detail.getByRole("heading", { name: root.name, exact: true }).waitFor();
+  assert.ok(deletes.includes(`/api/sessions/${failed.id}`), "A settled child is deleted through the existing confirmation");
   assert.equal(commands.includes("prompt"), false);
   assert.equal(commands.includes("abort"), false);
   assert.deepEqual(errors, []);

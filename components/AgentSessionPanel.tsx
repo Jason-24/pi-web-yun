@@ -5,7 +5,7 @@ import type { Translate } from "@/lib/i18n/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { sideChatTitle, subagentTitle } from "@/lib/session-family";
+import { canDeleteFamilyMember, sideChatTitle, subagentTitle } from "@/lib/session-family";
 import { MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { SessionInfo } from "@/lib/types";
@@ -28,8 +28,8 @@ interface Props {
   onToggleSubagentTab: (sessionId: string, label: string, side?: boolean) => void;
   /** Forks the main agent into a side chat and opens its tab; answers the refusal to show, or null. */
   onNewSideChat: () => Promise<string | null>;
-  /** Deletes one side chat and its tab; answers the failure to show, or null. */
-  onDeleteSideChat: (sessionId: string) => Promise<string | null>;
+  /** Deletes one side chat or settled subagent and its tab; answers the failure to show, or null. */
+  onDeleteSession: (sessionId: string) => Promise<string | null>;
 }
 
 const STATS_POLL_MS = 3000;
@@ -184,7 +184,7 @@ function memberTitle(session: SessionInfo, t: Translate, family: readonly Sessio
     : session.relation?.kind === "subagent" ? subagentTitle(session) : sessionTitle(session);
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentTabIds, onToggleSubagentTab, onNewSideChat, onDeleteSideChat }: Props) {
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentTabIds, onToggleSubagentTab, onNewSideChat, onDeleteSession }: Props) {
   const { t, locale } = useI18n();
   const mobile = useIsMobile();
   const [query, setQuery] = useState("");
@@ -220,6 +220,11 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
   const relation = inspected.relation?.kind === "subagent" ? inspected.relation : null;
   const current = inspected.id === selectedSessionId;
   const running = runningSessionIds.has(inspected.id);
+  const canDelete = canDeleteFamilyMember(inspected, runningSessionIds);
+  const confirmingSession = subagents.find(session => session.id === confirmingId);
+  if (confirmingId && (!confirmingSession || !canDeleteFamilyMember(confirmingSession, runningSessionIds))) {
+    setConfirmingId(null);
+  }
   const status = running ? "running" : relation?.status;
   const title = memberTitle(inspected, t, subagents);
   const typeLabel = t(main ? "collaboration.mainSession" : side ? "agentSwitcher.sideChat" : "agentSwitcher.subagent");
@@ -254,11 +259,12 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
     finally { setNewSideChatPending(false); }
   };
   const cancelDelete = () => { setConfirmingId(null); menuButtonRef.current?.focus(); };
-  const deleteSideChat = async (id: string) => {
-    if (deletingId) return;
+  const deleteMember = async (id: string) => {
+    const target = subagents.find(session => session.id === id);
+    if (deletingId || !target || !canDeleteFamilyMember(target, runningSessionIds)) return;
     setConfirmingId(null); setDeletingId(id); setError(null);
     try {
-      const failure = await onDeleteSideChat(id);
+      const failure = await onDeleteSession(id);
       if (failure) setError(t("sidebar.deleteFailed", { error: failure }));
       else {
         setInspectedId(rootSession.id);
@@ -350,20 +356,20 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
             title={current ? t("agentSwitcher.openInMainChat") : undefined}>
             {t(openSubagentTabIds.has(inspected.id) ? "collaboration.closePanel" : "collaboration.openPanel")}
           </button>}
-          {side && <button ref={menuButtonRef} type="button" className={`${styles.action} ${styles.more}`} aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)}
+          {canDelete && <button ref={menuButtonRef} type="button" className={`${styles.action} ${styles.more}`} aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)}
             disabled={Boolean(deletingId)} onClick={() => {
               const rect = menuButtonRef.current?.getBoundingClientRect();
               if (rect) setMenuAnchor({ kind: "rect", rect, align: "end" });
             }}>{t("collaboration.more")}</button>}
         </div>
-        {confirmingId === inspected.id && <div ref={confirmRef} className={styles.confirm} onKeyDown={event => {
+        {canDelete && confirmingId === inspected.id && <div ref={confirmRef} className={styles.confirm} onKeyDown={event => {
           if (event.key === "Escape" && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); cancelDelete(); }
         }}><DeleteConfirm label={t("sidebar.deleteSession", { title })} deleteLabel={t("sidebar.delete")} cancelLabel={t("sidebar.cancel")}
-            onConfirm={() => { void deleteSideChat(inspected.id); }} onCancel={cancelDelete} /></div>}
+            onConfirm={() => { void deleteMember(inspected.id); }} onCancel={cancelDelete} /></div>}
       </section>
     </div>
-    <SidebarMenu open={side && Boolean(menuAnchor)} anchor={menuAnchor} sheet={mobile} ariaLabel={t("collaboration.more")} title={title}
-      cancelLabel={t("sidebar.cancel")} returnFocusTo={menuButtonRef.current} onClose={() => setMenuAnchor(null)} items={side ? [{
+    <SidebarMenu open={canDelete && Boolean(menuAnchor)} anchor={menuAnchor} sheet={mobile} ariaLabel={t("collaboration.more")} title={title}
+      cancelLabel={t("sidebar.cancel")} returnFocusTo={menuButtonRef.current} onClose={() => setMenuAnchor(null)} items={canDelete ? [{
         type: "item", id: "delete", label: t("sidebar.delete"), icon: <TrashIcon size={14} />, danger: true,
         onSelect: () => setConfirmingId(inspected.id),
       }] : []} />

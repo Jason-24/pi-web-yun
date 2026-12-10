@@ -63,3 +63,19 @@ test("only a folder that is not there gets the typed missing answer (#1879)", as
   assert.equal(body.reason, undefined);
   assert.match(body.error, /EACCES/);
 });
+
+test("on Windows, a ~\\ path is the folder under home, not under the server's cwd", { skip: process.platform !== "win32" }, async (t) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "pi-web-cwd-home-"));
+  const previousProfile = process.env.USERPROFILE;
+  process.env.USERPROFILE = home;
+  t.after(() => {
+    if (previousProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = previousProfile;
+  });
+  const inside = await mkdtemp(path.join(home, "inside-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+
+  const { status, body } = await validate(`~\\${path.basename(inside)}`);
+  assert.equal(status, 200);
+  assert.equal(body.cwd, inside);
+});

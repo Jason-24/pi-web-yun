@@ -100,14 +100,14 @@ test("deleting the conversation beneath the archive page keeps the archive open"
 });
 
 test("a side chat's stored draft goes only once its delete succeeded", async () => {
-  const start = source.indexOf("  const handleDeleteSideChat = useCallback");
+  const start = source.indexOf("  const handleDeleteFamilyMember = useCallback");
   const end = source.indexOf("\n  }, [", start);
-  assert.notEqual(start, -1, "handleDeleteSideChat callback not found");
+  assert.notEqual(start, -1, "handleDeleteFamilyMember callback not found");
   for (const refusal of [null, { error: "HTTP 500" }]) {
     const cleared = [];
     const context = vm.createContext({
       useCallback: (callback) => callback,
-      deleteSideChat: async () => refusal,
+      deleteFamilyMember: async () => refusal,
       clearDraft: (id) => cleared.push(id),
       handleCloseFileTab() {},
       selectedSessionRef: { current: null },
@@ -115,8 +115,8 @@ test("a side chat's stored draft goes only once its delete succeeded", async () 
       setRefreshKey() {},
       handleSessionDeleted() {},
     });
-    const handleDeleteSideChat = vm.runInContext(stripTypeScriptTypes(`${source.slice(start, end)}\n  }, []);\nhandleDeleteSideChat`), context);
-    const error = await handleDeleteSideChat("side-chat", { id: "main" });
+    const handleDeleteFamilyMember = vm.runInContext(stripTypeScriptTypes(`${source.slice(start, end)}\n  }, []);\nhandleDeleteFamilyMember`), context);
+    const error = await handleDeleteFamilyMember("side-chat", { id: "main" });
     assert.equal(error, refusal?.error ?? null);
     assert.deepEqual(cleared, refusal ? [] : ["side-chat"]);
   }

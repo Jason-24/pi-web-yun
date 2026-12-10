@@ -289,6 +289,7 @@ npm run dev
 | [AGENTS.md](./AGENTS.md) | 架构说明、目录索引与开发约定 |
 | [贡献指南（中文）](./docs/CONTRIBUTING.zh-CN.md) · [English](./CONTRIBUTING.md) | 产品范围、界面准则与 PR 流程 |
 | [worktree 指南](./docs/worktrees.zh-CN.md) | Git worktree 切换与多分支会话管理 |
+| [pi 插件使用指南](./docs/extensions.zh-CN.md) | 插件安装、配置与扩展界面兼容性 |
 | [Docker 指南](./docs/docker.md) | 镜像源码构建、Compose 与卷挂载说明 |
 | [终端说明](./docs/terminal.md) | 内置 PTY 终端行为与排障说明 |
 | [多语言说明](./docs/i18n.md) | 内置语言包（`en` / `zh-CN` / `zh-TW` / `ko`）与扩展方法 |
