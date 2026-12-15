@@ -189,7 +189,7 @@ export function resolveSessionIdleTimeoutMs(
   if (rawValue !== undefined && rawValue.trim() !== "") {
     const parsed = Number(rawValue);
     if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 2_147_483_647) return parsed;
-    console.warn(`[pi-web] invalid PI_WEB_IDLE_TIMEOUT_MS "${rawValue}", falling back to 10 minutes`);
+    console.warn(`[pi-yun] invalid PI_WEB_IDLE_TIMEOUT_MS "${rawValue}", falling back to 10 minutes`);
   }
   return DEFAULT_SESSION_IDLE_TIMEOUT_MS;
 }
@@ -214,7 +214,7 @@ export function resolveSessionShutdownDeadlineMs(
   if (rawValue !== undefined && rawValue.trim() !== "") {
     const parsed = Number(rawValue);
     if (Number.isFinite(parsed) && parsed > 0 && parsed <= 2_147_483_647) return parsed;
-    console.warn(`[pi-web] invalid PI_WEB_SHUTDOWN_DEADLINE_MS "${rawValue}", falling back to 5 seconds`);
+    console.warn(`[pi-yun] invalid PI_WEB_SHUTDOWN_DEADLINE_MS "${rawValue}", falling back to 5 seconds`);
   }
   return DEFAULT_SESSION_SHUTDOWN_DEADLINE_MS;
 }
@@ -794,7 +794,7 @@ export class AgentSessionWrapper {
       ), settings);
       return notices.length > 0 ? { ...event, transcriptNotices: notices } : event;
     } catch (error) {
-      console.warn("[pi-web] transcript notices failed:", error instanceof Error ? error.message : error);
+      console.warn("[pi-yun] transcript notices failed:", error instanceof Error ? error.message : error);
       return event;
     }
   }
@@ -840,7 +840,7 @@ export class AgentSessionWrapper {
     try {
       this.onDirectTurnSettled?.(this.lastRunAborted);
     } catch (error) {
-      console.error("[pi-web] could not settle the subagent turn:", error instanceof Error ? error.message : error);
+      console.error("[pi-yun] could not settle the subagent turn:", error instanceof Error ? error.message : error);
     }
     // A stopped run did not finish a task, as pi's own status reporting has it: nothing to announce.
     if (this.suppressCompletionNotifications || this.lastRunAborted) return;
@@ -850,7 +850,7 @@ export class AgentSessionWrapper {
     try {
       this.onAgentRunComplete?.(this.sessionId, this.inner.sessionManager.getSessionName());
     } catch (error) {
-      console.error("[pi-web] completion listener failed:", error instanceof Error ? error.message : error);
+      console.error("[pi-yun] completion listener failed:", error instanceof Error ? error.message : error);
     }
   }
 
@@ -988,7 +988,7 @@ export class AgentSessionWrapper {
 
   beginExtensionBinding(): void {
     void this.ensureExtensionsBound().catch((err) => {
-      console.error("[pi-web] failed to dispatch session_start to extensions:", err instanceof Error ? err.message : err);
+      console.error("[pi-yun] failed to dispatch session_start to extensions:", err instanceof Error ? err.message : err);
     });
   }
 
@@ -1045,7 +1045,7 @@ export class AgentSessionWrapper {
       await Promise.race([this.waitForExtensionsBound(), stopped]);
       if (mcpHost && !controller.signal.aborted) await mcpHost.prepareForPrompt(controller.signal);
     })().catch((error: unknown) => {
-      console.error("[pi-web] MCP servers could not be prepared:", error instanceof Error ? error.message : error);
+      console.error("[pi-yun] MCP servers could not be prepared:", error instanceof Error ? error.message : error);
     });
     const wait = { controller, done: waited };
     this.mcpPromptWait = wait;
@@ -1097,7 +1097,7 @@ export class AgentSessionWrapper {
       if (this._alive && !this.closing) await this.afterSessionStart?.();
       this.extensionsBound = true;
       this.ui.rememberCwdWebCards();
-      console.log(`[pi-web] session_start dispatched to extensions for session ${this.inner.sessionId}`);
+      console.log(`[pi-yun] session_start dispatched to extensions for session ${this.inner.sessionId}`);
     })().catch((err) => {
       this.extensionBindingError = err;
       throw err;
@@ -1115,7 +1115,7 @@ export class AgentSessionWrapper {
     queueMicrotask(() => {
       if (!this.isAlive() || this.isRunning() || this.activeMutatingCommands > 0) return;
       void this.shutdown().catch((error) => {
-        console.error("[pi-web] extension-requested shutdown failed:", error);
+        console.error("[pi-yun] extension-requested shutdown failed:", error);
       });
     });
   }
@@ -1261,7 +1261,7 @@ export class AgentSessionWrapper {
     // pi's TUI shows it then: every stream the page opens hears it, not only one open at that moment.
     if (event.type === "extension_error" && event.event === "session_start" && this.startupNotices && !this.extensionsBound) {
       const message = extensionErrorMessage(event.extensionPath, String(event.error));
-      console.warn(`[pi-web] session ${this.sessionId}: ${message}`);
+      console.warn(`[pi-yun] session ${this.sessionId}: ${message}`);
       this.notifyIssue({ type: "error", message });
       return;
     }
@@ -1289,7 +1289,7 @@ export class AgentSessionWrapper {
         listener(event);
       } catch (error) {
         console.error(
-          `[pi-web] failed to deliver ${event.type} event:`,
+          `[pi-yun] failed to deliver ${event.type} event:`,
           error instanceof Error ? error.message : error,
         );
       }
@@ -1355,7 +1355,7 @@ export class AgentSessionWrapper {
         return;
       }
       void this.shutdown().catch((error) => {
-        console.error("[pi-web] failed to shut down idle session:", error instanceof Error ? error.message : error);
+        console.error("[pi-yun] failed to shut down idle session:", error instanceof Error ? error.message : error);
       });
     }, timeoutMs);
   }
@@ -1443,7 +1443,7 @@ export class AgentSessionWrapper {
       await this.shutdown();
     } catch (error) {
       console.error(
-        `[pi-web] ${replacement} succeeded, but source session shutdown failed:`,
+        `[pi-yun] ${replacement} succeeded, but source session shutdown failed:`,
         error instanceof Error ? error.message : error,
       );
     }
@@ -1883,7 +1883,7 @@ export class AgentSessionWrapper {
         const controller = new AbortController();
         const waited = this.mcpHost.prepareForPrompt(controller.signal, { wait: mcpPreparation === "wait" })
           .catch((error: unknown) => {
-            console.error("[pi-web] MCP servers could not be prepared:", error instanceof Error ? error.message : error);
+            console.error("[pi-yun] MCP servers could not be prepared:", error instanceof Error ? error.message : error);
           })
           .then(() => {
             if (!controller.signal.aborted) return;
@@ -1979,7 +1979,7 @@ export class AgentSessionWrapper {
         }
       }).catch((error) => {
         console.error(
-          "[pi-web] prompt completion handler failed:",
+          "[pi-yun] prompt completion handler failed:",
           error instanceof Error ? error.message : error,
         );
       });
@@ -2252,7 +2252,7 @@ export class AgentSessionWrapper {
     try {
       this.mcpHost?.dispose();
     } catch (error) {
-      console.error("[pi-web] MCP host dispose failed:", error instanceof Error ? error.message : error);
+      console.error("[pi-yun] MCP host dispose failed:", error instanceof Error ? error.message : error);
     }
   }
 
@@ -2313,7 +2313,7 @@ export class AgentSessionWrapper {
     void this.emitSessionShutdown(emit)
       .catch((error) => {
         console.error(
-          "[pi-web] session_shutdown before dispose failed:",
+          "[pi-yun] session_shutdown before dispose failed:",
           error instanceof Error ? error.message : error,
         );
       })
@@ -2338,13 +2338,13 @@ export class AgentSessionWrapper {
             this.ui.cancelExtensionUi();
             if (await this.raceShutdownDeadline(this.waitForExtensionsBound()) === "timeout") {
               console.warn(
-                `[pi-web] extensions did not finish session_start for session ${this.sessionId} within ${SESSION_SHUTDOWN_DEADLINE_MS} ms; shutting it down anyway`,
+                `[pi-yun] extensions did not finish session_start for session ${this.sessionId} within ${SESSION_SHUTDOWN_DEADLINE_MS} ms; shutting it down anyway`,
               );
             }
           }
         } catch (error) {
           console.error(
-            "[pi-web] extension binding failed before session shutdown:",
+            "[pi-yun] extension binding failed before session shutdown:",
             error instanceof Error ? error.message : error,
           );
         }
@@ -2379,7 +2379,7 @@ export class AgentSessionWrapper {
     })();
     if (await this.raceShutdownDeadline(handled) === "timeout") {
       console.warn(
-        `[pi-web] extensions did not finish session_shutdown for session ${this.sessionId} within ${SESSION_SHUTDOWN_DEADLINE_MS} ms; disposing it anyway`,
+        `[pi-yun] extensions did not finish session_shutdown for session ${this.sessionId} within ${SESSION_SHUTDOWN_DEADLINE_MS} ms; disposing it anyway`,
       );
     }
   }
@@ -2474,7 +2474,7 @@ export class AgentSessionWrapper {
     } catch {
       return; // The reload itself went through; its report is best effort.
     }
-    for (const issue of issues) console.warn(`[pi-web] session ${this.sessionId} reload: ${issue.message}`);
+    for (const issue of issues) console.warn(`[pi-yun] session ${this.sessionId} reload: ${issue.message}`);
     if (this.startupNotices) this.startupNotices.length = 0;
     for (const issue of limitStartupNotices(issues)) this.notifyIssue(issue);
   }

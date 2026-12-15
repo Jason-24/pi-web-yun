@@ -54,7 +54,7 @@ if (require.main === module) {
       dependenciesOnly: process.argv.includes("--dependencies-only"),
     });
   } catch (error) {
-    console.error(`[pi-web] ${error.message}`);
+    console.error(`[pi-yun] ${error.message}`);
     process.exitCode = 1;
   }
 }

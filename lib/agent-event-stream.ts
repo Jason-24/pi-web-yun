@@ -89,8 +89,8 @@ function logBackpressure(
   lastBackpressureLogAt = now;
   const queued = `${Math.round(queuedBytes / 1024)} KB`;
   console.warn(closing
-    ? `[pi-web] Agent event stream for ${sessionId} closed: client backlog ${queued} exceeds ${Math.round(limitBytes / 1024)} KB; it reconnects and re-snapshots.`
-    : `[pi-web] Agent event stream for ${sessionId} is behind (${queued} queued): dropping rebuildable deltas (${droppedEvents} so far).`);
+    ? `[pi-yun] Agent event stream for ${sessionId} closed: client backlog ${queued} exceeds ${Math.round(limitBytes / 1024)} KB; it reconnects and re-snapshots.`
+    : `[pi-yun] Agent event stream for ${sessionId} is behind (${queued} queued): dropping rebuildable deltas (${droppedEvents} so far).`);
 }
 
 /**
@@ -212,7 +212,7 @@ export function createAgentEventStream(
         unsubscribe = null;
         if (abortHandler) req.signal.removeEventListener("abort", abortHandler);
         if (closeController === "error") {
-          try { controller.error(reason ?? new Error("pi-web server shutting down")); } catch { /* already closed */ }
+          try { controller.error(reason ?? new Error("pi-yun server shutting down")); } catch { /* already closed */ }
         } else if (closeController) {
           try { controller.close(); } catch { /* stream already closed */ }
         }
@@ -251,7 +251,7 @@ export function createAgentEventStream(
           logBackpressure(sessionId, queuedBytes, backlogLimitBytes, droppedEvents, true);
           cleanup(
             "error",
-            new Error(`pi-web agent event stream closed: client backlog exceeded ${Math.round(backlogLimitBytes / 1024)} KB`),
+            new Error(`pi-yun agent event stream closed: client backlog exceeded ${Math.round(backlogLimitBytes / 1024)} KB`),
           );
           return;
         }

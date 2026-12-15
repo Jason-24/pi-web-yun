@@ -255,7 +255,7 @@ export async function deleteSessions(
   try {
     await forgetSessionUiState(deletedSessionIds);
   } catch (error) {
-    console.warn(`[pi-web] could not clear the sidebar state of deleted sessions: ${errorMessage(error)}`);
+    console.warn(`[pi-yun] could not clear the sidebar state of deleted sessions: ${errorMessage(error)}`);
   }
   invalidateSessionListCache();
   return { deleted: [...deletedSessionIds], missing, running };

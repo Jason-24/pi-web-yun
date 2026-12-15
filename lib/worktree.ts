@@ -219,7 +219,7 @@ export async function resolveProject(cwd: string): Promise<ProjectInfo> {
     return await task;
   } catch (error) {
     // A transient failure must not pin a phantom project identity.
-    console.error(`[pi-web] resolveProject: git failed for ${cwd}, not cached: ${errorMessage(error)}`);
+    console.error(`[pi-yun] resolveProject: git failed for ${cwd}, not cached: ${errorMessage(error)}`);
     return projectFallback(cwd);
   }
 }

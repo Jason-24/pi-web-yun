@@ -104,7 +104,7 @@ function startServer({ port, hostname, openBrowser }) {
   try {
     verifyNextBuild(pkgDir);
   } catch (error) {
-    console.error(`[pi-web] ${error.message}`);
+    console.error(`[pi-yun] ${error.message}`);
     process.exit(1);
   }
 
@@ -119,11 +119,11 @@ function startServer({ port, hostname, openBrowser }) {
   if (!loopbackHostnames.has(hostname)) {
     if (passwordEnabled) {
       console.warn(
-        `Warning: pi-web is listening on ${hostname} with password authentication over HTTP. Use HTTPS or a trusted VPN to protect the password in transit.`,
+        `Warning: pi-yun is listening on ${hostname} with password authentication over HTTP. Use HTTPS or a trusted VPN to protect the password in transit.`,
       );
     } else {
       console.warn(
-        `Warning: pi-web is listening on ${hostname} without authentication. Only use this on a trusted network.`,
+        `Warning: pi-yun is listening on ${hostname} without authentication. Only use this on a trusted network.`,
       );
     }
   }

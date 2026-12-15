@@ -110,7 +110,7 @@ export function WebCardFrame({ title, loadModule, tool, props, requestId, fill =
   const fail = useCallback((reason: string) => {
     if (failedRef.current) return;
     failedRef.current = true;
-    console.warn(`[pi-web] web card ${title} failed: ${reason}`);
+    console.warn(`[pi-yun] web card ${title} failed: ${reason}`);
     if (requestIdRef.current) onFallBack(requestIdRef.current);
     onFailed();
   }, [onFailed, onFallBack, title]);

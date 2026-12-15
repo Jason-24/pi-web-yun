@@ -98,7 +98,7 @@ async function loadPaletteTheme(): Promise<void> {
     if (typeof loaded.generateSystemThemeColors !== "function") throw new Error(`${path} has no generateSystemThemeColors`);
     globalThis.__piWebExtensionUiTheme = createPaletteTheme(loaded.generateSystemThemeColors({}));
   } catch (error) {
-    console.warn(`[pi-web] Extension UI stays plain text: ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`[pi-yun] Extension UI stays plain text: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

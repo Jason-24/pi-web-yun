@@ -538,7 +538,7 @@ export class ExtensionUiHost {
     try {
       rememberWebCards(this.options.cwd(), this.getWebCards());
     } catch (error) {
-      console.warn(`[pi-web] session ${this.options.sessionId()}: could not list web cards:`, error instanceof Error ? error.message : error);
+      console.warn(`[pi-yun] session ${this.options.sessionId()}: could not list web cards:`, error instanceof Error ? error.message : error);
     }
   }
 

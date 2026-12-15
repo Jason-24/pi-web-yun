@@ -105,7 +105,7 @@ function getRotationWarning(reason) {
           ? "a preview manifest could not be read"
           : "a preview manifest has an unexpected format";
   return [
-    `Warning: could not rotate pi-web's preview-mode secrets because ${detail}.`,
+    `Warning: could not rotate pi-yun's preview-mode secrets because ${detail}.`,
     "This instance may keep the published preview id, so a client that knows it can",
     "bypass the proxy's authentication and Host/Origin checks via the",
     "x-prerender-revalidate header. Run from a writable install, or restrict",

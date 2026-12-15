@@ -214,7 +214,7 @@ function closingRpcSessionWait(sessionId: string): Promise<void> | null {
     // shutdown() bounds the binding wait and then the session_shutdown hooks, each by the deadline.
     entry.promise = closing.waitUntilDisposed(2 * SESSION_SHUTDOWN_DEADLINE_MS + CLOSING_SESSION_WAIT_MARGIN_MS)
       .then((disposed) => {
-        if (!disposed) console.warn(`[pi-web] session ${sessionId} is still shutting down; starting it again anyway`);
+        if (!disposed) console.warn(`[pi-yun] session ${sessionId} is still shutting down; starting it again anyway`);
       })
       .finally(() => { entry.done = true; });
     closingSessionWaits.set(closing, entry);
@@ -1029,7 +1029,7 @@ export async function startRpcSession(
       modelsJsonError: services.modelRuntime.getError(),
       extensions: services.resourceLoader.getExtensions(),
     });
-    for (const issue of startupIssues) console.warn(`[pi-web] session ${inner.sessionId}: ${issue.message}`);
+    for (const issue of startupIssues) console.warn(`[pi-yun] session ${inner.sessionId}: ${issue.message}`);
     // pi's "Could not restore model X. Using Y" holds unless the deferred switch below reaches X.
     // Without any model (pi's placeholder) its text sends to /login, a TUI command, and the model
     // picker already says "No models".
@@ -1039,7 +1039,7 @@ export async function startRpcSession(
     const reportRestoreFallback = () => {
       if (!restoreFallback || restoreFallbackReported) return;
       restoreFallbackReported = true;
-      console.warn(`[pi-web] session ${inner.sessionId}: ${restoreFallback}`);
+      console.warn(`[pi-yun] session ${inner.sessionId}: ${restoreFallback}`);
       wrapper.addStartupIssue({ type: "warning", message: restoreFallback });
     };
     // Inside the binding, not after it: a session_start dialog may hold the binding until the page
@@ -1055,7 +1055,7 @@ export async function startRpcSession(
           restored = true;
           if (target.thinkingLevel) await wrapper.send({ type: "set_thinking_level", level: target.thinkingLevel });
         } catch (error) {
-          console.error(`[pi-web] could not switch to ${target.provider}/${target.id}:`, error instanceof Error ? error.message : error);
+          console.error(`[pi-yun] could not switch to ${target.provider}/${target.id}:`, error instanceof Error ? error.message : error);
         }
         if (!restored) reportRestoreFallback();
       }
@@ -1067,7 +1067,7 @@ export async function startRpcSession(
       chatOnly,
       onAgentRunComplete: (completedSessionId, sessionName) => {
         void notifySessionComplete(completedSessionId, sessionName).catch((error) => {
-          console.error("[pi-web] failed to send completion push:", error instanceof Error ? error.message : error);
+          console.error("[pi-yun] failed to send completion push:", error instanceof Error ? error.message : error);
         });
       },
       suppressCompletionNotifications: Boolean(subagentResources) || isSideChat,

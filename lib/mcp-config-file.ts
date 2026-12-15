@@ -301,7 +301,7 @@ const LOCK_OPTIONS = {
   realpath: false,
   retries: { retries: 10, factor: 2, minTimeout: 25, maxTimeout: 500 },
   onCompromised: (error: Error) => {
-    console.warn(`[pi-web] an mcp.json lock was compromised: ${error.message}`);
+    console.warn(`[pi-yun] an mcp.json lock was compromised: ${error.message}`);
   },
 };
 

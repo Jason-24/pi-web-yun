@@ -177,7 +177,7 @@ export function prepareGitBranchSource(): Promise<void> {
       gitBranchSourceClass = loaded.FooterDataProvider;
     } catch (error) {
       gitBranchSourceClass = null;
-      console.warn(`[pi-web] Extension footers get no git branch: ${error instanceof Error ? error.message : String(error)}`);
+      console.warn(`[pi-yun] Extension footers get no git branch: ${error instanceof Error ? error.message : String(error)}`);
     }
   })();
   return gitBranchSourceClassLoad;
@@ -197,7 +197,7 @@ export function createGitBranchSource(cwd: string): GitBranchSource | null {
   try {
     return new gitBranchSourceClass(cwd);
   } catch (error) {
-    console.warn(`[pi-web] No git branch for extension footers in ${cwd}: ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`[pi-yun] No git branch for extension footers in ${cwd}: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   }
 }

@@ -174,7 +174,7 @@ export function checkCodemodeSandbox(options: { now?: number; selfTest?: () => P
     previous: current?.failure,
     result: (options.selfTest ?? runCodemodeSelfTest)().then((status) => {
       if (!status.available) {
-        console.warn(`[pi-web] Code mode is off: ${status.reason}`);
+        console.warn(`[pi-yun] Code mode is off: ${status.reason}`);
         check.failure = status;
         check.retryAt = Date.now() + SELF_TEST_RETRY_MS;
       }
@@ -231,7 +231,7 @@ async function loadMcpRuntime(): Promise<McpRuntimeResult> {
   // The operator's switch is deliberate and needs no warning; a failed adapter does.
   if (!runtime.available && !isMcpDisabledByOperator() && store[MCP_WARNED_KEY] !== runtime.reason) {
     store[MCP_WARNED_KEY] = runtime.reason;
-    console.warn(`[pi-web] MCP is off: ${runtime.reason}`);
+    console.warn(`[pi-yun] MCP is off: ${runtime.reason}`);
   }
   return runtime;
 }

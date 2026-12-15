@@ -892,7 +892,7 @@ export async function readMcpOverview(options: McpOverviewOptions): Promise<McpR
     });
   } catch (error) {
     // A settings file that cannot be read leaves the built-ins as the session would find them: on.
-    console.warn(`[pi-web] cannot read the extensions settings for Settings › MCP: ${errorMessage(error)}`);
+    console.warn(`[pi-yun] cannot read the extensions settings for Settings › MCP: ${errorMessage(error)}`);
   }
   const { files, servers } = readMcpServerConfigs({
     agentDir,

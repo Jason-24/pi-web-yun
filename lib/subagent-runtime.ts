@@ -1138,7 +1138,7 @@ export function createSubagentController(
         if (takeResultConsumed(run)) return finish("consumed");
         if (!canSteerAfterTurn(parent, run.parentSessionId, event.message)) return;
         parent.inner.sendCustomMessage(parentNotificationMessage(run), { deliverAs: "steer" }).catch((error) => {
-          console.error("[pi-web] failed to steer subagent completion:", error instanceof Error ? error.message : error);
+          console.error("[pi-yun] failed to steer subagent completion:", error instanceof Error ? error.message : error);
         });
       });
       const idleCheck = setInterval(() => {
