@@ -95,6 +95,15 @@ test("a command appends on the file's leaf, not the leaf the wrapper last wrote"
   assert.equal(getRpcSession(sessionId)?.inner.sessionManager.getLeafId(), last.id);
 });
 
+test("a CLI message larger than the tail probe stays on the active branch after a web write", async (t) => {
+  const { sessionId, sessionFile } = await openSession(t);
+  const cli = SessionManager.open(sessionFile);
+  const cliLeaf = cli.appendMessage({ role: "user", content: "x".repeat(80_000), timestamp: Date.now() });
+  const response = await post(sessionId, { type: "set_session_name", name: "after large CLI message" });
+  assert.equal(response.status, 200);
+  assert.equal(readEntries(sessionFile).at(-1).parentId, cliLeaf);
+});
+
 test("a wrapper the file has not moved past keeps serving its commands", async (t) => {
   const { sessionId, sessionFile, session } = await openSession(t);
 

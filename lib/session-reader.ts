@@ -28,8 +28,7 @@ const SESSION_HEADER_MAX_BYTES = 64 * 1024;
 const SESSION_RELATION_MAX_BYTES = 256 * 1024;
 const SESSION_RELATION_MAX_LINES = 2;
 const SESSION_RESULT_MAX_BYTES = 256 * 1024;
-// Bounded probe for the newest entry id; never reads a whole session file.
-const SESSION_TAIL_PROBE_MAX_BYTES = 64 * 1024;
+const SESSION_TAIL_CHUNK_BYTES = 64 * 1024;
 
 function readBoundedLines(filePath: string, maxBytes: number, maxLines: number): string[] {
   const fd = openSync(filePath, "r");
@@ -121,25 +120,43 @@ function readEntryId(line: string): string | undefined {
 }
 
 /**
- * Newest entry id recorded on disk, read from a bounded tail so large sessions
- * stay cheap. Undefined when the file is absent (a wrapper that has not flushed
- * its first message yet) or unreadable.
- *
- * Used only on ?force=1 session reads (mount / page refresh). An id the
- * in-memory wrapper never saw means another pi process appended to the file.
+ * Check the disk leaf before a write, fork or forced read. Normally one block
+ * suffices. A single image or tool result can span many blocks, so walk back
+ * to its line boundary and decode the bytes together. Only a complete JSON
+ * entry counts, even if a torn append already contains an id.
  */
 export function readLatestSessionEntryId(filePath: string | undefined): string | undefined {
   if (!filePath) return undefined;
-  let lines: string[];
+  let fd: number | undefined;
   try {
-    lines = readBoundedTailLines(filePath, SESSION_TAIL_PROBE_MAX_BYTES);
+    fd = openSync(filePath, "r");
+    let offset = fstatSync(fd).size;
+    const suffix: Buffer[] = [];
+    while (offset > 0) {
+      const block = Buffer.allocUnsafe(Math.min(offset, SESSION_TAIL_CHUNK_BYTES));
+      offset -= block.length;
+      if (readSync(fd, block, 0, block.length, offset) !== block.length) return undefined;
+      let end = block.length;
+      while (end > 0) {
+        const newline = block.lastIndexOf(0x0a, end - 1);
+        const part = block.subarray(newline + 1, end);
+        if (newline < 0 && offset > 0) {
+          suffix.push(part);
+          break;
+        }
+        const line = suffix.length ? Buffer.concat([part, ...suffix.reverse()]) : part;
+        suffix.length = 0;
+        if (line.length) {
+          const entryId = readEntryId(line.toString("utf8"));
+          if (entryId) return entryId;
+        }
+        end = newline;
+      }
+    }
   } catch {
     return undefined;
-  }
-  // Walk backwards so a torn trailing line falls back to the previous entry.
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const entryId = readEntryId(lines[index]);
-    if (entryId) return entryId;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
   return undefined;
 }
