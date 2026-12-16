@@ -3,9 +3,11 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 
 export async function checkArchiveWorkspace({ browser, base, artifacts }) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+  await installIdleAgentStream(context);
   const page = await context.newPage();
   await context.addInitScript(() => localStorage.setItem("pi-locale", "zh-CN"));
   const payment = "D:/work/payment";
@@ -74,7 +76,6 @@ export async function checkArchiveWorkspace({ browser, base, artifacts }) {
     if (selected) return reply({ info: selected, sessionId: selected.id, filePath: "", tree: [], leafId: null, totalActiveMs: 0,
       context: { messages: [{ role: "user", content: selected.name, timestamp: 1792540800000 }, { role: "assistant", content: [{ type: "text", text: "会话内容保持原样。" }], timestamp: 1792540801000, stopReason: "stop" }],
         entryIds: ["u1", "a1"], oldestEntryId: "u1", hasMore: false, turnsBefore: 0, thinkingLevel: "off", model: null } });
-    if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
     if (path.startsWith("/api/agent/") && request.method() === "POST") {
       commands.push(request.postDataJSON()?.type);
       return reply({ success: true, data: {} });

@@ -8,10 +8,12 @@ import { getPackageDir } from "@earendil-works/pi-coding-agent";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 import { showSidebarFiles } from "./sidebar.mjs";
 
 export async function checkWorkspaceViews({ browser, base, artifacts }) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+  await installIdleAgentStream(context);
   const page = await context.newPage();
   const cwd = "D:/workspace/project";
   const session = { id: "workspace-views", path: "", cwd, projectRoot: cwd, projectKey: cwd,
@@ -104,7 +106,6 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
       const isOther = path.endsWith(other.id);
       return reply({ sessionId: isOther ? other.id : session.id, info: isOther ? other : session, context: contextPage, filePath: "", tree: isOther ? tree.slice(0, 1) : tree, leafId: "branch-1", totalActiveMs: 0 });
     }
-    if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
     if (path.startsWith("/api/agent/") && request.method() === "GET") return reply({ state: { isStreaming: false, contextUsage: { percent: 16.4, tokens: 78000, contextWindow: 475000 } } });
     if (path.startsWith("/api/agent/") && request.method() === "POST") {
       const command = request.postDataJSON() ?? {};

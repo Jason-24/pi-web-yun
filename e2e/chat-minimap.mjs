@@ -5,9 +5,11 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 
 export async function checkChatMinimap({ browser, base, artifacts }) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, reducedMotion: "reduce" });
+  await installIdleAgentStream(context);
   const page = await context.newPage();
   const cwd = "D:/workspace/minimap";
   const session = { id: "minimap-layout", path: "", cwd, projectRoot: cwd, projectKey: cwd,
@@ -41,7 +43,6 @@ export async function checkChatMinimap({ browser, base, artifacts }) {
     if (path === `/api/sessions/${session.id}/context`) return reply({ context: chatContext });
     if (path === `/api/sessions/${session.id}`) return reply({ sessionId: session.id, info: session, context: chatContext, filePath: "", tree: [], leafId: "entry-23", totalActiveMs: 0 });
     if (path === `/api/agent/${session.id}/lease`) return reply({ running: false, awaitingInput: false, subagentsActive: false });
-    if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
     if (path === `/api/agent/${session.id}` && request.method() === "POST") {
       commands.push(request.postDataJSON().type);
       return reply({ success: true, data: {} });
