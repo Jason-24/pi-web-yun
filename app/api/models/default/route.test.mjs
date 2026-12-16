@@ -228,11 +228,47 @@ export default function () {
   assert.equal(resUntrusted.status, 200);
   assert.equal(globalThis[counterKey], 0);
 
-  // Saving defaultModel validates against visible models via the shared runtime once across folders.
+  // A global extension can run commands relative to the session's project.
   const resModelA = await putDefault({ cwd: plainProject, provider: "acme", modelId: "one" });
   assert.equal(resModelA.status, 200);
   assert.equal(globalThis[counterKey], 1);
   const resModelB = await putDefault({ cwd: untrustedProject, provider: "acme", modelId: "one" });
   assert.equal(resModelB.status, 200);
-  assert.equal(globalThis[counterKey], 1, "second folder reuses the shared extension runtime");
+  assert.equal(globalThis[counterKey], 2, "the second folder gets its own extension context");
+  assert.equal((await putDefault({ cwd: plainProject, provider: "acme", modelId: "one" })).status, 200);
+  assert.equal(globalThis[counterKey], 2, "returning to the first folder reuses its runtime");
+});
+
+test("a global provider using pi.exec sees the same cwd in the picker and default validation as in a session", async (t) => {
+  const extensions = join(agentDir, "extensions");
+  await mkdir(extensions, { recursive: true });
+  const providerFile = join(extensions, "cwd-provider.ts");
+  await writeFile(providerFile, `
+export default async function (pi: any) {
+  const result = await pi.exec(process.execPath, ["-p", "require('node:path').basename(process.cwd())"]);
+  const id = result.stdout.trim();
+  pi.registerProvider("cwd-test", {
+    baseUrl: "https://example.invalid/v1", apiKey: "test", api: "openai-completions",
+    models: [{ id, name: id, reasoning: false, input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 8000, maxTokens: 1000 }],
+  });
+}
+`);
+  invalidateModelRuntimeWithExtensions();
+  invalidateModelsCache();
+  t.after(async () => {
+    await rm(providerFile, { force: true });
+    invalidateModelRuntimeWithExtensions();
+    invalidateModelsCache();
+  });
+  const other = join(root, "other");
+  await mkdir(other);
+  for (const [cwd, expected, wrong] of [[project, "project", "other"], [other, "other", "project"]]) {
+    allowFileRoot(cwd);
+    const list = await models(cwd);
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.modelList.filter((m) => m.provider === "cwd-test").map((m) => m.id), [expected]);
+    assert.equal((await save({ cwd, provider: "cwd-test", modelId: wrong })).status, 404);
+    assert.equal((await save({ cwd, provider: "cwd-test", modelId: expected })).status, 200);
+  }
 });

@@ -177,7 +177,14 @@ test("honors ?scope=all on demand and reports isScoped accurately", async () => 
   }
 });
 
-test("reuses shared global extensions across folders without project extensions and isolates untrusted projects", async (t) => {
+test("folders without third-party extensions share the built-in runtime", async () => {
+  const { createSettingsManagerForCwd, getModelRuntimeForCwd } = await jiti.import("../../../lib/model-runtime.ts");
+  const other = await initRepo("plain-builtins");
+  const first = await getModelRuntimeForCwd(repo, createSettingsManagerForCwd(repo));
+  assert.equal(await getModelRuntimeForCwd(other, createSettingsManagerForCwd(other)), first);
+});
+
+test("reuses global extensions within each cwd and isolates untrusted projects", async (t) => {
   const globalCounterKey = "__piWebModelsRouteSharedCounter";
   const projectCounterKey = "__piWebModelsRouteProjectCounter";
   const untrustedFlagKey = "__piWebModelsRouteUntrustedRan";
@@ -212,7 +219,7 @@ export default function (pi: any) {
 
   const trustStore = new ProjectTrustStore(agentDir);
 
-  // Trusted project with .pi/settings.json only (no extensions/packages) still reuses shared runtime.
+  // Project settings still determine the visible models.
   await mkdir(join(projSettingsOnly, ".pi"), { recursive: true });
   await writeFile(join(projSettingsOnly, ".pi", "settings.json"), JSON.stringify({
     enabledModels: ["acme/one"],
@@ -274,22 +281,22 @@ export default function (pi: any) {
 
   const b = await models(projPlainB);
   assert.equal(b.status, 200);
-  assert.equal(globalThis[globalCounterKey], 1, "switching folders reuses the shared extension runtime");
+  assert.equal(globalThis[globalCounterKey], 2, "switching folders binds extensions to the new cwd");
 
   invalidateModelsCache();
   const aAgain = await models(projPlainA);
   assert.equal(aAgain.status, 200);
-  assert.equal(globalThis[globalCounterKey], 1, "reloading after models cache clear still reuses the shared runtime");
+  assert.equal(globalThis[globalCounterKey], 2, "returning after models cache clear reuses the first runtime");
 
   const sOnly = await models(projSettingsOnly);
   assert.equal(sOnly.status, 200);
-  assert.equal(globalThis[globalCounterKey], 1, "trusted .pi/settings.json without extensions reuses the shared runtime");
+  assert.equal(globalThis[globalCounterKey], 3);
   assert.deepEqual(sOnly.body.modelList.map((m) => `${m.provider}:${m.id}`), ["acme:one"]);
 
   const untrusted = await models(projUntrusted);
   assert.equal(untrusted.status, 200);
   assert.equal(globalThis[untrustedFlagKey], false, "untrusted project extension must not run");
-  assert.equal(globalThis[globalCounterKey], 1, "untrusted project stays on shared runtime");
+  assert.equal(globalThis[globalCounterKey], 4, "only the global extension runs in an untrusted project");
   assert.ok(untrusted.body.modelList.some((m) => m.provider === "global-ext"), "untrusted .pi/settings.json enabledModels must be ignored");
 
   const trustedExt = await models(projTrustedExt);
@@ -300,4 +307,10 @@ export default function (pi: any) {
   const overrideRes = await models(projTrustedBuiltinOverride);
   assert.equal(overrideRes.status, 200);
   assert.deepEqual(overrideRes.body.modelList.map((m) => `${m.provider}:${m.id}`), ["acme:one"]);
+
+  const before = globalThis[globalCounterKey];
+  invalidateModelRuntimeWithExtensions();
+  invalidateModelsCache();
+  assert.equal((await models(projPlainA)).status, 200);
+  assert.equal(globalThis[globalCounterKey], before + 1, "a reload also drops project runtimes");
 });

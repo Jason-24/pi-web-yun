@@ -6,7 +6,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { rememberProviderModels } from "./deferred-provider-models";
 import { serializeByKey } from "./key-serializer";
 import { llamaCppExtension } from "./pi-sdk-internals";
@@ -66,22 +66,42 @@ export function hasProjectExtensionOverrides(cwd: string, settingsManager: Setti
   );
 }
 
-/**
- * Return the extension-loaded ModelRuntime for `cwd`.
- *
- * Folders without trusted project extensions/packages reuse the process-shared
- * runtime (`getModelRuntimeWithExtensions()`), which refreshes `models.json`,
- * `auth.json`, and `models-store.json` offline without re-importing extensions
- * or clearing the SDK's single-cwd extension cache across folders.
- */
+// Even a globally installed extension can register different models per folder:
+// pi.exec() defaults to the cwd where its factory was loaded. The SDK gives us
+// no declaration that a third-party factory is independent of that directory.
+function hasGlobalExtensions(settingsManager: SettingsManager, agentDir: string): boolean {
+  const global = settingsManager.getGlobalSettings();
+  return Boolean(global.extensions?.length || global.packages?.length || existsSync(join(agentDir, "extensions")));
+}
+
+/** Build project-local extensions afresh. Reuse global ones only within their cwd. */
 export async function getModelRuntimeForCwd(
   cwd: string,
   settingsManager: SettingsManager,
   agentDir = getAgentDir(),
 ): Promise<ModelRuntime> {
-  if (!hasProjectExtensionOverrides(cwd, settingsManager)) {
+  if (hasProjectExtensionOverrides(cwd, settingsManager)) {
+    return createProjectModelRuntime(cwd, settingsManager, agentDir);
+  }
+  if (resolve(cwd) === resolve(agentDir) || !hasGlobalExtensions(settingsManager, agentDir)) {
     return getModelRuntimeWithExtensions();
   }
+
+  const cache = globalThis.__piWebProjectModelRuntimes ??= new Map<string, SharedModelRuntime>();
+  const key = JSON.stringify([agentDir, cwd, settingsManager.isProjectTrusted()]);
+  let entry = cache.get(key);
+  cache.delete(key);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    entry = buildSharedModelRuntime(agentDir, createProjectModelRuntime(cwd, settingsManager, agentDir), (failed) => {
+      if (cache.get(key) === failed) cache.delete(key);
+    });
+  }
+  cache.set(key, entry);
+  if (cache.size > MAX_PROJECT_RUNTIMES) cache.delete(cache.keys().next().value!);
+  return refreshSharedRuntime(entry);
+}
+
+async function createProjectModelRuntime(cwd: string, settingsManager: SettingsManager, agentDir: string): Promise<ModelRuntime> {
   const trustReloadOptions = projectTrustReloadOptions(cwd, agentDir);
   const services = await createAgentSessionServices({
     cwd,
@@ -126,7 +146,11 @@ interface SharedModelRuntime {
 
 declare global {
   var __piWebSharedModelRuntime: SharedModelRuntime | undefined;
+  var __piWebProjectModelRuntimes: Map<string, SharedModelRuntime> | undefined;
 }
+
+// A runtime retains the extensions' closures. Keep only recently used projects.
+const MAX_PROJECT_RUNTIMES = 4;
 
 // Pi Web's own plugin changes and reloads invalidate the entry, so the TTL is
 // only a backstop for changes made outside Pi Web: `pi install` from a
@@ -154,9 +178,15 @@ export async function getModelRuntimeWithExtensions(): Promise<ModelRuntime> {
   const agentDir = getAgentDir();
   let entry = globalThis.__piWebSharedModelRuntime;
   if (!entry || entry.agentDir !== agentDir || entry.expiresAt <= Date.now()) {
-    entry = buildSharedModelRuntime(agentDir);
+    entry = buildSharedModelRuntime(agentDir, createModelRuntimeWithExtensions(), (failed) => {
+      if (globalThis.__piWebSharedModelRuntime === failed) globalThis.__piWebSharedModelRuntime = undefined;
+    });
     globalThis.__piWebSharedModelRuntime = entry;
   }
+  return refreshSharedRuntime(entry);
+}
+
+async function refreshSharedRuntime(entry: SharedModelRuntime): Promise<ModelRuntime> {
   // Awaited outside the queue: a build stuck in an extension factory (the SDK
   // awaits each one with no timeout) would otherwise hold every later call,
   // even after invalidation.
@@ -172,10 +202,14 @@ export async function getModelRuntimeWithExtensions(): Promise<ModelRuntime> {
   });
 }
 
-function buildSharedModelRuntime(agentDir: string): SharedModelRuntime {
+function buildSharedModelRuntime(
+  agentDir: string,
+  runtime: Promise<ModelRuntime>,
+  onFailure: (entry: SharedModelRuntime) => void,
+): SharedModelRuntime {
   const entry: SharedModelRuntime = {
     agentDir,
-    runtime: createModelRuntimeWithExtensions(),
+    runtime,
     // A refresh runs extension providers' refreshModels(), which the SDK awaits
     // with no timeout: one stuck there blocks only this entry's queue, and the
     // entry after an invalidation starts its own.
@@ -188,7 +222,7 @@ function buildSharedModelRuntime(agentDir: string): SharedModelRuntime {
     },
     () => {
       // A failed build is not kept: the next caller tries again.
-      if (globalThis.__piWebSharedModelRuntime === entry) globalThis.__piWebSharedModelRuntime = undefined;
+      onFailure(entry);
     },
   );
   return entry;
@@ -197,4 +231,5 @@ function buildSharedModelRuntime(agentDir: string): SharedModelRuntime {
 /** Build the shared runtime again on its next use, after the extension set may have changed. */
 export function invalidateModelRuntimeWithExtensions(): void {
   globalThis.__piWebSharedModelRuntime = undefined;
+  globalThis.__piWebProjectModelRuntimes?.clear();
 }
