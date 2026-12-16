@@ -57,8 +57,7 @@ import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { ComposerModelControl } from "./ComposerModelControl";
 import type { ModelSelectorOption } from "./ModelSelector";
-
-import { subscribeUpwardMenuMaxHeight } from "@/lib/composer-menus";
+import { showCompletionMenu, subscribeUpwardMenuMaxHeight } from "@/lib/composer-menus";
 import { composerKeyAction } from "@/lib/composer-keys";
 import { pasteIntoComposer } from "@/lib/composer-paste";
 import { builtinCommandFocusEffect, queueDraft, runLockedBuiltinCommand, sendDraft } from "@/lib/composer-send";
@@ -277,7 +276,7 @@ function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: s
       >
         {kind === "steer" ? t("chat.steer") : t("chat.followUp")}
       </span>
-      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
+      <span dir="auto" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
     </div>
   );
 }
@@ -1028,15 +1027,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (!ta) return;
     // Shift+Enter on desktop, Enter on mobile keyboards: every newline the
     // textarea inserts arrives here, while IME confirmations and sends do not.
+    // The new item and the numbers it shifts further down are one undoable edit.
     const continueList = (event: InputEvent) => {
-      if (event.inputType !== "insertLineBreak" || event.isComposing) return;
-      const edit = getMarkdownListContinuation(ta.value, ta.selectionStart, ta.selectionEnd);
+      if (event.inputType !== "insertLineBreak" || !event.cancelable || event.defaultPrevented) return;
+      if (event.isComposing || isComposingRef.current) return;
+      const { selectionStart, selectionEnd } = ta;
+      const edit = getMarkdownListContinuation(ta.value, selectionStart, selectionEnd);
       if (!edit) return;
-      event.preventDefault();
       ta.setSelectionRange(edit.start, edit.end);
-      // insertText keeps the edit on the native undo stack and fires the input
-      // event that updates the controlled value.
-      document.execCommand(edit.text ? "insertText" : "delete", false, edit.text);
+      if (!document.execCommand(edit.text ? "insertText" : "delete", false, edit.text)) {
+        ta.setSelectionRange(selectionStart, selectionEnd);
+        return; // The browser can still perform the original edit.
+      }
+      event.preventDefault();
+      ta.setSelectionRange(edit.caret, edit.caret);
     };
     ta.addEventListener("beforeinput", continueList);
     return () => ta.removeEventListener("beforeinput", continueList);
@@ -1100,8 +1104,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     groups: groupedSlashCommands,
   } = buildSlashCommandLayout(filteredSlashCommands, skillDormancy, slashQuery ?? "");
   const {
-    open: slashMenuOpen, index: slashActiveIndex, select: setSlashActiveIndex, close: closeSlashMenu,
+    open: slashTokenOpen, index: slashActiveIndex, select: setSlashActiveIndex, close: closeSlashMenu,
   } = useTokenMenu(slashQuery, displayedSlashCommands.length);
+  const slashMenuOpen = slashTokenOpen && showCompletionMenu(slashQuery, displayedSlashCommands.length, slashCommandsLoading);
 
   const slashCommandCountLabel = filteredSlashCommands.length === 1
     ? t(slashQuery ? "chat.match" : "chat.command")
@@ -1245,19 +1250,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       : []
   ), [hashQuery, hashSessions, currentProjectRoot]);
 
-  // A query of several words that matches nothing is prose after a `#tag`, not
-  // a search: the menu closes rather than stay up (taking the arrow keys) for
-  // the rest of the line.
-  const hashGaveUp = hashQuery !== null && hashSessions !== null && hashMatches.length === 0 && /\s/.test(hashQuery.query);
-  const hashTokenKey = hashQuery === null || hashGaveUp ? null : `${hashQuery.start}:${hashQuery.query}`;
+  const hashTokenKey = hashQuery === null ? null : `${hashQuery.start}:${hashQuery.query}`;
   const {
-    open: hashMenuOpen, index: hashActiveIndex, select: setHashActiveIndex, close: closeHashMenu,
+    open: hashTokenOpen, index: hashActiveIndex, select: setHashActiveIndex, close: closeHashMenu,
   } = useTokenMenu(hashTokenKey, hashMatches.length);
+  const hashMenuOpen = hashTokenOpen && showCompletionMenu(hashQuery?.query ?? null, hashMatches.length, hashLoading);
 
-  // Fetch the session catalogue when the menu opens, once per component
-  // instance; the server caches its own scan.
+  // Load from the token, not the visible rows: a pasted #query needs the
+  // catalogue before it can have a match. Esc still dismisses that token.
   useEffect(() => {
-    if (!hashMenuOpen || hashSessions !== null || hashFetchingRef.current) return;
+    if (!hashTokenOpen || hashSessions !== null || hashFetchingRef.current) return;
     hashFetchingRef.current = true;
     setHashLoading(true);
     fetch("/api/sessions")
@@ -1273,7 +1275,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         hashFetchingRef.current = false;
         setHashLoading(false);
       });
-  }, [hashMenuOpen, hashSessions]);
+  }, [hashTokenOpen, hashSessions]);
 
   const applyHashCompletion = useCallback((session: SessionInfo) => {
     if (!hashQuery) return;
@@ -1726,7 +1728,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   // palette opens, so toggles made in the skills panel are reflected on the
   // next open. Failures degrade silently to the unannotated palette.
   useEffect(() => {
-    if (!slashMenuOpen || !cwd) return;
+    if (!slashTokenOpen || !cwd) return;
     const requestCwd = cwd;
     let cancelled = false;
     setSkillDormancyState({ cwd: requestCwd, values: {} });
@@ -1747,7 +1749,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     return () => {
       cancelled = true;
     };
-  }, [slashMenuOpen, cwd]);
+  }, [slashTokenOpen, cwd]);
 
   useEffect(() => {
     slashItemRefs.current.length = displayedSlashCommands.length;
@@ -2380,7 +2382,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                       <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-dim)", paddingTop: 1 }}>
                         {index + 1}
                       </span>
-                      <span style={{ minWidth: 0, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere" }}>
+                      <span style={{ minWidth: 0, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere", unicodeBidi: "plaintext", textAlign: "start" }}>
                         {item}
                       </span>
                     </button>

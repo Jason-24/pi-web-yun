@@ -19,7 +19,7 @@ test("the composer's column centres in the transcript's box, its scrollbar gutte
   // The minimap's room stays while it hides, so the box does not depend on
   // whether the transcript scrolls yet: a short session's column sat 18px
   // right of the composer's.
-  assert.match(chatWindow, /className="chat-minimap-gutter" style=\{\{ order: -1, width: CHAT_MINIMAP_WIDTH, flexShrink: 0, display: "flex" \}\}>\s*\{!pendingScrollRestore && \(/);
+  assert.match(chatWindow, /\{isMobile \? null : <div aria-hidden="true" className="chat-minimap-gutter" style=\{\{ order: -1, width: CHAT_MINIMAP_WIDTH, flexShrink: 0 \}\} \/>\}/);
 
   // ChatWindow measures that gutter onto its root, an ancestor of the composer.
   assert.match(chatWindow, /<div\s+ref=\{chatRootRef\}\s+className="chat-content /);
@@ -38,4 +38,13 @@ test("the composer's column centres in the transcript's box, its scrollbar gutte
 
   // The scroll-to-bottom button centres over the same column.
   assert.match(chatWindow, /left: isMobile \? 0 : CHAT_MINIMAP_WIDTH,\s*right: "var\(--chat-scrollbar, 0px\)",/);
+});
+
+test("the minimap's rail runs the chat's full height, beside the composer too (#2088)", () => {
+  // On the chat's root, not in the transcript's row: it reached only down to
+  // the composer, and the room the composer keeps beside it was empty.
+  assert.match(chatWindow, /const showsMinimapRail = !isMobile && !isEmptyNew;/);
+  assert.match(chatWindow, /\{showsMinimapRail && \(\s*<div className="chat-minimap-gutter" style=\{\{ position: "absolute", top: 0, left: 0, bottom: 0, display: "flex", width: CHAT_MINIMAP_WIDTH \}\}>\s*\{pendingScrollRestore \? null : \(\s*<ChatMinimap/);
+  // An extension's status shelf spans the chat's width: it starts after the left rail.
+  assert.match(chatWindow, /marginLeft: showsMinimapRail \? CHAT_MINIMAP_WIDTH : 0 \}\}>\s*<ExtensionStatusBar/);
 });

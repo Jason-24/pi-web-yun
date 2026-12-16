@@ -2,6 +2,7 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { useSurfaceTransition } from "@/hooks/useSurfaceTransition";
@@ -13,39 +14,31 @@ import { useSidebarPeek } from "@/hooks/useSidebarPeek";
 import { ChatWindow } from "./ChatWindow";
 import { ContextUsageIndicator } from "./ContextUsageIndicator";
 import { HomeView } from "./HomeView";
-import { ArchiveView } from "./ArchiveView";
 import type { ArchiveSnapshot } from "@/lib/session-archive";
 import { WorkspaceNavigation, WORKSPACE_VIEW_LABELS, type WorkspacePanel, type WorkspaceView } from "./WorkspaceNavigation";
 import { sessionDisplayTitle } from "@/lib/session-fork-name";
 import { listenForPanelEscape } from "@/lib/stacked-dialog";
 import { NewSessionContextBar, type NewSessionContextControl, type NewSessionContextBarHandle } from "./NewSessionContextBar";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
-import { FileViewer } from "./FileViewer";
 import { TabBar, type Tab } from "./TabBar";
 import { movePanelTab, orderPanelTabs, panelTabAfterClosing } from "@/lib/panel-tab-order";
 import { dropDeletedFileTabs, movedFilePath, updateKeptFileTabIds, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, type ParkedFileWorkspace } from "./file-tab-state";
-import { SettingsPanel } from "./SettingsPanel";
 import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
 import { LongLivedUiTab } from "./LongLivedUiTab";
 import { LONG_LIVED_UI_TAB_PREFIX, type LongLivedUiFeed, type LongLivedUiTab as LongLivedUiTabInfo } from "@/lib/long-lived-ui-feed";
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
 import { dropFileDrafts, endFileDraft, hasUnsavedFileDraft, moveFileDrafts } from "@/lib/file-drafts";
-
-import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
+import type { ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
-import { SystemPromptPanel } from "./SystemPromptPanel";
-import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { AgentMiniStrip } from "./AgentMiniStrip";
 import { SubagentList } from "./SubagentList";
-import { AgentSessionPanel } from "./AgentSessionPanel";
-import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
+import { AgentSessionPanel, sessionTitle } from "./AgentSessionPanel";
+import { DebugPanelBoundary } from "./DebugPanelBoundary";
 import { SessionOverview } from "./SessionOverview";
 import { PanelChanges, PanelTabSwitcher, PanelToolLauncher } from "./PanelTools";
 import { PANEL_CHANGES_ID, PANEL_FILES_ID, PANEL_LAUNCHER_ID, isFileWorkspaceTab, panelToolShortcut, workspaceShortcut, type PanelTool } from "@/lib/panel-tools";
 import { SessionChatPanel } from "./SessionChatPanel";
-import { SessionHistoryViewer } from "./SessionHistoryViewer";
 import { SessionExportButton } from "./SessionExportButton";
-import { TerminalPanel } from "./TerminalPanel";
 import { newTerminalTab, nextTerminalNumber, restoreTerminalTabs, terminalTabLabel, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
 import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state";
 import { useTheme } from "@/hooks/useTheme";
@@ -118,6 +111,18 @@ import { claimDoneChime } from "@/lib/done-chime";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
+
+// Lazy-load default-closed heavy panels (xterm, FileViewer, Settings, Debug, etc.)
+// so the initial `/` route avoids parsing and shipping their bundles until opened.
+const FileViewer = dynamic(() => import("./FileViewer").then((mod) => mod.FileViewer), { ssr: false });
+const SettingsPanel = dynamic(() => import("./SettingsPanel").then((mod) => mod.SettingsPanel), { ssr: false });
+const ProjectTrustDialog = dynamic(() => import("./ProjectTrustDialog").then((mod) => mod.ProjectTrustDialog), { ssr: false });
+const SystemPromptPanel = dynamic(() => import("./SystemPromptPanel").then((mod) => mod.SystemPromptPanel), { ssr: false });
+const ToolDefinitionsPanel = dynamic(() => import("./ToolDefinitionsPanel").then((mod) => mod.ToolDefinitionsPanel), { ssr: false });
+const DebugPanel = dynamic(() => import("./DebugPanel").then((mod) => mod.DebugPanel), { ssr: false });
+const TerminalPanel = dynamic(() => import("./TerminalPanel").then((mod) => mod.TerminalPanel), { ssr: false });
+const ArchiveView = dynamic(() => import("./ArchiveView").then((mod) => mod.ArchiveView), { ssr: false });
+const SessionHistoryViewer = dynamic(() => import("./SessionHistoryViewer").then((mod) => mod.SessionHistoryViewer), { ssr: false });
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 type AutoNameStatus =
@@ -3108,11 +3113,15 @@ export function AppShell() {
                   {sessionStats ? (() => {
                     const totalActiveMs = sessionStats.totalActiveMs ?? 0;
                     const ws = selectedSession;
-                    const sessionRows = [
+                    // A fork links back to its origin while that session still exists.
+                    const forkOriginId = ws?.relation?.kind === "fork" ? ws.relation.originSessionId : undefined;
+                    const forkParent = forkOriginId ? sessionCatalog.find((s) => s.id === forkOriginId) : undefined;
+                    const sessionRows: { label: string; value: string; copyField: SessionCopyField | null; onOpen?: () => void }[] = [
                        ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
                        { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
                        { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
                        ...(totalActiveMs > 0 ? [{ label: translate("session.totalActive"), value: formatActiveDuration(totalActiveMs), copyField: null }] : []),
+                       ...(forkParent ? [{ label: translate("session.forkedFrom"), value: sessionTitle(forkParent), copyField: null, onOpen: () => handleSelectSession(forkParent) }] : []),
                     ];
                     const projectRows = [
                       ...(ws ? [{ label: translate("session.projectDir"), value: ws.projectRoot ?? ws.cwd, copyField: "projectDir" as const }] : []),
@@ -3232,13 +3241,19 @@ export function AppShell() {
                           {sessionRows.map((row) => (
                             <div key={`session-info:${row.label}`} style={{ display: "contents" }}>
                               <div style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{row.label}</div>
-                              <div style={{
-                                color: "var(--text-muted)",
-                                minWidth: 0,
-                                overflowWrap: "anywhere",
-                                wordBreak: "break-word",
-                                whiteSpace: "normal",
-                              }}>{row.value}</div>
+                              {row.onOpen ? (
+                                <button type="button" className="session-info-link" onClick={row.onOpen}>
+                                  {row.value}
+                                </button>
+                              ) : (
+                                <div style={{
+                                  color: "var(--text-muted)",
+                                  minWidth: 0,
+                                  overflowWrap: "anywhere",
+                                  wordBreak: "break-word",
+                                  whiteSpace: "normal",
+                                }}>{row.value}</div>
+                              )}
                               <div>{row.copyField ? copyButton(row.copyField, row.value) : null}</div>
                             </div>
                           ))}
@@ -3489,7 +3504,7 @@ export function AppShell() {
           </div>
           {isWorkbenchDesktop && <button
             type="button"
-            className="file-panel-expand-button"
+            className="right-panel-header-button file-panel-expand-button"
             onClick={handleRightPanelExpandToggle}
             aria-controls="file-panel"
             aria-pressed={rightPanelReadingExpanded}

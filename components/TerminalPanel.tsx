@@ -7,6 +7,7 @@ import { terminalFontSize, useChatAppearance } from "@/hooks/useChatAppearance";
 import { useI18n } from "@/hooks/useI18n";
 import { setTerminalTheme, useTerminalTheme } from "@/hooks/useTerminalTheme";
 import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
+import { shortenPath } from "@/lib/display-path";
 import { readFontWeight } from "@/lib/font-preferences";
 import { createTerminalWriter, terminalRequest } from "@/lib/terminal-client";
 import { pageId, trackEventSource } from "@/lib/page-debug";
@@ -303,7 +304,7 @@ export function TerminalPanel({ tab, active, onNew, onRestart, onClosed, onClose
             title={t(`terminal.${status}`)}
           />
           {status === "connecting" && <span className="terminal-status-label">{t("terminal.connecting")}</span>}
-          <span title={cwd}><span>{cwd}</span></span>
+          <span title={cwd}><span>{shortenPath(cwd)}</span></span>
         </div>
         <div className="terminal-panel-actions">
           {status === "error" && (

@@ -36,6 +36,7 @@ const jiti = createJiti(import.meta.url, { alias: { "@": repository }, tsconfigP
 const { PUT } = await jiti.import("./route.ts");
 const { GET } = await jiti.import("../route.ts");
 const { allowFileRoot, getAllowedFileRoots } = await jiti.import("@/lib/file-access");
+const { invalidateModelRuntimeWithExtensions } = await jiti.import("@/lib/model-runtime");
 const { invalidateModelsCache } = await jiti.import("@/lib/models-cache");
 const { ProjectTrustStore } = await jiti.import("@earendil-works/pi-coding-agent");
 process.chdir(startupCwd);
@@ -144,4 +145,94 @@ test("an opened project can save before its first chat and still reports project
   assert.equal(refused.body.reason, "project-scope");
   assert.deepEqual(refused.body.keys, ["defaultThinkingLevel"]);
   assert.equal((await settings()).defaultThinkingLevel, "medium");
+});
+
+async function putDefault(body) {
+  return PUT(new Request("http://localhost/api/models/default", {
+    method: "PUT",
+    headers: { host: "localhost", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+}
+
+test("PUT /api/models/default skips runtime load for thinkingLevel and enforces project trust", async (t) => {
+  const fixtureRoot = await mkdtemp(join(tmpdir(), "pi-web-models-default-"));
+  const fixtureAgentDir = join(fixtureRoot, "agent");
+  const plainProject = join(fixtureRoot, "plain");
+  const shadowedProject = join(fixtureRoot, "shadowed");
+  const untrustedProject = join(fixtureRoot, "untrusted");
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const previousOffline = process.env.PI_OFFLINE;
+  const counterKey = "__piWebModelsDefaultCounter";
+  globalThis[counterKey] = 0;
+
+  process.env.PI_CODING_AGENT_DIR = fixtureAgentDir;
+  process.env.PI_OFFLINE = "1";
+  t.after(async () => {
+    delete globalThis[counterKey];
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    if (previousOffline === undefined) delete process.env.PI_OFFLINE;
+    else process.env.PI_OFFLINE = previousOffline;
+    invalidateModelRuntimeWithExtensions();
+    invalidateModelsCache();
+    await rm(fixtureRoot, { recursive: true, force: true });
+  });
+
+  await mkdir(join(fixtureAgentDir, "extensions"), { recursive: true });
+  await mkdir(plainProject, { recursive: true });
+  await mkdir(join(shadowedProject, ".pi"), { recursive: true });
+  await mkdir(join(untrustedProject, ".pi"), { recursive: true });
+  for (const dir of [plainProject, shadowedProject, untrustedProject]) allowFileRoot(dir);
+
+  await writeFile(join(fixtureAgentDir, "models.json"), JSON.stringify({
+    providers: {
+      acme: {
+        baseUrl: "https://example.invalid/v1",
+        apiKey: "sk-test",
+        api: "openai-completions",
+        models: [{ id: "one", name: "Acme One" }],
+      },
+    },
+  }));
+  await writeFile(join(fixtureAgentDir, "extensions", "counter.ts"), `
+export default function () {
+  (globalThis as any)[${JSON.stringify(counterKey)}] += 1;
+}
+`);
+  await writeFile(join(shadowedProject, ".pi", "settings.json"), JSON.stringify({
+    defaultThinkingLevel: "low",
+  }));
+  await writeFile(join(untrustedProject, ".pi", "settings.json"), JSON.stringify({
+    defaultThinkingLevel: "low",
+  }));
+  new ProjectTrustStore(fixtureAgentDir).set(shadowedProject, true);
+
+  invalidateModelRuntimeWithExtensions();
+
+  // Saving thinkingLevel alone must not load extensions.
+  const resThinking = await putDefault({ cwd: plainProject, thinkingLevel: "high" });
+  assert.equal(resThinking.status, 200);
+  assert.equal(globalThis[counterKey], 0, "saving thinkingLevel must not build a ModelRuntime");
+  const savedGlobal = JSON.parse(await readFile(join(fixtureAgentDir, "settings.json"), "utf8"));
+  assert.equal(savedGlobal.defaultThinkingLevel, "high");
+
+  // Trusted project setting shadows global defaultThinkingLevel -> 409 without building a runtime.
+  const resShadowed = await putDefault({ cwd: shadowedProject, thinkingLevel: "medium" });
+  assert.equal(resShadowed.status, 409);
+  assert.equal((await resShadowed.json()).reason, "project-scope");
+  assert.equal(globalThis[counterKey], 0);
+
+  // Untrusted project .pi/settings.json is ignored.
+  const resUntrusted = await putDefault({ cwd: untrustedProject, thinkingLevel: "medium" });
+  assert.equal(resUntrusted.status, 200);
+  assert.equal(globalThis[counterKey], 0);
+
+  // Saving defaultModel validates against visible models via the shared runtime once across folders.
+  const resModelA = await putDefault({ cwd: plainProject, provider: "acme", modelId: "one" });
+  assert.equal(resModelA.status, 200);
+  assert.equal(globalThis[counterKey], 1);
+  const resModelB = await putDefault({ cwd: untrustedProject, provider: "acme", modelId: "one" });
+  assert.equal(resModelB.status, 200);
+  assert.equal(globalThis[counterKey], 1, "second folder reuses the shared extension runtime");
 });

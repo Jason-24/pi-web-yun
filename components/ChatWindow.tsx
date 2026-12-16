@@ -662,20 +662,39 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [sentinel, visibleCount, historyCursor, hasEarlierMessages, session, loadOlderPage, sessionIdRef, scrollContainerRef]);
 
   // Keep the rendered window at least as large as what's loaded, so prepended
-  // (older) pages stay visible instead of being sliced off the top.
-  useEffect(() => {
+  // (older) pages stay visible instead of being sliced off the top. A layout
+  // effect: passive, the browser would paint the page standing at the top for a
+  // frame before the restore below pulled it back.
+  useLayoutEffect(() => {
     setVisibleCount((current) => Math.max(current, messages.length));
   }, [messages.length]);
 
   // After visibleCount increases (more messages prepended), restore the
-  // scroll position so the viewport doesn't jump.
-  useEffect(() => {
+  // scroll position so the viewport doesn't jump. Before paint: moving the
+  // scroll after the page has been painted is the jump itself.
+  useLayoutEffect(() => {
     if (prevScrollDistanceRef.current == null) return;
     const container = scrollContainerRef.current;
     if (!container) return;
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
   }, [visibleCount, scrollContainerRef]);
+
+  // While a page is in flight, follow the reader's own scrolling: re-capture
+  // the distance from the bottom, so the restore above holds what they are
+  // reading now, not the row that was at the top when the sentinel showed. Keyed
+  // on the sentinel (present whenever a restore can be pending), so the listener
+  // attaches once its container has rendered.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const track = () => {
+      if (prevScrollDistanceRef.current === null) return;
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    };
+    container.addEventListener("scroll", track, { passive: true });
+    return () => container.removeEventListener("scroll", track);
+  }, [sentinel, scrollContainerRef, session?.id]);
   // Session stats for the toolbar's usage and Session info.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
@@ -782,6 +801,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // content box is the gutter, fractional where zoom makes it so.
   const chatRootRef = useRef<HTMLDivElement | null>(null);
   const transcriptShown = !loading && !error && !isEmptyNew;
+  const showsMinimapRail = !isMobile && !isEmptyNew;
   useLayoutEffect(() => {
     const root = chatRootRef.current;
     const container = scrollContainerRef.current;
@@ -1400,19 +1420,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         </div>
-        {!isMobile && <div className="chat-minimap-gutter" style={{ order: -1, width: CHAT_MINIMAP_WIDTH, flexShrink: 0, display: "flex" }}>
-        {!pendingScrollRestore && (
-          <ChatMinimap
-            messages={messages}
-            getStreamingMessage={getStreamingMessage}
-            scrollContainer={scrollContainerRef}
-            messageRefs={messageRefs}
-            onRevealHistory={revealHistoryForMinimap}
-            turnsBefore={earlierTurnCount}
-            turnAnchors={turnAnchors}
-          />
-        )}
-        </div>}
+        {/* PI-YUN places the minimap rail on the left; keep its room while it
+            hides so the transcript and composer columns stay aligned (#1991). */}
+        {isMobile ? null : <div aria-hidden="true" className="chat-minimap-gutter" style={{ order: -1, width: CHAT_MINIMAP_WIDTH, flexShrink: 0 }} />}
         </>}
       </div>
 
@@ -1469,14 +1479,35 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           </div>
         )}
         {chatInputElement}
-        <ExtensionStatusBar
-          statuses={extensionStatuses}
-          widgets={extensionWidgets}
-          footer={extensionFooter}
-          onCommand={handleSend}
-          commandsDisabled={sessionBusy}
-        />
+        {/* The status shelf starts after the left minimap rail, as the composer does. */}
+        <div style={{ flexShrink: 0, minWidth: 0, marginLeft: showsMinimapRail ? CHAT_MINIMAP_WIDTH : 0 }}>
+          <ExtensionStatusBar
+            statuses={extensionStatuses}
+            widgets={extensionWidgets}
+            footer={extensionFooter}
+            onCommand={handleSend}
+            commandsDisabled={sessionBusy}
+          />
+        </div>
       </div>
+      {/* The minimap's rail runs the chat's full height on the left, beside the
+          composer as well as the transcript (#2088): the composer's left padding
+          and the transcript's spacer above keep its room. */}
+      {showsMinimapRail && (
+        <div className="chat-minimap-gutter" style={{ position: "absolute", top: 0, left: 0, bottom: 0, display: "flex", width: CHAT_MINIMAP_WIDTH }}>
+          {pendingScrollRestore ? null : (
+            <ChatMinimap
+              messages={messages}
+              getStreamingMessage={getStreamingMessage}
+              scrollContainer={scrollContainerRef}
+              messageRefs={messageRefs}
+              onRevealHistory={revealHistoryForMinimap}
+              turnsBefore={earlierTurnCount}
+              turnAnchors={turnAnchors}
+            />
+          )}
+        </div>
+      )}
       {isEmptyNew && <div className="min-h-0 flex-1" />}
       {forkPickerOpen && (
         <DirectoryPicker
@@ -1726,6 +1757,7 @@ function ExtensionDialog({
   // fit (a code block or table that would scroll sideways), so no extension has to ask
   // for room. The maximize button is the user's own override for this dialog (#947).
   const dialogRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [fitWidth, setFitWidth] = useState<number | null>(null);
   const [full, setFull] = useState(false);
@@ -1740,19 +1772,21 @@ function ExtensionDialog({
   useLayoutEffect(() => {
     if (collapsed) return;
     const dialog = dialogRef.current;
+    const title = titleRef.current;
     const body = bodyRef.current;
-    if (!dialog || !body) return;
+    if (!dialog || !title || !body) return;
     let disposed = false;
     const fit = () => {
       if (disposed) return;
-      const blocks = body.querySelectorAll<HTMLElement>("pre, .markdown-table-wrap");
+      // The title is Markdown too, and `select` has no message: its table or fence is often there.
+      const blocks = [title, body].flatMap((part) => Array.from(part.querySelectorAll<HTMLElement>("pre, .markdown-table-wrap")));
       if (blocks.length === 0) return;
       // Code fences wrap their long lines; measured unwrapped, they still widen
       // the dialog as far as the screen allows and wrap only past that. The
       // class is an attribute change, which the observer below does not watch.
-      body.classList.add("extension-dialog-measuring");
-      const overflows = Array.from(blocks, (block) => block.scrollWidth - block.clientWidth);
-      body.classList.remove("extension-dialog-measuring");
+      dialog.classList.add("extension-dialog-measuring");
+      const overflows = blocks.map((block) => block.scrollWidth - block.clientWidth);
+      dialog.classList.remove("extension-dialog-measuring");
       const needed = fitExtensionDialogWidth(dialog.offsetWidth, overflows);
       // Only ever grow: shrinking again would make the dialog jump while it is read.
       if (needed !== null) setFitWidth((prev) => (prev !== null && prev >= needed ? prev : needed));
@@ -1760,7 +1794,9 @@ function ExtensionDialog({
     fit();
     // Highlighted code replaces its plain fallback after the first paint, and a web
     // font can change glyph widths once it arrives.
+    // Not the whole dialog: its header's countdown changes every second.
     const mutations = new MutationObserver(fit);
+    mutations.observe(title, { childList: true, subtree: true, characterData: true });
     mutations.observe(body, { childList: true, subtree: true, characterData: true });
     void document.fonts?.ready.then(fit);
     return () => {
@@ -1891,9 +1927,12 @@ function ExtensionDialog({
       >
         <div style={{ flexShrink: 1, minHeight: 0, display: "flex", alignItems: "flex-start", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border)", maxHeight: "min(50vh, calc(var(--app-viewport-height, 100dvh) * 0.45))", overflowY: "auto" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            {/* Pi's TUI shows the title verbatim, newlines included; select/input have no
-                separate message field, so extensions put multi-line text here. */}
-            <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{stripAnsi(request.title)}</div>
+            {/* select/input/editor have no separate message field, so extensions put
+                multi-line text, tables and fences here. Markdown like the confirm message
+                and the options, with every line break and indent kept as pi's TUI shows them. */}
+            <div ref={titleRef} style={{ color: "var(--text)", overflowWrap: "anywhere" }}>
+              <MarkdownBody className="extension-dialog-title" keepTextLayout>{stripAnsi(request.title)}</MarkdownBody>
+            </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               <span>{t("chat.extensionRequest")}</span>
               <ExtensionWaitingCount count={waitingCount} />

@@ -40,7 +40,7 @@
 | **文件预览与 Git 差异** | 目录树浏览、拖拽上传、轻量文本编辑、Unified / Split Diff 查看与行级 `@` 引用；支持代码高亮、Markdown、KaTeX、Mermaid、SVG、PlantUML（按需确认渲染）、CSV/TSV、HTML 沙箱、PDF、DOCX 与多媒体预览。 |
 | **Git worktree 与终端** | 通过项目选择器创建或切换 Git worktree，同仓库会话自动归类；内置基于 `xterm.js` 与 `node-pty` 的交互式终端。详见 [worktree 指南](./docs/worktrees.zh-CN.md)。 |
 | **模型、MCP 与工具权限** | 图形化管理模型服务商、OAuth / API Key 凭据、默认模型、思考等级、工具预设（无 / 只读 / 默认 / 完整）、Code mode、MCP 服务、插件与技能。 |
-| **多端适配与外观** | 支持桌面与移动端 PWA 安装及 Web Push 完成通知；内置 14 套浅色、深色与高对比度主题（默认跟随系统），支持简体中文、繁体中文、英文与韩文界面。 |
+| **多端适配与外观** | 支持桌面与移动端 PWA 安装及 Web Push 完成通知；内置 14 套浅色、深色与高对比度主题（默认跟随系统），支持简体中文、繁体中文、英文、韩文与俄文界面。 |
 
 ## 快速开始
 
@@ -140,6 +140,7 @@ flowchart LR
 | **运行** | `PI_WEB_IDLE_TIMEOUT_MS` | 会话空闲自动关闭时间（毫秒，`0` 为禁用） | `600000` |
 | **运行** | `PI_WEB_SHUTDOWN_DEADLINE_MS` | 关闭时等待扩展处理的最长时间（毫秒） | `5000` |
 | **运行** | `PI_CODEMODE_MAX_WORKERS` | Code mode 脚本的并发 worker 上限 | `8` |
+| **目录** | `PI_WEB_WORKTREE_BASE_SUFFIX` | 新建 Git worktree 所在文件夹名后缀 | `-worktrees` |
 | **数据** | `PI_CODING_AGENT_DIR` | pi 配置、凭据与会话数据的存储目录 | `~/.pi/agent` |
 | **应用** | `PI_WEB_APP_NAME` | PWA 显示名称（修改后需重启服务） | `PI-YUN` |
 | **应用** | `PI_WEB_SKIP_VERSION_CHECK=1` | 禁用版本更新检查 | 未设置 |
@@ -292,7 +293,7 @@ npm run dev
 | [pi 插件使用指南](./docs/extensions.zh-CN.md) | 插件安装、配置与扩展界面兼容性 |
 | [Docker 指南](./docs/docker.md) | 镜像源码构建、Compose 与卷挂载说明 |
 | [终端说明](./docs/terminal.md) | 内置 PTY 终端行为与排障说明 |
-| [多语言说明](./docs/i18n.md) | 内置语言包（`en` / `zh-CN` / `zh-TW` / `ko`）与扩展方法 |
+| [多语言说明](./docs/i18n.md) | 内置语言包（`en` / `zh-CN` / `zh-TW` / `ko` / `ru`）与扩展方法 |
 | [HTTP/2 说明](./docs/http2.md) | 反向代理配置与 SSE 连接并发说明 |
 | [集成接口](./docs/integrations.md) | 下游事件、会话保活与网页卡片规范 |
 | [发布指南](./docs/release.md) | `pi-yun` 版本构建、npm 发布与标签流程 |

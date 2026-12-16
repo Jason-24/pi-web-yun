@@ -93,6 +93,7 @@ function PreviewHeading({
     <button
       type="button"
       className={styles.heading}
+      dir="auto"
       data-level={level}
       data-preview-heading-index={headingIndex ?? undefined}
       disabled={headingIndex === null || !onClick}
@@ -180,6 +181,7 @@ export const AssistantOutline = memo(function AssistantOutline({
             <button
               type="button"
               className={styles.paragraph}
+              dir="auto"
               onClick={onAnswerClick}
             >
               {children}

@@ -145,6 +145,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   line-clamp: 1;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 .assistant {
   position: relative;
@@ -193,7 +195,7 @@ ol.list { list-style: decimal; }
   font-weight: 400;
   line-height: 18px;
   overflow: hidden;
-  text-align: left;
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
