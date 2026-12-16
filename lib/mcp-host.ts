@@ -245,8 +245,12 @@ export function watchConnection(transport: ObservedTransport, done: (outcome: "r
       } else if (message.id !== undefined && message.method === "server/discover") {
         discoverIds.add(message.id);
       } else if (message.id === undefined && message.method === "notifications/initialized") {
-        initialized = true;
-        check();
+        // The SDK awaits this write before registering resource tools. With no
+        // tools/list to wait for, a slow stdio write can outlast the first check.
+        return send(message).then(() => {
+          initialized = true;
+          check();
+        });
       }
     }
     return send(message);
