@@ -4,7 +4,7 @@ import { access, lstat } from "fs/promises";
 import { basename, dirname, join, normalize, resolve } from "path";
 import { promisify } from "util";
 import { allowFileRoot } from "./allowed-roots";
-import { projectGitEnvironment } from "./git-environment";
+import { projectGitEnvironment, readOnlyGitEnvironment } from "./git-environment";
 import { samePath, toNativePath } from "./paths";
 import { errorMessage } from "./errors";
 
@@ -57,13 +57,21 @@ export function invalidateProjectCache(): void {
   globalThis.__piProjectRefresh?.clear();
 }
 
-async function git(cwd: string, args: string[], timeoutMs = 10_000): Promise<string> {
+const PROJECT_RESOLVE_TIMEOUT_MS = 3_000;
+
+async function git(
+  cwd: string,
+  args: string[],
+  timeoutMs = 10_000,
+  env: NodeJS.ProcessEnv = projectGitEnvironment(),
+): Promise<string> {
   const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
     timeout: timeoutMs,
     maxBuffer: 1024 * 1024,
+    windowsHide: true,
     // Pin the message locale so error-text matching (e.g. the dirty-worktree
     // detection in the DELETE route) works regardless of system language.
-    env: projectGitEnvironment(),
+    env,
   });
   return stdout.trim();
 }
@@ -131,6 +139,32 @@ const projectFallback = (cwd: string): ProjectInfo => ({
 
 function pathExists(filePath: string): Promise<boolean> {
   return access(filePath).then(() => true, () => false);
+}
+
+/**
+ * Cheap pre-check matching git's upward discovery (`setup_git_directory_gently`):
+ * a directory with no `.git` entry or bare-repo markers (`HEAD`, `objects`, `refs`)
+ * anywhere in its ancestor chain cannot be inside a repository unless `GIT_DIR` or
+ * `GIT_WORK_TREE` redirects discovery. Skipping `git rev-parse` for plain folders
+ * avoids ~180-500 ms Windows `git.exe` spawns per non-git project during cold startup.
+ */
+async function mayBeInsideGitRepo(cwd: string): Promise<boolean> {
+  if (process.env.GIT_DIR || process.env.GIT_WORK_TREE) return true;
+  // Follow symlinks first: `git -C <cwd>` chdirs into the real directory before walking upward.
+  let dir = resolve(await realPathOrSelfAsync(cwd));
+  for (;;) {
+    if (await pathExists(join(dir, ".git"))) return true;
+    if (
+      await pathExists(join(dir, "HEAD"))
+      && await pathExists(join(dir, "objects"))
+      && await pathExists(join(dir, "refs"))
+    ) {
+      return true;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
 }
 
 // Match realPathOrSelf(): Windows expands 8.3 aliases through the native API;
@@ -261,10 +295,18 @@ async function resolveProjectUncached(cwd: string): Promise<ProjectInfo> {
     if (!await pathExists(cwd)) {
       return (await inferRemovedWorktreeAsync(cwd)) ?? projectFallback(cwd);
     }
-    const out = await git(cwd, [
-      "rev-parse", "--git-common-dir", "--absolute-git-dir", "--show-toplevel",
-      "--abbrev-ref", "HEAD",
-    ]);
+    if (!await mayBeInsideGitRepo(cwd)) {
+      return (await inferRemovedWorktreeAsync(cwd)) ?? projectFallback(cwd);
+    }
+    const out = await git(
+      cwd,
+      [
+        "rev-parse", "--git-common-dir", "--absolute-git-dir", "--show-toplevel",
+        "--abbrev-ref", "HEAD",
+      ],
+      PROJECT_RESOLVE_TIMEOUT_MS,
+      readOnlyGitEnvironment(),
+    );
     const [commonDirRaw, gitDirRaw, toplevelRaw, ref] = out.split("\n").map((l) => l.trim());
     // Only the first three lines are paths — `ref` is a branch name and must
     // keep its forward slashes (`feature/foo`).

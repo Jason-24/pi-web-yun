@@ -669,18 +669,20 @@ export async function listSessionsIncremental(
 	}
 	for (const pathKey of stale) index.delete(pathKey);
 
-	const fingerprints = await Promise.all(
-		files.map(async (filePath) => {
+	const fingerprints: Array<{ filePath: string; fp: Fingerprint | null }> = new Array(files.length);
+	await runPool(
+		files.map((filePath, index) => ({ filePath, index })),
+		async ({ filePath, index }) => {
 			try {
 				const s = await stat(filePath);
-				return {
+				fingerprints[index] = {
 					filePath,
-					fp: { size: s.size, mtimeMs: s.mtimeMs } as Fingerprint,
+					fp: { size: s.size, mtimeMs: s.mtimeMs },
 				};
 			} catch {
-				return { filePath, fp: null as Fingerprint | null };
+				fingerprints[index] = { filePath, fp: null };
 			}
-		}),
+		},
 	);
 
 	const deferred: Array<{ filePath: string; fp: Fingerprint; resultIndex: number }> = [];

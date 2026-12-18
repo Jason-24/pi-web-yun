@@ -16,6 +16,8 @@ const os = require("os");
 const path = require("path");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { fileURLToPath } = require("url");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { directHttpGet } = require("./direct-http");
 
 // pi's getAgentDir(): PI_CODING_AGENT_DIR with `~` expanded, else ~/.pi/agent.
 function getAgentDir(env = process.env, home = os.homedir()) {
@@ -130,15 +132,19 @@ function canConnect(url, timeoutMs) {
 // its event loop (#1584). A timeout alone may be a slow refusal (Windows
 // retries a refused loopback connect for about 2 s), an unreachable address or
 // a stuck name lookup, and `stop` must not then act on a recycled pid.
-async function isServerAnswering(url, fetchImpl = fetch, timeoutMs = 2_000, connects = canConnect) {
-  let response;
+async function isServerAnswering(url, fetchImpl, timeoutMs = 2_000, connects = canConnect) {
+  const signal = AbortSignal.timeout(timeoutMs);
   try {
-    response = await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+    if (fetchImpl) {
+      const response = await fetchImpl(url, { redirect: "manual", signal });
+      await response.body?.cancel().catch(() => {});
+    } else {
+      await directHttpGet(url, { signal, followRedirects: false, drainBody: false });
+    }
+    return true;
   } catch (error) {
     return error?.name === "TimeoutError" && await connects(url, timeoutMs);
   }
-  await response.body?.cancel().catch(() => {});
-  return true;
 }
 
 function isValidPid(pid) {

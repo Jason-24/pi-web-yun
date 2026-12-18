@@ -162,6 +162,7 @@ function startServer({ port, hostname, openBrowser }) {
   });
 
   let serverReady = false;
+  let readyTail = "";
   const url = getOpenUrl(hostname, port);
   // Next.js repeats the `-H` value in its own "Network:" line, which a wildcard
   // bind makes unusable; name the interfaces and their addresses instead.
@@ -170,13 +171,17 @@ function startServer({ port, hostname, openBrowser }) {
   child.stdout.on("data", (chunk) => {
     const text = chunk.toString();
     process.stdout.write(text);
-    if (!serverReady && text.includes("Ready")) {
-      serverReady = true;
-      if (reachable) process.stdout.write(`${reachable}\n`);
-      // The record needs no wait: status, stop and open list a record only
-      // once its URL answers. The browser waits for the first page.
-      if (port !== "0") runRecord.markReady();
-      if (openBrowser) openWhenServing({ hostname, port, url });
+    if (!serverReady) {
+      // Keep a short rolling tail so "Ready" split across stdout chunks is never missed.
+      readyTail = (readyTail + text).slice(-64);
+      if (readyTail.includes("Ready")) {
+        serverReady = true;
+        if (reachable) process.stdout.write(`${reachable}\n`);
+        // The record needs no wait: status, stop and open list a record only
+        // once its URL answers. The browser waits for the first page.
+        if (port !== "0") runRecord.markReady();
+        if (openBrowser) openWhenServing({ hostname, port, url });
+      }
     }
   });
 }

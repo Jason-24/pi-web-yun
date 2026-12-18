@@ -176,12 +176,22 @@ function readSessionRelationEntries(filePath: string): SessionEntry[] {
   ];
 }
 
+const PROJECT_RESOLVE_CONCURRENCY = 6;
+
 export async function attachSessionProjectInfo(sessions: SessionInfo[]): Promise<SessionInfo[]> {
   const uniqueCwds = [...new Set(sessions.map((s) => s.cwd).filter(Boolean))];
   const projectByCwd = new Map<string, ProjectInfo>();
-  await Promise.all(uniqueCwds.map(async (cwd) => {
-    projectByCwd.set(cwd, await resolveProject(cwd));
-  }));
+  let next = 0;
+  const workers = Array.from(
+    { length: Math.min(PROJECT_RESOLVE_CONCURRENCY, uniqueCwds.length) },
+    async () => {
+      while (next < uniqueCwds.length) {
+        const cwd = uniqueCwds[next++];
+        projectByCwd.set(cwd, await resolveProject(cwd));
+      }
+    },
+  );
+  await Promise.all(workers);
 
   return sessions.map((session) => {
     const project = session.cwd ? projectByCwd.get(session.cwd) : undefined;

@@ -9,12 +9,14 @@ import styles from "./AppUpdateButton.module.css";
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0";
 const PI_VERSION = process.env.NEXT_PUBLIC_PI_VERSION ?? "unknown";
 const PACKAGE_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? "pi-yun";
+const INITIAL_CHECK_DELAY_MS = 1_500;
 const RECHECK_MS = 12 * 60 * 60 * 1000;
 
 export function AppUpdateButton({ mobile }: { mobile: boolean }) {
   const { t } = useI18n();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const requestRef = useRef<AbortController | null>(null);
+  const initialTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastCheckRef = useRef(0);
   const [anchor, setAnchor] = useState<SidebarMenuAnchor | null>(null);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
@@ -22,6 +24,10 @@ export function AppUpdateButton({ mobile }: { mobile: boolean }) {
   const [failed, setFailed] = useState(false);
 
   const check = useCallback(async () => {
+    if (initialTimerRef.current) {
+      clearTimeout(initialTimerRef.current);
+      initialTimerRef.current = null;
+    }
     if (requestRef.current) return;
     const controller = new AbortController();
     requestRef.current = controller;
@@ -47,7 +53,12 @@ export function AppUpdateButton({ mobile }: { mobile: boolean }) {
   }, []);
 
   useEffect(() => {
-    void check();
+    // Wait briefly so initial session/model API requests are not competing with
+    // an external npm registry lookup for the browser's 6 HTTP/1.1 sockets.
+    initialTimerRef.current = setTimeout(() => {
+      initialTimerRef.current = null;
+      void check();
+    }, INITIAL_CHECK_DELAY_MS);
     const recheck = () => {
       if (!document.hidden && Date.now() - lastCheckRef.current >= RECHECK_MS) void check();
     };
@@ -55,6 +66,10 @@ export function AppUpdateButton({ mobile }: { mobile: boolean }) {
     document.addEventListener("visibilitychange", recheck);
     const timer = setInterval(recheck, RECHECK_MS);
     return () => {
+      if (initialTimerRef.current) {
+        clearTimeout(initialTimerRef.current);
+        initialTimerRef.current = null;
+      }
       requestRef.current?.abort();
       requestRef.current = null;
       clearInterval(timer);

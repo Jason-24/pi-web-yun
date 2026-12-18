@@ -3,6 +3,8 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { spawn } = require("child_process");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
+const { directHttpGet } = require("./direct-http");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { getOpenUrl } = require("./run-records");
 
 // Next.js prints "Ready" before it has loaded its request handlers, and the
@@ -47,16 +49,20 @@ function openInBrowser(url, platform = process.platform) {
 // the page the browser lands on, and the proxy sends that redirect while the
 // pi SDK import is still running.
 async function waitForFirstPage(url, {
-  fetchImpl = fetch,
+  fetchImpl,
   timeoutMs = FIRST_PAGE_TIMEOUT_MS,
   retryMs = FIRST_PAGE_RETRY_MS,
 } = {}) {
   const deadline = AbortSignal.timeout(timeoutMs);
   while (!deadline.aborted) {
     try {
-      const response = await fetchImpl(url, { signal: deadline });
-      // The page has rendered once its body has arrived, not its headers.
-      await response.arrayBuffer();
+      if (fetchImpl) {
+        const response = await fetchImpl(url, { signal: deadline });
+        // The page has rendered once its body has arrived, not its headers.
+        await response.arrayBuffer();
+      } else {
+        await directHttpGet(url, { signal: deadline, followRedirects: true, drainBody: true });
+      }
       return true;
     } catch {
       if (!deadline.aborted) await new Promise((resolve) => setTimeout(resolve, retryMs));
