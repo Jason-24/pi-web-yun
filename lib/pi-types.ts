@@ -8,6 +8,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage as PiAgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import type { GuardedStreamRuntime } from "./context-max-tokens";
 
 export interface BashResultLike {
   output: string;
@@ -163,6 +164,7 @@ export interface AgentSessionLike {
     getModel: (provider: string, modelId: string) => ModelLike | undefined;
     refresh: (options?: { allowNetwork?: boolean; providers?: string[]; signal?: AbortSignal }) => Promise<unknown>;
     getAvailableSnapshot?: () => readonly { provider: string }[];
+    streamSimple?: GuardedStreamRuntime["streamSimple"];
   };
   readonly scopedModels?: readonly { model: { provider: string } }[];
   readonly sessionManager: SessionManager;

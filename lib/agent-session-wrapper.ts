@@ -47,6 +47,7 @@ import { collectStartupIssues, extensionErrorMessage, limitStartupNotices, type 
 import { collectLiveAssistantNotices, readNoticeSettings, shownNotices, withSessionPrices } from "./transcript-notices-server";
 import { readSessionToolSelection } from "./session-tool-selection";
 import { ExtensionUiHost } from "./extension-ui-host";
+import { installSafeMaxTokensGuard } from "./context-max-tokens";
 import { recordSessionClosed } from "./rpc-session-lifecycle";
 
 // AgentSessionWrapper: one pi AgentSession as pi-web runs it (commands, events,
@@ -475,6 +476,12 @@ export class AgentSessionWrapper {
     this.builtOnThinkingLevel = inner.agent?.state?.thinkingLevel;
     this.startupNotices = options.startupIssues ? [] : null;
     for (const issue of options.startupIssues ?? []) this.notifyIssue(issue);
+
+    // Guard ModelRuntime.streamSimple against input + max_tokens > contextWindow 400s
+    // (compaction, branch summaries, CJK/code prompts on models where maxTokens ≈ contextWindow).
+    if (inner.modelRuntime?.streamSimple) {
+      installSafeMaxTokensGuard(inner.modelRuntime as { streamSimple: NonNullable<AgentSessionLike["modelRuntime"]["streamSimple"]> });
+    }
 
     // An extension's ctx.compact() calls the public SDK method, and its onComplete may
     // start the next turn. Observe the call itself: agent_settled and the interrupted
