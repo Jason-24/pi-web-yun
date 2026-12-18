@@ -111,6 +111,8 @@ export interface SkillsResponse {
   skills: SkillInfo[];
   diagnostics: ResourceDiagnostic[];
   projectResourcesLoaded: boolean;
+  /** Fresh trust status for `cwd`, so Settings › Skills can sync the page when project skills appear. */
+  projectTrust?: ProjectTrustStatus;
 }
 
 export interface SkillContentResponse {

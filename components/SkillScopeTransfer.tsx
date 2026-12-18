@@ -2,10 +2,15 @@
 
 import { useId, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import type { SkillInfo } from "@/lib/api-types";
+import type { ProjectTrustStatus, SkillInfo } from "@/lib/api-types";
 import { ConfigButton } from "./SettingsUi";
 
-export interface SkillTransferResult { targetPath: string; undoToken: string; mode: "move" | "copy"; }
+export interface SkillTransferResult {
+  targetPath: string;
+  undoToken: string;
+  mode: "move" | "copy";
+  trust?: ProjectTrustStatus;
+}
 interface Preview { targetPath: string; targetScope: "project" | "global"; }
 
 export function SkillScopeTransfer({ skill, cwd, projectResourcesLoaded, busy, onBusy, onApplied }: {

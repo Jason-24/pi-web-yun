@@ -63,7 +63,7 @@ export function buildSkillUpdateArgs(install: SkillInstallInfo): string[] {
     "--agent",
     "pi",
   ];
-  if (install.scope === "global") args.push("-g");
+  args.push(install.scope === "global" ? "-g" : "-p");
   return args;
 }
 

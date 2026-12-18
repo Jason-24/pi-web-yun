@@ -12,7 +12,7 @@ import type {
   SkillUpdateResult,
   ProjectTrustStatus,
 } from "@/lib/api-types";
-import { shortenPath } from "@/lib/display-path";
+import { displayPathWithin, shortenPath } from "@/lib/display-path";
 import { parseFrontmatter } from "@/lib/frontmatter";
 import {
   getLastSettingsSelection,
@@ -29,6 +29,7 @@ import {
   ConfigEmptyState,
   ConfigField,
   ConfigFooter,
+  ConfigFooterStatus,
   ConfigListAction,
   ConfigPanelShell,
   ConfigSaveTarget,
@@ -100,6 +101,26 @@ export function applySkillToggleResults<
 /** What a refused toggle shows: a read-only file in the page's language, any other refusal as the route words it. */
 export function skillToggleError(result: Pick<SkillToggleResult, "error" | "code">, t: Translate): string | undefined {
   return result.code === "read_only" ? t("skills.readOnly") : result.error;
+}
+
+/**
+ * One line of the footer's diagnostics, worded as the Plugins panel words its
+ * own. A name collision's `path` is the file pi skipped, with nothing wrong in
+ * it, so that line names both copies: the one kept and the one skipped.
+ */
+export function skillDiagnosticText(
+  { type, message, path, collision }: SkillsResponse["diagnostics"][number],
+  cwd: string,
+  t: Translate,
+): string {
+  if (collision) {
+    return t("skills.nameCollision", {
+      name: collision.name,
+      kept: displayPathWithin(collision.winnerPath, cwd),
+      skipped: displayPathWithin(collision.loserPath, cwd),
+    });
+  }
+  return `${type}: ${path ? `${displayPathWithin(path, cwd)}: ` : ""}${message}`;
 }
 
 function updateKey(skill: Skill): string | null {
@@ -382,7 +403,7 @@ function AddSkillPanel({
   cwd: string;
   installedPackages: Record<SkillInstallScope, ReadonlySet<string>>;
   projectResourcesLoaded: boolean;
-  onInstalled: () => void;
+  onInstalled: (trust?: ProjectTrustStatus) => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -441,15 +462,16 @@ function AddSkillPanel({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ package: pkg, scope, cwd }),
         });
-        const d = (await res.json()) as { success?: boolean; error?: string };
+        const d = (await res.json()) as { success?: boolean; error?: string; trust?: ProjectTrustStatus };
         if (!res.ok || d.error) {
+          if (d.trust) onInstalled(d.trust);
           setInstallError(d.error ?? `HTTP ${res.status}`);
           return;
         }
         setNewlyInstalledPkgs((prev) =>
           new Set(prev).add(`${scope}:${pkg}`),
         );
-        onInstalled();
+        onInstalled(d.trust);
       } catch (e) {
         setInstallError(String(e));
       } finally {
@@ -660,6 +682,7 @@ export function SkillsConfig({
   embedded = false,
   trust,
   onTrustProject,
+  onProjectTrustChanged,
 }: {
   cwd: string;
   onClose: () => void;
@@ -667,6 +690,8 @@ export function SkillsConfig({
   /** The page's trust status for `cwd`; a new decision loads the list again. */
   trust?: ProjectTrustStatus | null;
   onTrustProject?: () => void;
+  /** Hands the page `cwd`'s fresh trust when project skills appear or are installed. */
+  onProjectTrustChanged?: (cwd: string, status: ProjectTrustStatus) => void;
 }) {
   const { t } = useI18n();
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -687,6 +712,7 @@ export function SkillsConfig({
   const [updatingSkill, setUpdatingSkill] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [projectResourcesLoaded, setProjectResourcesLoaded] = useState(true);
+  const [observedTrust, setObservedTrust] = useState<ProjectTrustStatus | null>(null);
   const [diagnostics, setDiagnostics] = useState<NonNullable<SkillsResponse["diagnostics"]>>([]);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -701,16 +727,28 @@ export function SkillsConfig({
   }, [undoTransfer]);
   useEffect(() => { setUndoTransfer(null); setRemoveError(null); setRemoveDetails(null); }, [cwd]);
 
+  const trustKey = projectTrustReloadKey(trust);
+  const loadedTrustKeyRef = useRef(trustKey);
+  const syncProjectTrust = useCallback((next?: ProjectTrustStatus | null) => {
+    if (!next) return;
+    const nextKey = projectTrustReloadKey(next);
+    if (nextKey === loadedTrustKeyRef.current) return;
+    loadedTrustKeyRef.current = nextKey;
+    setObservedTrust(next);
+    onProjectTrustChanged?.(cwd, next);
+  }, [cwd, onProjectTrustChanged]);
+
   const loadSkills = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/skills?cwd=${encodeURIComponent(cwd)}&management=1`);
+      const res = await fetch(`/api/skills?cwd=${encodeURIComponent(cwd)}&management=1`, { cache: "no-store" });
       const d = await readJsonOrThrow<Partial<SkillsResponse>>(res);
       const list = d.skills ?? [];
       setSkills(list);
       setDiagnostics(d.diagnostics ?? []);
       setProjectResourcesLoaded(d.projectResourcesLoaded ?? true);
+      syncProjectTrust(d.projectTrust);
       setSelected((current) => {
         if (current && list.some((skill) => skill.filePath === current)) return current;
         const initialSkill = list.find((skill) => !skill.disableModelInvocation) ?? list[0];
@@ -723,11 +761,12 @@ export function SkillsConfig({
     } finally {
       setLoading(false);
     }
-  }, [cwd]);
+  }, [cwd, syncProjectTrust]);
 
   useEffect(() => {
     setUpdateStatuses({});
     setUpdateError(null);
+    setObservedTrust(null);
     void loadSkills();
   }, [cwd]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -735,11 +774,10 @@ export function SkillsConfig({
   // this section stays mounted (hidden) in Settings: trusting from Settings ›
   // MCP. A new decision loads the list again in place, keeping the selection and
   // any update checks; the first load is the effect above.
-  const trustKey = projectTrustReloadKey(trust);
-  const loadedTrustKeyRef = useRef(trustKey);
   useEffect(() => {
     if (loadedTrustKeyRef.current === trustKey) return;
     loadedTrustKeyRef.current = trustKey;
+    setObservedTrust(null);
     void loadSkills();
   }, [trustKey, loadSkills]);
 
@@ -947,6 +985,7 @@ export function SkillsConfig({
   };
 
   const transferApplied = async (result: SkillTransferResult, skill: Skill) => {
+    syncProjectTrust(result.trust);
     await loadSkills();
     setSelected(result.targetPath);
     setUpdateStatuses({});
@@ -960,11 +999,12 @@ export function SkillsConfig({
     setTransferBusy(true);
     try {
       const response = await fetch("/api/skills/transfer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "undo", cwd, undoToken: undoTransfer.token }) });
-      const data = await response.json() as { code?: string; targetPath?: string };
+      const data = await response.json() as { code?: string; targetPath?: string; trust?: ProjectTrustStatus };
       if (!response.ok) {
         const known = ["conflict", "undo-expired", "undo-changed", "project-untrusted"] as const;
         throw new Error(t(`skills.transfer.error.${known.find(code => code === data.code) ?? "failed"}`));
       }
+      syncProjectTrust(data.trust);
       await loadSkills();
       setSelected(data.targetPath ?? null);
       setUndoTransfer(null);
@@ -976,6 +1016,7 @@ export function SkillsConfig({
   };
 
   const bulkBusy = loading || toggling.size > 0 || updatingSkill !== null || removing || transferBusy;
+  const effectiveTrust = observedTrust ?? trust;
 
   return (
     <div className="skills-panel">
@@ -984,7 +1025,7 @@ export function SkillsConfig({
         {!projectResourcesLoaded && <ConfigTrustNotice
           message={t("trust.skillsNotLoaded")}
           trustLabel={t("mcp.trust.trustButton")}
-          onTrust={trust?.requiresTrust && !trust.trusted ? onTrustProject : undefined}
+          onTrust={effectiveTrust?.requiresTrust && !effectiveTrust.trusted ? onTrustProject : undefined}
         />}
         {removeError && <div className={`skills-notice ${removeSuccessful ? "skills-noticeSuccess" : "skills-noticeWarning"}`} role={removeSuccessful ? "status" : "alert"}>
           <span className="skills-noticeIcon" aria-hidden="true">{removeSuccessful ? "✓" : "!"}</span>
@@ -1128,7 +1169,8 @@ export function SkillsConfig({
                       .map((skill) => skill.install!.package),
                   ),
                 }}
-                onInstalled={() => {
+                onInstalled={(nextTrust) => {
+                  syncProjectTrust(nextTrust);
                   void loadSkills();
                 }}
               />
@@ -1174,7 +1216,7 @@ export function SkillsConfig({
         <ConfigFooter status={
             Object.values(updateStatuses).filter(
               (status) => status.state === "update-available",
-            ).length > 0 && (
+            ).length > 0 ? (
               <span style={{ fontSize: 12, color: "var(--warning)" }}>
                 {
                   Object.values(updateStatuses).filter(
@@ -1187,6 +1229,14 @@ export function SkillsConfig({
                    ? t("i18n.update")
                    : t("i18n.updates")}
               </span>
+            ) : diagnostics.length > 0 && (
+              <ConfigFooterStatus
+                tone={diagnostics.some((d) => d.type === "error") ? "error" : "warning"}
+                summary={diagnostics.length === 1
+                  ? t("plugins.diagnostic")
+                  : t("plugins.diagnostics", { count: diagnostics.length })}
+                details={diagnostics.map((d) => skillDiagnosticText(d, cwd, t))}
+              />
             )}
         >
           {!embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>}
