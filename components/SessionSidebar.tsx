@@ -253,6 +253,7 @@ interface Props {
   archiveActive?: boolean;
   onArchiveStateChange?: (snapshot: ArchiveSnapshot) => void;
   fileExplorerTarget?: HTMLElement | null;
+  fileDockVisible?: boolean;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, isRestore?: boolean, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => void;
   /** The row menu's "Insert into chat": the session joins the open composer as a chip. */
@@ -308,6 +309,13 @@ interface Props {
   }) => void;
   onSessionsChange?: (sessions: SessionInfo[]) => void;
   onRemovedProjectsChange?: (projects: SessionUiState["removedProjects"]) => void;
+  /**
+   * Whether the sidebar is on screen (`sidebarOpen` in AppShell). A closed one
+   * still mounts everything — its rows and the file explorer keep their state for
+   * the next open — but nothing on it is read: the tree stops its clock, and CSS
+   * stops rendering the panel once it has finished closing (`sidebar-settled`).
+   */
+  visible?: boolean;
 }
 
 /**
@@ -334,6 +342,8 @@ export interface SessionSidebarControl {
   openFolderForNewSession(onPicked: (target: NewSessionTarget) => void, returnFocusTo: HTMLElement | null): void;
   /** "Use default directory": today's ~/pi-cwd folder, validated as the folder picker's, goes to `onPicked`. */
   openDefaultDirectoryForNewSession(onPicked: (target: NewSessionTarget) => void): void;
+  /** The no-project page's "Starter project": ~/pi-cwd/starter, created if missing, validated as above. */
+  openStarterProjectForNewSession(onPicked: (target: NewSessionTarget) => void): void;
   /** Lists the worktrees of the sidebar's cwd again (the composer's worktree menu opening). */
   refreshWorktrees(): void;
   /** Creates a worktree of `project` and lists it at once; the caller starts the session in it. */
@@ -557,7 +567,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
 
 export { sameIdsOr };
 
-export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchiveStateChange, fileExplorerTarget, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange, onRemovedProjectsChange }: Props) {
+export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchiveStateChange, fileExplorerTarget, fileDockVisible = true, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange, onRemovedProjectsChange, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
@@ -782,6 +792,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     openForNewSession: openFolderForNewSession,
     openDefaultDirectory,
     openDefaultDirectoryForNewSession,
+    openStarterProjectForNewSession,
     cancel: cancelCustomPath,
     rememberProject,
     rememberCustomPath,
@@ -1138,9 +1149,16 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     });
   }, [selectedSessionId, readIfSeen]);
 
+  // The workbench docks the explorer outside the sidebar. Defer refreshes
+  // only while the surface that actually contains the explorer is hidden.
+  const explorerVisible = filesDocked ? fileDockVisible : visible;
+  const explorerKeySeenRef = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (explorerRefreshKey !== undefined) setExplorerKey((k) => k + 1);
-  }, [explorerRefreshKey]);
+    if (explorerRefreshKey === undefined || !explorerVisible) return;
+    if (explorerKeySeenRef.current === explorerRefreshKey) return;
+    explorerKeySeenRef.current = explorerRefreshKey;
+    setExplorerKey((k) => k + 1);
+  }, [explorerRefreshKey, explorerVisible]);
 
   useEffect(() => {
     fetch("/api/home").then((r) => r.json()).then((d: { home?: string }) => {
@@ -1348,9 +1366,10 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     focusSessionSearch: () => focusSessionSearchRef.current(),
     openFolderForNewSession,
     openDefaultDirectoryForNewSession,
+    openStarterProjectForNewSession,
     refreshWorktrees: reloadWorktrees,
     createWorktree,
-  }), [createWorktree, openDefaultDirectoryForNewSession, openFolderForNewSession, reloadWorktrees, refreshUiState, rememberOpenedProject]);
+  }), [createWorktree, openDefaultDirectoryForNewSession, openFolderForNewSession, openStarterProjectForNewSession, reloadWorktrees, refreshUiState, rememberOpenedProject]);
 
   // Where the "+" buttons start: the sidebar's cwd, or its project's root
   // once the cwd is known to be a removed worktree, its folder gone (#1875)
@@ -2657,6 +2676,9 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
     layout: treeLayout,
     loading: treeLoading,
     error,
+    // A closed sidebar's trees keep their rows (the next open shows them) but stop
+    // their clocks; see SessionTreeProps.visible.
+    visible,
     renamingRootId,
     renamingProjectKey,
     confirmDeleteRootId,

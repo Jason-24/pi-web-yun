@@ -15,9 +15,11 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, isSubagentToolDetails, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
+import { restoreHistoryUploads } from "@/lib/composer-images";
 import { stripAnsi } from "@/lib/ansi";
 import { sliceText } from "@/lib/text-cut";
 import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
+import { formatStepStart, toolCallStartTimes } from "@/lib/step-start";
 import { toolClockMs, type ToolClock, type ToolClocks } from "@/lib/tool-clock";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
 import { editPreviewFile } from "@/lib/edit-preview";
@@ -461,6 +463,28 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   const copyTarget = commandText ?? content;
   const editTarget = commandText ? replaceUserMessageText(message, commandText) : message;
 
+  const restoreRequest = useRef<AbortController | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  useEffect(() => () => { restoreRequest.current?.abort(); }, [entryId, forkEntryId]);
+  async function withUploads(action: (restored: UserMessage) => void) {
+    if (!imageBlocks.some(img => "source" in img && typeof img.source.uploadBytes === "number")) return action(editTarget);
+    if (restoreRequest.current) return;
+    const controller = new AbortController();
+    restoreRequest.current = controller;
+    setRestoring(true);
+    setRestoreFailed(false);
+    try {
+      const restored = await restoreHistoryUploads(editTarget, controller.signal);
+      if (!controller.signal.aborted) action(restored);
+    } catch {
+      if (!controller.signal.aborted) setRestoreFailed(true);
+    } finally {
+      restoreRequest.current = null;
+      setRestoring(false);
+    }
+  }
+
   const imageBlocksNode = imageBlocks.length > 0 && (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {imageBlocks.map((img, i) => {
@@ -470,6 +494,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={src}
+              loading="lazy"
+              decoding="async"
               alt=""
               style={{ maxWidth: 240, maxHeight: 240, borderRadius: 8, objectFit: "contain", display: "block", border: "1px solid var(--border)" }}
             />
@@ -526,6 +552,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
 
       </div>
 
+      {restoreFailed && <span role="alert">{t("files.imageLoadFailed")}</span>}
       {/* Bottom row: action buttons + timestamp */}
       {(time || canFork || canEdit || true) && (
         <div className="user-message-actions-row" style={{
@@ -537,7 +564,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
             <div className="message-hover-actions" data-visible={hovered || forking || canCancelEdit} style={{ display: "flex", gap: 3 }}>
               {canEdit && !canCancelEdit && (
                 <button
-                  onClick={() => onEditContent!(editTarget, entryId!)}
+                  disabled={restoring}
+                  onClick={() => void withUploads(restored => onEditContent!(restored, entryId!))}
                    title={t("i18n.editFromHereTitle")}
                   style={{
                     display: "flex", alignItems: "center", gap: 4,
@@ -584,8 +612,8 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
               )}
               {canFork && (
                 <button
-                  onClick={() => { onFork!(forkEntryId!, editTarget); }}
-                  disabled={forking}
+                  onClick={() => void withUploads(restored => onFork!(forkEntryId!, restored))}
+                  disabled={forking || restoring}
                    title={forking ? t("i18n.creatingSession") : t("i18n.newSessionTitle")}
                   style={{
                     display: "flex", alignItems: "center", gap: 4,
@@ -754,6 +782,8 @@ function AssistantMessageView({
     }
     return map;
   }, [toolResults, message.timestamp]);
+  // When each call started, for its duration's title (#2134).
+  const toolCallStarts = useMemo(() => toolCallStartTimes(message, toolResults), [message, toolResults]);
 
   const textContent = blocks
     .filter((b): b is TextContent => b.type === "text")
@@ -840,7 +870,7 @@ function AssistantMessageView({
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolCallStarts={toolCallStarts} stepStartedAt={recordedMs(message.timestamp)} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -936,18 +966,18 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolCallStarts, stepStartedAt, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolCallStarts?: Map<string, number>; stepStartedAt?: number; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
   if (block.type === "thinking") {
-    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
+    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} startedAt={stepStartedAt} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
   }
   if (block.type === "toolCall") {
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    return <ToolCallBlock block={tc} result={result} notRun={toolsNotRun} duration={duration} clock={toolClocks?.get(tc.toolCallId)} onOpenSubagent={onOpenSubagent} />;
+    return <ToolCallBlock block={tc} result={result} notRun={toolsNotRun} duration={duration} startedAt={toolCallStarts?.get(tc.toolCallId)} clock={toolClocks?.get(tc.toolCallId)} onOpenSubagent={onOpenSubagent} />;
   }
   return null;
 }
@@ -973,9 +1003,11 @@ function ThinkingText({ text: rawText }: { text: string }) {
   return pieces.map((piece, index) => <div key={index} style={{ unicodeBidi: "plaintext", textAlign: "start" }}>{piece.text}</div>);
 }
 
-export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
+export function ThinkingBlock({ block, duration, startedAt, sessionId, entryId, blockIndex }: {
   block: ThinkingContent;
   duration?: number;
+  /** When the response started (its request `timestamp`), for the duration's title. */
+  startedAt?: number;
   sessionId?: string;
   entryId?: string;
   blockIndex: number;
@@ -1085,7 +1117,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
         </div>
       )}
       {duration !== undefined && (
-        <span className="thinking-step-time" style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
+        <span className="thinking-step-time" title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ flexShrink: 0, color: "var(--text-dim)", fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
       )}
     </div>
   );
@@ -1128,7 +1160,7 @@ function ToolClockTime({ clock }: { clock: ToolClock }) {
 // what it offers acts on the result the reader is looking at.
 // `notRun`: the message ended aborted or in an error, so pi ran none of its
 // calls and no result will come (pi-agent-core's agent loop).
-function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; clock?: ToolClock; onOpenSubagent?: (sessionId: string, label: string) => void; resultFooter?: ReactNode }) {
+function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOpenSubagent, resultFooter }: { block: ToolCallContent; result?: ToolResultMessage; notRun?: boolean; duration?: number; startedAt?: number; clock?: ToolClock; onOpenSubagent?: (sessionId: string, label: string) => void; resultFooter?: ReactNode }) {
   const { t } = useI18n();
   // A web plugin's card (ADR 0008) takes the body's place; the header stays this card's.
   const webCard = useWebCardForCall(block.toolName, block.toolCallId);
@@ -1299,7 +1331,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             </span>
           )}
           {duration !== undefined ? (
-            <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
+            <span title={startedAt !== undefined ? t("chat.stepStarted", { time: formatStepStart(startedAt) }) : undefined} style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{formatToolDuration(duration)}</span>
           ) : clock && (
             // Keyed by the start: a reconnect's replayed start gives a new one, and a stale tick would count from it.
             <ToolClockTime key={"startedAt" in clock ? clock.startedAt : "ended"} clock={clock} />

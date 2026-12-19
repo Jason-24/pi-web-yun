@@ -25,6 +25,7 @@ import { NOTICE_SETTING_KEYS, type NoticeSettingKey, type NoticeSettings } from 
 import {
   setLastSettingsSection,
   settingsSectionRequiresProject,
+  type ModelsSettingsTarget,
   type SettingsSection,
 } from "@/lib/settings-navigation";
 import { focusModalPanel, listenForPanelEscape } from "@/lib/stacked-dialog";
@@ -52,6 +53,8 @@ interface Props {
   cwd: string | null;
   sessionId: string | null;
   initialSection: SettingsSection;
+  /** The pane Settings › Models opens on, when `initialSection` is "models". */
+  modelsTarget?: ModelsSettingsTarget | null;
   /** A phone opens on the list of sections instead of `initialSection` (the plain Settings button). */
   openAtHome?: boolean;
   onClose: () => void;
@@ -673,6 +676,7 @@ export function SettingsPanel({
   cwd,
   sessionId,
   initialSection,
+  modelsTarget = null,
   openAtHome = false,
   onClose: closeSettings,
   onSessionReloaded,
@@ -907,7 +911,7 @@ export function SettingsPanel({
           )}
           <ConfigDetailNavigationContext.Provider value={detailNavigation}>
           {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} />)}
-          {sectionHost("models", <ModelsConfig embedded cwd={cwd} onDirtyChange={onModelsDirtyChange} onClose={requestClose} />)}
+          {sectionHost("models", <ModelsConfig embedded cwd={cwd} initialTarget={initialSection === "models" ? modelsTarget : null} onDirtyChange={onModelsDirtyChange} onClose={requestClose} />)}
           {/* Visited sections stay mounted, so the ones whose answer depends on trust take the page's
               status and load again in place when trusting from Settings › MCP changes it. */}
           {cwd && sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onProjectTrustChanged={onProjectTrustChanged} onClose={requestClose} />)}

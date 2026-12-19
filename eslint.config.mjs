@@ -45,8 +45,9 @@ const noUnitCutEllipsis = {
 };
 
 const eslintConfig = [
-  // demo/ has its own config; test-results/ contains generated artifacts and cache backups.
-  { ignores: ["demo/**", "test-results/**", ".claude/**"] },
+  // demo/ is a separate Next.js project with its own lint config.
+  // site/scene/dist/ is the home page scene's generated bundle.
+  { ignores: ["demo/**", "test-results/**", ".claude/**", "site/scene/dist/**"] },
   ...coreWebVitals,
   ...typescript,
   {

@@ -34,4 +34,3 @@ test("AppShell dynamically loads default-closed heavy panels without static valu
     );
   }
 });
-

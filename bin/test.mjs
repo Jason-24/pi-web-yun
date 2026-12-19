@@ -11,7 +11,7 @@ const temp = join(root, "tmp");
 const agent = join(root, "agent");
 mkdirSync(temp);
 mkdirSync(agent);
-const patterns = ["app/**/*.test.mjs", "components/**/*.test.mjs", "hooks/**/*.test.mjs", "lib/**/*.test.mjs", "public/**/*.test.mjs"];
+const patterns = ["app/**/*.test.mjs", "components/**/*.test.mjs", "hooks/**/*.test.mjs", "lib/**/*.test.mjs", "packaging/**/*.test.mjs", "public/**/*.test.mjs", "site/**/*.test.mjs"];
 const args = process.argv.slice(2);
 const child = spawn(process.execPath, ["--experimental-strip-types", "--test", "--test-concurrency=4", ...args, ...(args.some((arg) => arg.endsWith(".test.mjs")) ? [] : patterns)], {
   stdio: "inherit",

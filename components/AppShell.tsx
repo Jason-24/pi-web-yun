@@ -19,6 +19,9 @@ import { WorkspaceNavigation, WORKSPACE_VIEW_LABELS, type WorkspacePanel, type W
 import { sessionDisplayTitle } from "@/lib/session-fork-name";
 import { listenForPanelEscape } from "@/lib/stacked-dialog";
 import { NewSessionContextBar, type NewSessionContextControl, type NewSessionContextBarHandle } from "./NewSessionContextBar";
+import { sessionRowTitle } from "./SessionTree";
+import { GetStarted } from "./GetStarted";
+import { useNoModelsAvailable } from "./ModelOnboarding";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { TabBar, type Tab } from "./TabBar";
 import { movePanelTab, orderPanelTabs, panelTabAfterClosing } from "@/lib/panel-tab-order";
@@ -61,7 +64,7 @@ import { setupPushSubscription } from "@/lib/push-client";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
-import { sidebarOpenAtBreakpoint, toggleSidebarOpen } from "@/lib/sidebar-open";
+import { SIDEBAR_SETTLE_MS, sidebarOpenAtBreakpoint, sidebarSearchQuery, toggleSidebarOpen } from "@/lib/sidebar-open";
 import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
@@ -104,7 +107,7 @@ import { PRESET_READ_ONLY } from "@/lib/tool-presets";
 import { createSideChat, deleteFamilyMember } from "@/lib/side-chat-client";
 import { sideChatHit } from "@/lib/session-search-hit";
 import { getAgentStripMembers, getAgentsBadge, getSessionFamily, isHiddenRelation, sideChatTitle } from "@/lib/session-family";
-import { getLastSettingsSection, type SettingsSection } from "@/lib/settings-navigation";
+import { getLastSettingsSection, type ModelsSettingsTarget, type SettingsSection } from "@/lib/settings-navigation";
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { loadAgentStripLocked, saveAgentStripLocked } from "@/lib/agent-strip-lock";
 import { claimDoneChime } from "@/lib/done-chime";
@@ -325,6 +328,7 @@ export function AppShell() {
   }, []);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [settingsModelsTarget, setSettingsModelsTarget] = useState<ModelsSettingsTarget | null>(null);
   // The plain Settings button opens a phone's Settings on its list of sections; shortcuts open theirs.
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
@@ -350,6 +354,12 @@ export function AppShell() {
   const desktopSidebarOpenRef = useRef(!initialNavigation.sidebarCollapsed);
   const sidebarRestoreRef = useRef<HTMLButtonElement>(null);
   const sidebarHomeRef = useRef<HTMLButtonElement>(null);
+  // True once a closing sidebar has finished its slide: CSS stops rendering the
+  // panel's contents from then on (`sidebar-settled`), which takes the tree, the
+  // file explorer and the toolbar out of style, layout and paint. It is state, so
+  // it must be cleared before the panel is drawn again — in the same commit, or
+  // the reopening frame shows an empty panel.
+  const [sidebarSettled, setSidebarSettled] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>(null);
   const filePickerActive = activeFileTabId === PANEL_FILES_ID;
@@ -381,6 +391,7 @@ export function AppShell() {
     if (!fileWorkspaceOpen || !isWorkbenchDesktop) setRightPanelExpanded(false);
   }, [fileWorkspaceOpen, isWorkbenchDesktop]);
   const [mobileToolbarMoreOpen, setMobileToolbarMoreOpen] = useState(false);
+  const [mobileMinimapOpen, setMobileMinimapOpen] = useState(false);
   const moreControlsLabel = mobileToolbarMoreOpen ? translate("chat.close") : translate("chat.moreControls");
   const [mobileSidebarReady, setMobileSidebarReady] = useState(false);
   const sidebarWidthRef = useRef(SIDEBAR_DEFAULT_WIDTH);
@@ -480,6 +491,32 @@ export function AppShell() {
   useEffect(() => {
     setMobileSidebarReady(true);
   }, []);
+  // A closing sidebar keeps drawing until its slide is over (200 ms on a desktop,
+  // 250 ms on a phone), then CSS stops rendering its contents — the tree, the file
+  // explorer and the toolbar leave style, layout and paint until it is opened
+  // again, while their state and scroll positions stay. Cleared in a layout effect
+  // so the reopening commit already paints the panel.
+  useLayoutEffect(() => {
+    if (sidebarOpen) setSidebarSettled(false);
+  }, [sidebarOpen]);
+  useEffect(() => {
+    if (sidebarOpen) return;
+    const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [sidebarOpen]);
+  // The address carries this tab's choice (`?sidebar=collapsed`), which is what a
+  // reload reads (`getInitialNavigation()`): one tab's toggle never reaches
+  // another's, and nothing has to be restored after the first paint. Keyed on the
+  // query too — a session pick rebuilds it and would otherwise drop the parameter —
+  // and the desktop only: a phone's drawer closes on every pick, and that is not a
+  // choice to write into its address.
+  useEffect(() => {
+    if (isMobile) return;
+    const query = sidebarSearchQuery(searchParams.toString(), sidebarOpen);
+    if (query === null) return;
+    const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }, [isMobile, router, searchParams, sidebarOpen]);
   useEffect(() => {
     if (!fileWorkspaceOpen) return;
     reclampSidebarWidth();
@@ -506,7 +543,7 @@ export function AppShell() {
   const {
     branchTree, branchActiveLeafId, branchSwitchLocked,
     systemPrompt, systemTools, systemInfoLoading,
-    sessionStats, contextUsage,
+    sessionStats, contextUsage, hasTurns,
   } = useSyncExternalStore(
     toolbarFeed?.subscribe ?? subscribeToNothing,
     () => toolbarFeed?.getState() ?? EMPTY_CHAT_TOOLBAR_STATE,
@@ -580,6 +617,13 @@ export function AppShell() {
     if (isMobile) setSidebarOpen(false);
   }, [settingsSection, isMobile]);
 
+  // The full-screen minimap and the other phone panels never stack.
+  useEffect(() => {
+    if (sidebarOpen || rightPanelOpen || activeTopPanel || mobileToolbarMoreOpen) {
+      setMobileMinimapOpen(false);
+    }
+  }, [sidebarOpen, rightPanelOpen, activeTopPanel, mobileToolbarMoreOpen]);
+
   const toggleTopPanel = useCallback((
     panel: WorkspacePanel,
     keepMobileToolbarOpen = false,
@@ -618,13 +662,16 @@ export function AppShell() {
     setActiveTopPanel("session");
   }, [isMobile]);
 
-  // The composer opens Settings too: a bare /mcp opens Settings › MCP (useAgentSession).
-  const openSettingsSection = useCallback((section: SettingsSection) => {
+  // The composer opens Settings too: a bare /mcp opens Settings › MCP (useAgentSession), and the
+  // empty new-session page a provider's pane in Settings › Models.
+  const openSettingsSection = useCallback((section: SettingsSection, modelsTarget?: ModelsSettingsTarget) => {
+    if (isMobile) setMobileMinimapOpen(false);
     setExpandedPane("conversation");
     dismissSidebarPeek();
     setSettingsOpenAtHome(false);
+    setSettingsModelsTarget(section === "models" ? modelsTarget ?? null : null);
     setSettingsSection(section);
-  }, [dismissSidebarPeek]);
+  }, [dismissSidebarPeek, isMobile]);
 
   const [isMac, setIsMac] = useState(false);
   useEffect(() => {
@@ -669,6 +716,17 @@ export function AppShell() {
     setRightPanelExpanded((expanded) => !expanded);
   }, []);
 
+  const closeMobileMinimap = useCallback(() => {
+    setMobileMinimapOpen(false);
+  }, []);
+
+  const handleMinimapToggle = useCallback(() => {
+    setMobileMinimapOpen((open) => !open);
+    setMobileToolbarMoreOpen(false);
+    setActiveTopPanel(null);
+    if (isMobile) setSidebarOpen(false);
+  }, [isMobile]);
+
   useEffect(() => {
     if (!mobileToolbarMoreOpen) return;
 
@@ -694,6 +752,7 @@ export function AppShell() {
 
   useEffect(() => {
     setMobileToolbarMoreOpen(false);
+    setMobileMinimapOpen(false);
   }, [isMobile, isNarrowMobile, selectedSession?.id, newSessionDraftId]);
 
   // Keep up to MAX_KEPT_FILE_TABS file viewers mounted (hidden when inactive)
@@ -1841,6 +1900,20 @@ export function AppShell() {
   const handleDefaultDirectoryForNewSession = useCallback(() => {
     sidebarControlRef.current?.openDefaultDirectoryForNewSession((target) => pickNewSessionContextRef.current(target, "project"));
   }, []);
+  // The page shown before a project is picked: each choice starts a new
+  // session in its folder, as a group's "+" does.
+  const startNewSessionHere = useCallback((target: NewSessionTarget) => {
+    sidebarControlRef.current?.startNewSessionIn(target);
+  }, []);
+  const handleStarterProject = useCallback(() => {
+    sidebarControlRef.current?.openStarterProjectForNewSession(startNewSessionHere);
+  }, [startNewSessionHere]);
+  const handleEmptyProject = useCallback(() => {
+    sidebarControlRef.current?.openDefaultDirectoryForNewSession(startNewSessionHere);
+  }, [startNewSessionHere]);
+  const handleOpenFolderProject = useCallback((opener: HTMLElement) => {
+    sidebarControlRef.current?.openFolderForNewSession(startNewSessionHere, opener);
+  }, [startNewSessionHere]);
   const handleRefreshNewSessionWorktrees = useCallback(() => {
     sidebarControlRef.current?.refreshWorktrees();
   }, []);
@@ -1895,6 +1968,8 @@ export function AppShell() {
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
   // While restoring initial session from URL, don't show the placeholder
   const showPlaceholder = initialSessionRestored && !showChat;
+  // "Get started" before a project is picked: the model step's grey title while none is available.
+  const noModelsAvailable = useNoModelsAvailable(showPlaceholder && !activeCwd, modelsRefreshKey);
 
   // The Debug button shows with a chat only: without one, its panel would have nothing to close it.
   useEffect(() => {
@@ -2125,6 +2200,7 @@ export function AppShell() {
     }
     if (view === "settings") {
       setSettingsOpenAtHome(isMobile);
+      setSettingsModelsTarget(null);
       setSettingsSection(getLastSettingsSection(projectTrustCwd));
       return;
     }
@@ -2161,13 +2237,15 @@ export function AppShell() {
         archiveActive={currentView === "archive"}
         onArchiveStateChange={setArchiveSnapshot}
         fileExplorerTarget={isWorkbenchDesktop || (filePickerActive && fileWorkspaceOpen) ? fileExplorerDock : null}
+        fileDockVisible={fileWorkspaceOpen && !expandedConversationVisible && !effectiveFileTreeHidden}
         selectedSessionId={homeOpen ? null : selectedSession?.id ?? null}
         onSelectSession={handleSelectSession}
         onSelectSideChat={handleSelectSideChat}
         onNewSession={handleNewSession}
-        onOpenSettings={() => { setSettingsOpenAtHome(isMobile); setSettingsSection(getLastSettingsSection(projectTrustCwd)); }}
+        onOpenSettings={() => { setSettingsOpenAtHome(isMobile); setSettingsModelsTarget(null); setSettingsSection(getLastSettingsSection(projectTrustCwd)); }}
         controlRef={sidebarControlRef}
         onNewSessionContextChange={handleSidebarNewSessionContext}
+        visible={sidebarOpen || sidebarPeek.open}
         initialSessionId={initialSessionId}
         initialSessionLinked={initialLinkedSessionId !== null}
         skipInitialProjectSelection={initialNavigation.requestedCwd !== null}
@@ -2743,6 +2821,52 @@ export function AppShell() {
       onSelect={selectPanelTab} onNew={openPanelLauncher} onClose={handleCloseFileTab} />;
   };
 
+  // On a phone the minimap opens a full-screen list, next to the file panel toggle.
+  const renderMinimapToggle = (mobile: boolean) => {
+    if (!mobile) return null;
+    const covered = isNarrowMobile && mobileToolbarMoreOpen;
+    const unavailable = !showChat || !hasTurns;
+    const disabled = covered || unavailable;
+    return (
+      <button
+        type="button"
+        onClick={handleMinimapToggle}
+        disabled={disabled}
+        tabIndex={covered ? -1 : undefined}
+        aria-controls="chat-minimap-panel"
+        aria-expanded={mobileMinimapOpen}
+        aria-hidden={covered ? true : undefined}
+        title={translate("chatMinimap.open")}
+        aria-label={translate("chatMinimap.open")}
+        data-mobile-toolbar-minimap="true"
+        style={{
+          display: "flex", alignItems: "center", justifyContent: "center",
+          width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
+          visibility: covered ? "hidden" : "visible",
+          pointerEvents: covered ? "none" : "auto",
+          background: mobileMinimapOpen ? "var(--bg-selected)" : "none",
+          border: "none", borderLeft: "1px solid var(--border)",
+          color: unavailable ? "var(--text-dim)" : mobileMinimapOpen ? "var(--text)" : "var(--text-muted)",
+          opacity: unavailable ? 0.45 : 1,
+          cursor: disabled ? "not-allowed" : "pointer", flexShrink: 0,
+        }}
+        onMouseEnter={(event) => {
+          if (!disabled) event.currentTarget.style.color = "var(--text)";
+        }}
+        onMouseLeave={(event) => {
+          event.currentTarget.style.color = unavailable ? "var(--text-dim)" : mobileMinimapOpen ? "var(--text)" : "var(--text-muted)";
+        }}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="4" cy="7" r="1" fill="currentColor" stroke="none" />
+          <circle cx="4" cy="12" r="1" fill="currentColor" stroke="none" />
+          <circle cx="4" cy="17" r="1" fill="currentColor" stroke="none" />
+          <path d="M8 7h12M8 12h12M8 17h12" />
+        </svg>
+      </button>
+    );
+  };
+
   return (
     <OpenSessionContext.Provider value={openSessionInPage}>
     <div className="clipboard-notice-region" role="status" aria-live="polite">
@@ -2808,7 +2932,7 @@ export function AppShell() {
         onPointerEnter={sidebarPeek.cancel}
         onPointerLeave={sidebarPeek.scheduleHide}
         onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) sidebarPeek.scheduleHide(); }}
-        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${sidebarMotionPhase ? " is-sidebar-toggling" : ""}${sidebarPeek.open ? " is-peeking" : ""}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
+        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${sidebarSettled && !sidebarOpen && !sidebarPeek.open ? " sidebar-settled" : ""}${sidebarMotionPhase ? " is-sidebar-toggling" : ""}${sidebarPeek.open ? " is-peeking" : ""}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
         style={{
           "--sidebar-width": `${sidebarResizer.width}px`,
           background: "var(--bg-panel)",
@@ -2901,7 +3025,7 @@ export function AppShell() {
             aria-pressed={canFocusWorkspace ? expandedConversationVisible : undefined}
             onClick={() => { setRightPanelExpanded(true); setExpandedPane("conversation"); }}>
             <span>{translate(WORKSPACE_VIEW_LABELS[currentView])}</span>
-            {selectedSession && currentView !== "home" && <strong title={sessionDisplayTitle(selectedSession)}>{sessionDisplayTitle(selectedSession)}</strong>}
+            {selectedSession && currentView !== "home" && <strong dir="auto" title={sessionRowTitle(selectedSession)}>{sessionRowTitle(selectedSession)}</strong>}
             {!selectedSession && currentView === "chat" && <strong>{translate("navigation.chat")}</strong>}
           </button>}
           {currentView === "chat" && selectedSession?.relation?.kind === "side" && activeSessionFamily && <button type="button"
@@ -2966,6 +3090,7 @@ export function AppShell() {
               {!isNarrowMobile && currentView === "chat" && renderDebugButton(true)}
               {currentView === "chat" && renderSessionStatsButton(true)}
               {currentView === "chat" && renderSessionOverview(true)}
+              {currentView === "chat" && renderMinimapToggle(true)}
               {renderMainFileToggle(true)}
               {isNarrowMobile && currentView === "chat" && mobileToolbarMoreOpen && (
                 <div
@@ -3031,6 +3156,7 @@ export function AppShell() {
               cwd={projectTrustCwd}
               sessionId={selectedSession?.id ?? null}
               initialSection={settingsSection}
+              modelsTarget={settingsModelsTarget}
               openAtHome={settingsOpenAtHome}
               quoteSelectionEnabled={quoteSelectionEnabled}
               onQuoteSelectionChange={handleQuoteSelectionChange}
@@ -3362,6 +3488,8 @@ export function AppShell() {
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
               onSideSession={handleSideSession}
+              mobileMinimapOpen={mobileMinimapOpen}
+              onMobileMinimapClose={closeMobileMinimap}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
               onToolbarFeed={handleToolbarFeed}
@@ -3431,17 +3559,16 @@ export function AppShell() {
                  {translate("workspace.selectSession")}
               </div>
             ) : (
-              <div style={{ position: "absolute", top: 12, left: 12, display: "flex", alignItems: "flex-start", gap: 8, userSelect: "none", pointerEvents: "none" }}>
-                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.7, flexShrink: 0 }}>
-                  <line x1="20" y1="12" x2="4" y2="12" /><polyline points="10 6 4 12 10 18" />
-                </svg>
-                <div>
-                   <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>{translate("workspace.getStarted")}</div>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.8 }}>
-                     <span style={{ color: "var(--text-dim)", marginRight: 6 }}>1.</span>{translate("workspace.selectProject")}<br />
-                     <span style={{ color: "var(--text-dim)", marginRight: 6 }}>2.</span>{translate("workspace.addModels")}
-                  </div>
-                </div>
+              <div className="project-onboarding-page">
+                <GetStarted
+                  project={{
+                    kind: "choose",
+                    onStarterProject: handleStarterProject,
+                    onEmptyProject: handleEmptyProject,
+                    onOpenFolder: handleOpenFolderProject,
+                  }}
+                  model={noModelsAvailable ? "pending" : "hidden"}
+                />
               </div>
             )
           ) : null}

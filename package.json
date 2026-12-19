@@ -29,6 +29,9 @@
     ".next",
     "!.next/cache",
     "!.next/dev",
+    "!.next/trace",
+    "!.next/trace-build",
+    "!.next/types",
     "!.next/**/*.js.map",
     "public",
     "next.config.ts",
@@ -64,6 +67,7 @@
     "js-yaml": "^5.2.3",
     "next": "16.5.1",
     "node-pty": "1.2.0-beta.15",
+    "parse5": "^7.3.0",
     "proper-lockfile": "4.1.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -86,8 +90,9 @@
     "ansi_up": "^6.0.6",
     "eslint": "^9",
     "eslint-config-next": "16.5.1",
+    "get-east-asian-width": "^1.6.0",
     "jiti": "^2.7.0",
-    "katex": "^0.16.47",
+    "katex": "^0.19.1",
     "mammoth": "^1.12.0",
     "mermaid": "^11.16.1",
     "playwright": "^1.62.1",
@@ -102,5 +107,8 @@
     "remark-math": "^6.0.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5"
+  },
+  "overrides": {
+    "katex": "$katex"
   }
 }
