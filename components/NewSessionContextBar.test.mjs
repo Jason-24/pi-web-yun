@@ -94,7 +94,8 @@ test("client code stays parseable by Safari 16.2 and its CSS flat", () => {
   const header = css.slice(css.indexOf(".new-session-hero-inner {"), css.indexOf("/* The project and worktree picker (ProjectWorktreePicker)"));
   const rules = css.slice(css.indexOf(".new-session-hero-inner {"), css.indexOf(".file-viewer-icon-button {"));
   assert.ok(header.length > 0 && rules.length > header.length);
-  assert.doesNotMatch(rules.replace(/@media[^{]*\{/g, ""), /\{[^}]*\{|&/, "no nested rules");
+  // An @media or @container block is not nesting; Safari 16.2 reads both.
+  assert.doesNotMatch(rules.replace(/@(?:media|container)[^{]*\{/g, ""), /\{[^}]*\{|&/, "no nested rules");
   // The bar is pulled left by the project button's own padding, so its
   // folder icon stands on the composer card's edge.
   const row = header.match(/\.new-session-context \{[^}]*\smargin: 0 0 \d+px -(\d+)px;/);

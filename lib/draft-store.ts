@@ -3,7 +3,10 @@ import {
   isBase64ImageWithinLimits,
 } from "./image-attachments";
 import { getBrowserStorage } from "./browser-storage";
-import type { SessionReferenceTarget } from "./session-reference-target";
+import {
+  MAX_SESSION_REFERENCES,
+  type SessionReferenceTarget,
+} from "./session-reference-target";
 
 export interface ChatDraftImage {
   data: string;
@@ -264,6 +267,7 @@ function mergeDraftReferences(
     if (seen.has(reference.id)) continue;
     seen.add(reference.id);
     merged.push({ ...reference });
+    if (merged.length >= MAX_SESSION_REFERENCES) break;
   }
   return merged.length > 0 ? merged : undefined;
 }
@@ -317,7 +321,7 @@ export function rekeyDraft(
   const storedPrevious = getDraft(previousKey);
   const previous = currentDraft && !isEmptyDraft(currentDraft)
     ? cloneDraft(currentDraft)
-    : (storedPrevious ?? (currentDraft ? cloneDraft(currentDraft) : null));
+    : storedPrevious;
   const next = getDraft(nextKey);
   clearDraft(previousKey);
   if (!previous) return next;

@@ -160,6 +160,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles
             </span>
             <span
               className="file-tab-label"
+              dir="auto"
               title={tab.filePath}
             >
               {tab.label}

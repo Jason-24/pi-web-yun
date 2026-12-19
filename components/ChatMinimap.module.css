@@ -145,6 +145,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   line-clamp: 1;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 .assistant {
   position: relative;
@@ -171,10 +173,10 @@
 }
 .assistant:hover .assistantJump, .assistantJump:focus-visible { opacity: 1; }
 .outline { display: grid; min-width: 0; }
-.list { margin: 2px 0; padding-left: 16px; list-style: disc; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
-ol.list { list-style: decimal; }
-.list li { margin: 2px 0; }
-.list .paragraph { min-height: 0; padding: 0; }
+.markdownList { margin: 2px 0; padding-left: 16px; list-style: disc; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+ol.markdownList { list-style: decimal; }
+.markdownList li { margin: 2px 0; }
+.markdownList .paragraph { min-height: 0; padding: 0; }
 .outline :global(.katex) { font-size: 1em; }
 .outline :global(.katex-display) { display: inline; margin: 0; }
 .heading,
@@ -193,7 +195,7 @@ ol.list { list-style: decimal; }
   font-weight: 400;
   line-height: 18px;
   overflow: hidden;
-  text-align: left;
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
@@ -213,4 +215,106 @@ ol.list { list-style: decimal; }
 .earlier:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
   .rail *, .preview * { transition: none; }
+}
+
+.list {
+  position: relative;
+}
+
+.empty {
+  padding: 24px 16px;
+  color: var(--text-dim);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* The phone panel renders the same list with finger-sized rows. */
+.list[data-touch="true"] .earlier {
+  min-height: 44px;
+  padding: 10px 16px;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.list[data-touch="true"] .turn[data-turn-active] {
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.list[data-touch="true"] .turn[data-turn-active] .number {
+  color: var(--accent);
+}
+
+.list[data-touch="true"] .turn[data-turn-active] .toolBadge {
+  color: var(--text);
+}
+
+.list[data-touch="true"] .number {
+  left: 8px;
+  right: auto;
+  top: 10px;
+  width: 40px;
+  height: auto;
+  min-height: 56px;
+  box-sizing: border-box;
+  justify-content: flex-start;
+  gap: 2px;
+  padding-top: 11px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.list[data-touch="true"] .user {
+  min-height: 56px;
+  max-height: none;
+  box-sizing: border-box;
+  padding: 10px 16px 10px 56px;
+  line-height: 20px;
+}
+
+.list[data-touch="true"] .userText {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.list[data-touch="true"] .assistantJump {
+  opacity: 1;
+  left: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: normal;
+}
+
+.list[data-touch="true"] .assistant:has(.heading:first-child) .assistantJump {
+  height: 44px;
+  line-height: normal;
+}
+
+.list[data-touch="true"] .heading,
+.list[data-touch="true"] .paragraph {
+  min-height: 44px;
+  box-sizing: border-box;
+  padding-top: 11px;
+  padding-bottom: 11px;
+  line-height: 22px;
+}
+
+.list[data-touch="true"] .heading,
+.list[data-touch="true"] .paragraph {
+  padding-left: 56px;
+}
+
+.list[data-touch="true"] .heading[data-level="2"] {
+  padding-left: 66px;
+}
+
+.list[data-touch="true"] .heading[data-level="3"] {
+  padding-left: 76px;
 }

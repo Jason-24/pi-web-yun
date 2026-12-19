@@ -22,10 +22,17 @@ pi 的插件（pi 叫“扩展”或“包”）在 PI-YUN 里可以直接用。
 
 更新、停用、移除插件也在 **设置 › 插件**。
 
-想试试，可以装这两个示例：
+## 带网页卡片的插件
 
-- `npm:@agegr/pi-ask-user`：AI 用卡片向你提问。
-- `npm:@agegr/pi-tic-tac-toe`：和 AI 下井字棋。
+这些插件在 Pi Web 里画成[网页卡片](./integrations.md#web-cards-for-extension-tools-and-commands)，在命令行的 pi 里仍是原来的 TUI。
+
+| 插件 | 显示什么 |
+| --- | --- |
+| `npm:@agegr/pi-ask-user` | AI 用卡片问你选择题。可以先试 `/ask-user-demo` |
+| `npm:@agegr/pi-tic-tac-toe` | `/tic-tac-toe`：和 AI 下井字棋的棋盘 |
+| `npm:@agegr/pi-buddy` | `/buddy`：右侧标签页里的 3D 机器人，跟着 AI 的状态动 |
+| `npm:pi-context-view` | `/context`：上下文用量，以及平时看不到的系统提示词、工具定义和注入内容 |
+| `npm:@quintinshaw/pi-dynamic-workflows` | `/workflows`：在右侧标签页里查看运行中和已保存的 workflow，以及各阶段和 agent 的结果 |
 
 ## 插件显示在哪里
 
@@ -50,7 +57,7 @@ pi 的插件（pi 叫“扩展”或“包”）在 PI-YUN 里可以直接用。
 | 插件的快捷键 | 无效 | 用插件的 `/` 命令 |
 | 启动参数（`pi --xxx`） | 无法传入 | 用插件提供的命令或环境变量 |
 | 接管终端、打开全屏程序 | 不能用，会报错 | 用 PI-YUN 自带的终端 |
-| 界面宽度 | 固定 92 个字符 | 窄屏上显示不全 |
+| 界面宽度 | 页脚、页眉和小部件固定 92 个字符；面板按屏幕宽度绘制，最多 92 个字符或所请求的宽度 | 窄屏上页脚、页眉和小部件显示不全 |
 | pi 主题 | 无效 | 在 PI-YUN 设置里换主题 |
 | 插件自绘的工具、消息样式 | 用 PI-YUN 的卡片样式 | 内容不变 |
 | 插件往输入框填内容 | 会替换已有文字 | 先把正在写的内容发出去 |
@@ -80,7 +87,7 @@ pi 的插件（pi 叫“扩展”或“包”）在 PI-YUN 里可以直接用。
 
 **手机上显示不全**
 
-底栏、小组件、面板的宽度是固定的。底栏和页眉可以左右滑动。
+底栏、页眉、小组件的宽度是固定的。底栏和页眉可以左右滑动。面板按屏幕宽度绘制。
 
 **同一个会话开了两个标签页**
 
@@ -116,13 +123,12 @@ PI-YUN 运行 pi 的 SDK，不给扩展 API 加任何选项。照下面做，扩
 | `setWidget` | 状态栏里的入口，点击展开 |
 | `setFooter` | 输入框下方，取代状态栏。状态由 footer 从 `footerData` 读取并绘制 |
 | `setHeader` | 第一条消息上方 |
-| `setTitle` | 浏览器标签页标题 |
 | `custom` | 输入框上方的面板，按键传给组件 |
 | `setEditorText` | 替换草稿 |
 | `pasteToEditor` | 在光标处插入 |
-| `setWorkingMessage`、`setWorkingIndicator`、`setEditorComponent`、`addAutocompleteProvider`、`onTerminalInput`、`setTheme` | 无效果 |
+| `setTitle`、`setWorkingMessage`、`setWorkingIndicator`、`setEditorComponent`、`addAutocompleteProvider`、`onTerminalInput`、`setTheme` | 无效果 |
 
 其他限制：
 
-- 组件的 `tui` 没有真实终端。宽度固定 92 列，`custom()` 另有 40 行。
+- 组件的 `tui` 没有真实终端。宽度 92 列，`custom()` 另有 40 行。页面上比这更窄的 `custom()` 面板（如手机）会按其能容纳的列数重新渲染，就像 pi 在终端调整大小时那样；`tui.terminal.columns` 也随之变化。
 - `registerMessageRenderer`、`renderCall`、`renderResult` 不会运行。要自定义界面，做一张 [web 卡片](./integrations.md#web-cards-for-extension-tools-and-commands)。

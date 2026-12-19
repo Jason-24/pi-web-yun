@@ -46,7 +46,10 @@ import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-images";
 import { WelcomeMark } from "./WelcomeMark";
 import { DirectoryPicker } from "./DirectoryPicker";
+import { GetStarted } from "./GetStarted";
+import { lastSeenNoModels, recordModelAvailability, showsModelOnboarding } from "@/lib/model-onboarding";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
+import { MobileMinimap } from "./MobileMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
@@ -69,7 +72,7 @@ import { useScrollbarVisibility } from "@/hooks/useScrollbarVisibility";
 import { useSkipOffscreenRows } from "@/hooks/useSkipOffscreenRows";
 import type { DebugClientSession } from "@/lib/debug-types";
 import type { ToolEntry } from "@/lib/tool-presets";
-import type { SettingsSection } from "@/lib/settings-navigation";
+import type { ModelsSettingsTarget, SettingsSection } from "@/lib/settings-navigation";
 import { getTranscriptNotices, summarizeCacheMisses, type CacheMissSummary } from "@/lib/transcript-notices";
 import { cacheMissSummaryText, TRANSCRIPT_NOTICE_WARNING_COLOR, TranscriptNoticeLines } from "@/components/TranscriptNotices";
 import { findChatScrollAnchor, type ChatScrollPosition } from "@/lib/chat-scroll-position";
@@ -88,6 +91,7 @@ import {
 import { errorMessage } from "@/lib/errors";
 import { WebCardContext, type WebCardContextValue } from "@/components/web-card-context";
 import { useWebCards } from "@/hooks/useWebCards";
+import { useTerminalColumns } from "@/hooks/useTerminalColumns";
 
 interface Props {
   session: SessionInfo | null;
@@ -113,6 +117,9 @@ interface Props {
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
   /** A subagent's or side chat's tab beside the main chat: the page's global shortcuts stay with the main chat. */
   panel?: boolean;
+  /** The phone minimap is open from the top bar. */
+  mobileMinimapOpen?: boolean;
+  onMobileMinimapClose?: () => void;
   /** `/side`: a side chat was forked from this session; open its tab. */
   onSideSession?: (session: SessionInfo, prompt: string | null) => void;
   modelsRefreshKey?: number;
@@ -130,7 +137,7 @@ interface Props {
   onSessionStatsPanelOpen?: () => void;
   sessionStatsControl?: ReactNode;
   /** Opens Settings on a section: a bare `/mcp` that pi's built-in MCP extension owns opens Settings › MCP. */
-  onOpenSettings?: (section: SettingsSection) => void;
+  onOpenSettings?: (section: SettingsSection, modelsTarget?: ModelsSettingsTarget) => void;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** Files dropped onto the chat were written into the working directory. */
   onFilesUploaded?: () => void;
@@ -183,9 +190,24 @@ function getUserInputText(message: AgentMessage): string | null {
 
 function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, cacheMisses, defaultExpanded = false, reveal = false, children, t }: { messageCount: number; toolCallCount: number; durationMs?: number; cost?: number; cacheMisses?: CacheMissSummary; defaultExpanded?: boolean; reveal?: boolean; children: ReactNode; t: Translate }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const headerRef = useRef<HTMLDivElement>(null);
+  // Where the header stood on screen when it was clicked to fold (#2113).
+  const foldFromTopRef = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (reveal) setExpanded(true);
   }, [reveal]);
+  // Open, the header sticks to the top of the transcript, so a long turn folds from
+  // wherever the reading is. Folding drops the steps above the reading position; the
+  // header is put back where it was clicked, with the answer under it, instead of
+  // leaving the scroll offset to land in whatever now sits below the turn.
+  useLayoutEffect(() => {
+    const fromTop = foldFromTopRef.current;
+    foldFromTopRef.current = null;
+    const header = headerRef.current;
+    if (fromTop === null || !header) return;
+    const container = scrollParent(header);
+    if (container) container.scrollTop += header.getBoundingClientRect().top - fromTop;
+  }, [expanded]);
   // The chevron already says this folds; the words stay in the accessible name.
   const parts = [`${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
@@ -196,40 +218,51 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   const cacheMissText = cacheMisses && !(expanded || reveal) ? cacheMissSummaryText(t, cacheMisses) : undefined;
 
   return (
-    <div className="process-details-group" style={{ marginBottom: 14 }}>
-      <button
-        type="button"
-        className="process-details-toggle"
-        aria-expanded={expanded || reveal}
-        aria-label={[t("chat.processDetails"), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
-        onClick={() => setExpanded((v) => !v)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          width: "auto",
-          maxWidth: "100%",
-          minHeight: 24,
-          padding: "2px 0",
-          border: "none",
-          background: "transparent",
-          color: "var(--text-muted)",
-          cursor: "pointer",
-          fontSize: 12,
-          textAlign: "left",
-        }}
-        title={expanded ? t("chat.collapseProcess") : t("chat.expandProcess")}
+    <div className="process-details-group" data-process-details="" style={{ marginBottom: 14 }}>
+      <div
+        ref={headerRef}
+        data-process-header=""
+        // A sticky box stops at its scroller's padding edge: the negative top undoes the
+        // transcript's `pt-4`, so no strip of the steps shows above the stuck header.
+        style={expanded || reveal ? { position: "sticky", top: "calc(var(--spacing) * -4)", zIndex: 2, background: "var(--bg)" } : undefined}
       >
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
-          <polyline points="4 2.5 7.5 6 4 9.5" />
-        </svg>
-        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          <span className="process-details-label">{t("chat.processDetails")}</span>
-          <span aria-hidden="true"> · </span>
-          {parts.join(" · ")}
-          {cacheMissText && <span style={{ color: TRANSCRIPT_NOTICE_WARNING_COLOR }}>{` · ${cacheMissText}`}</span>}
-        </span>
-      </button>
+        <button
+          type="button"
+          className="process-details-toggle"
+          aria-expanded={expanded || reveal}
+          aria-label={[t("chat.processDetails"), ...parts, ...(cacheMissText ? [cacheMissText] : [])].join(" · ")}
+          onClick={() => {
+            if (expanded && headerRef.current) foldFromTopRef.current = headerRef.current.getBoundingClientRect().top;
+            setExpanded((v) => !v);
+          }}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            width: "auto",
+            maxWidth: "100%",
+            minHeight: 24,
+            padding: "2px 0",
+            border: "none",
+            background: "transparent",
+            color: "var(--text-muted)",
+            cursor: "pointer",
+            fontSize: 12,
+            textAlign: "left",
+          }}
+          title={expanded ? t("chat.collapseProcess") : t("chat.expandProcess")}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}>
+            <polyline points="4 2.5 7.5 6 4 9.5" />
+          </svg>
+          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <span className="process-details-label">{t("chat.processDetails")}</span>
+            <span aria-hidden="true"> · </span>
+            {parts.join(" · ")}
+            {cacheMissText && <span style={{ color: TRANSCRIPT_NOTICE_WARNING_COLOR }}>{` · ${cacheMissText}`}</span>}
+          </span>
+        </button>
+      </div>
       <Disclosure open={expanded || reveal}>
         <div className="process-details-content" style={{ marginTop: 8 }}>
           {children}
@@ -239,10 +272,19 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cost, ca
   );
 }
 
+function scrollParent(element: HTMLElement): HTMLElement | null {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (overflowY === "auto" || overflowY === "scroll") return parent;
+  }
+  return null;
+}
+
 /** Whether this page has already put the caret in the main composer once (#1973). */
 let composerFocusedOnPageLoad = false;
+const noop = () => {};
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, newSessionProjectName, onChooseNewSessionProject, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, sessionStatsControl, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, newSessionProjectName, onChooseNewSessionProject, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, mobileMinimapOpen = false, onMobileMinimapClose, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, sessionStatsControl, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -315,11 +357,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
 
   const {
     loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
-    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
+    agentRunning, bashRunning, pendingBash, modelNames, modelList, modelsListed, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
+    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, setNoticePaused, addNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection,
     isAutoThinkingSelection,
@@ -628,7 +670,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     const selector = `[data-entry-id="${CSS.escape(pendingSearchScroll.entryId)}"]`;
     const element = scrollContainerRef.current?.querySelector<HTMLElement>(searchMessage?.role === "user" ? selector : `${selector} [data-search-target]`);
     if (element) {
-      scrollToMessage(element);
+      // A hit inside open Process details lands below their stuck header, not under it.
+      const processHeader = element.closest("[data-process-details]")?.querySelector<HTMLElement>("[data-process-header]");
+      scrollToMessage(element, 16 + (processHeader?.offsetHeight ?? 0));
       element.animate([
         { backgroundColor: "var(--bg-selected)" },
         { backgroundColor: "transparent" },
@@ -662,20 +706,39 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [sentinel, visibleCount, historyCursor, hasEarlierMessages, session, loadOlderPage, sessionIdRef, scrollContainerRef]);
 
   // Keep the rendered window at least as large as what's loaded, so prepended
-  // (older) pages stay visible instead of being sliced off the top.
-  useEffect(() => {
+  // (older) pages stay visible instead of being sliced off the top. A layout
+  // effect: passive, the browser would paint the page standing at the top for a
+  // frame before the restore below pulled it back.
+  useLayoutEffect(() => {
     setVisibleCount((current) => Math.max(current, messages.length));
   }, [messages.length]);
 
   // After visibleCount increases (more messages prepended), restore the
-  // scroll position so the viewport doesn't jump.
-  useEffect(() => {
+  // scroll position so the viewport doesn't jump. Before paint: moving the
+  // scroll after the page has been painted is the jump itself.
+  useLayoutEffect(() => {
     if (prevScrollDistanceRef.current == null) return;
     const container = scrollContainerRef.current;
     if (!container) return;
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
   }, [visibleCount, scrollContainerRef]);
+
+  // While a page is in flight, follow the reader's own scrolling: re-capture
+  // the distance from the bottom, so the restore above holds what they are
+  // reading now, not the row that was at the top when the sentinel showed. Keyed
+  // on the sentinel (present whenever a restore can be pending), so the listener
+  // attaches once its container has rendered.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const track = () => {
+      if (prevScrollDistanceRef.current === null) return;
+      prevScrollDistanceRef.current = captureScrollDistance(container.scrollHeight, container.scrollTop);
+    };
+    container.addEventListener("scroll", track, { passive: true });
+    return () => container.removeEventListener("scroll", track);
+  }, [sentinel, scrollContainerRef, session?.id]);
   // Session stats for the toolbar's usage and Session info.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
@@ -769,8 +832,23 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   const revealHistoryForMinimap = useCallback(() => {
     setVisibleCount((current) => Math.max(current, messages.length * 2));
   }, [messages.length]);
+  const hasTurns = turnAnchors.some(Boolean);
+  useEffect(() => {
+    toolbarFeed.set({ hasTurns });
+  }, [hasTurns, toolbarFeed]);
 
   const isEmptyNew = isNew && messages.length === 0 && !isStreaming && !sessionBusy;
+  // While no model is available the fresh page is "Get started" at its model step, in place of the
+  // brand and composer. Until this folder's list answers, the page's last answer stands in, so a
+  // user with no model never sees the composer flash before the providers.
+  const [expectsNoModels] = useState(lastSeenNoModels);
+  const noModelsListed = showsModelOnboarding({ modelsListed, modelCount: modelList.length, modelError, missingCwd });
+  useEffect(() => {
+    if (modelsListed) recordModelAvailability(noModelsListed);
+  }, [modelsListed, noModelsListed]);
+  const offerProviders = isEmptyNew && Boolean(onOpenSettings) && showsModelOnboarding({
+    modelsListed, modelCount: modelList.length, modelError, missingCwd, expectsNone: expectsNoModels,
+  });
   useScrollbarVisibility(scrollContainerRef, Boolean(session?.id) || !isEmptyNew);
   // The transcript reserves its scrollbar's room on the right (scrollbar-gutter:
   // stable), so its column centres in a box that much narrower than the
@@ -782,6 +860,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // content box is the gutter, fractional where zoom makes it so.
   const chatRootRef = useRef<HTMLDivElement | null>(null);
   const transcriptShown = !loading && !error && !isEmptyNew;
+  const showsMinimapRail = !isMobile && !isEmptyNew;
   useLayoutEffect(() => {
     const root = chatRootRef.current;
     const container = scrollContainerRef.current;
@@ -920,7 +999,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ? (modelThinkingLevelMaps[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
 
-  const chatInputElement = (
+  // Nothing can be sent without a model: while the providers show, they are the page's one step.
+  const chatInputElement = offerProviders ? null : (
     <ChatInput
       ref={chatInputRef}
       onSend={handleSend}
@@ -1089,6 +1169,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             request={extensionCustomUi}
             waitingCount={waitingExtensionCustomUiCount}
             onInput={sendExtensionCustomInput}
+            onResize={resizeExtensionCustomUi}
             card={commandSessionId && showsPluginUiCard(extensionCustomUi, webCardFallbacks)
               ? { sessionId: commandSessionId, onAnswer: answerWebCard, onMessage: messageWebCard, onFallBack: fallBackWebCard }
               : null}
@@ -1400,19 +1481,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         </div>
-        {!isMobile && <div className="chat-minimap-gutter" style={{ order: -1, width: CHAT_MINIMAP_WIDTH, flexShrink: 0, display: "flex" }}>
-        {!pendingScrollRestore && (
-          <ChatMinimap
-            messages={messages}
-            getStreamingMessage={getStreamingMessage}
-            scrollContainer={scrollContainerRef}
-            messageRefs={messageRefs}
-            onRevealHistory={revealHistoryForMinimap}
-            turnsBefore={earlierTurnCount}
-            turnAnchors={turnAnchors}
-          />
-        )}
-        </div>}
+        {isMobile ? null : <div className="chat-minimap-gutter" aria-hidden="true" style={{ order: -1, width: CHAT_MINIMAP_WIDTH, flexShrink: 0 }} />}
         </>}
       </div>
 
@@ -1457,27 +1526,71 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         {isEmptyNew && (
           <div className="new-session-hero" style={{ paddingLeft: isMobile ? 16 : 52, paddingRight: 16 }}>
             <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
-              <div className="new-session-intro">
-                <WelcomeMark />
-                <h1 className="new-session-welcome">{newSessionProjectName ? <>
-                  {welcomeStart}<button type="button" className="new-session-welcome-project" title={t("workspace.newSessionContext")}
-                    onClick={(event) => onChooseNewSessionProject?.(event.currentTarget)}>{newSessionProjectName}</button>{welcomeEnd}
-                </> : t("chat.newSessionWelcome")}</h1>
-              </div>
-              {newSessionContextBar}
+              {offerProviders ? (
+                // "Get started" goes on here: the folder is picked, a model is the step left.
+                <GetStarted
+                  project={{ kind: "done", folder: newSessionContextBar }}
+                  model={{ onOpenModelsSettings: (target) => onOpenSettings?.("models", target) }}
+                />
+              ) : (
+                <>
+                  <div className="new-session-intro">
+                    <WelcomeMark />
+                    <h1 className="new-session-welcome">{newSessionProjectName ? <>
+                      {welcomeStart}<button type="button" className="new-session-welcome-project" title={t("workspace.newSessionContext")}
+                        onClick={(event) => onChooseNewSessionProject?.(event.currentTarget)}>{newSessionProjectName}</button>{welcomeEnd}
+                    </> : t("chat.newSessionWelcome")}</h1>
+                  </div>
+                  {newSessionContextBar}
+                </>
+              )}
             </div>
           </div>
         )}
         {chatInputElement}
-        <ExtensionStatusBar
-          statuses={extensionStatuses}
-          widgets={extensionWidgets}
-          footer={extensionFooter}
-          onCommand={handleSend}
-          commandsDisabled={sessionBusy}
-        />
+        {/* The status shelf ends at the minimap's rail, as the composer does. */}
+        <div style={{ flexShrink: 0, minWidth: 0, marginLeft: showsMinimapRail ? CHAT_MINIMAP_WIDTH : 0 }}>
+          <ExtensionStatusBar
+            statuses={extensionStatuses}
+            widgets={extensionWidgets}
+            footer={extensionFooter}
+            onCommand={handleSend}
+            commandsDisabled={sessionBusy}
+          />
+        </div>
       </div>
+      {/* The minimap's rail runs the chat's full height, beside the composer
+          as well as the transcript (#2088): the composer's left padding and
+          the transcript's spacer above keep its room. */}
+      {showsMinimapRail && (
+        <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, display: "flex", width: CHAT_MINIMAP_WIDTH }}>
+          {pendingScrollRestore ? null : (
+            <ChatMinimap
+              messages={messages}
+              getStreamingMessage={getStreamingMessage}
+              scrollContainer={scrollContainerRef}
+              messageRefs={messageRefs}
+              onRevealHistory={revealHistoryForMinimap}
+              turnsBefore={earlierTurnCount}
+              turnAnchors={turnAnchors}
+            />
+          )}
+        </div>
+      )}
       {isEmptyNew && <div className="min-h-0 flex-1" />}
+      {isMobile && !panel && (
+        <MobileMinimap
+          open={mobileMinimapOpen}
+          onClose={onMobileMinimapClose ?? noop}
+          messages={messages}
+          getStreamingMessage={getStreamingMessage}
+          scrollContainer={scrollContainerRef}
+          messageRefs={messageRefs}
+          onRevealHistory={revealHistoryForMinimap}
+          turnsBefore={earlierTurnCount}
+          turnAnchors={turnAnchors}
+        />
+      )}
       {forkPickerOpen && (
         <DirectoryPicker
           busy={forkPickerBusy}
@@ -1726,6 +1839,7 @@ function ExtensionDialog({
   // fit (a code block or table that would scroll sideways), so no extension has to ask
   // for room. The maximize button is the user's own override for this dialog (#947).
   const dialogRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [fitWidth, setFitWidth] = useState<number | null>(null);
   const [full, setFull] = useState(false);
@@ -1740,19 +1854,21 @@ function ExtensionDialog({
   useLayoutEffect(() => {
     if (collapsed) return;
     const dialog = dialogRef.current;
+    const title = titleRef.current;
     const body = bodyRef.current;
-    if (!dialog || !body) return;
+    if (!dialog || !title || !body) return;
     let disposed = false;
     const fit = () => {
       if (disposed) return;
-      const blocks = body.querySelectorAll<HTMLElement>("pre, .markdown-table-wrap");
+      // The title is Markdown too, and `select` has no message: its table or fence is often there.
+      const blocks = [title, body].flatMap((part) => Array.from(part.querySelectorAll<HTMLElement>("pre, .markdown-table-wrap")));
       if (blocks.length === 0) return;
       // Code fences wrap their long lines; measured unwrapped, they still widen
       // the dialog as far as the screen allows and wrap only past that. The
       // class is an attribute change, which the observer below does not watch.
-      body.classList.add("extension-dialog-measuring");
-      const overflows = Array.from(blocks, (block) => block.scrollWidth - block.clientWidth);
-      body.classList.remove("extension-dialog-measuring");
+      dialog.classList.add("extension-dialog-measuring");
+      const overflows = blocks.map((block) => block.scrollWidth - block.clientWidth);
+      dialog.classList.remove("extension-dialog-measuring");
       const needed = fitExtensionDialogWidth(dialog.offsetWidth, overflows);
       // Only ever grow: shrinking again would make the dialog jump while it is read.
       if (needed !== null) setFitWidth((prev) => (prev !== null && prev >= needed ? prev : needed));
@@ -1760,7 +1876,9 @@ function ExtensionDialog({
     fit();
     // Highlighted code replaces its plain fallback after the first paint, and a web
     // font can change glyph widths once it arrives.
+    // Not the whole dialog: its header's countdown changes every second.
     const mutations = new MutationObserver(fit);
+    mutations.observe(title, { childList: true, subtree: true, characterData: true });
     mutations.observe(body, { childList: true, subtree: true, characterData: true });
     void document.fonts?.ready.then(fit);
     return () => {
@@ -1891,9 +2009,12 @@ function ExtensionDialog({
       >
         <div style={{ flexShrink: 1, minHeight: 0, display: "flex", alignItems: "flex-start", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border)", maxHeight: "min(50vh, calc(var(--app-viewport-height, 100dvh) * 0.45))", overflowY: "auto" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            {/* Pi's TUI shows the title verbatim, newlines included; select/input have no
-                separate message field, so extensions put multi-line text here. */}
-            <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{stripAnsi(request.title)}</div>
+            {/* select/input/editor have no separate message field, so extensions put
+                multi-line text, tables and fences here. Markdown like the confirm message
+                and the options, with every line break and indent kept as pi's TUI shows them. */}
+            <div ref={titleRef} style={{ color: "var(--text)", overflowWrap: "anywhere" }}>
+              <MarkdownBody className="extension-dialog-title" keepTextLayout>{stripAnsi(request.title)}</MarkdownBody>
+            </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               <span>{t("chat.extensionRequest")}</span>
               <ExtensionWaitingCount count={waitingCount} />
@@ -2112,16 +2233,21 @@ function ExtensionDialog({
 
 type ExtensionCustomRequest = Extract<ExtensionUiRequest, { method: "custom" }>;
 
+const CUSTOM_UI_RESIZE_DELAY_MS = 120;
+
 function ExtensionCustomPanel({
   request,
   waitingCount,
   onInput,
+  onResize,
   card,
 }: {
   request: ExtensionCustomRequest;
   /** Further custom panels queued behind this one; each opens after this one closes. */
   waitingCount: number;
   onInput: (request: ExtensionCustomRequest, data: string) => void;
+  /** The panel holds this many terminal columns: the component renders again to fit them. */
+  onResize: (requestId: string, columns: number) => void;
   /** The command's web card draws the request instead of its TUI lines (ADR 0008). */
   card: {
     sessionId: string;
@@ -2132,8 +2258,20 @@ function ExtensionCustomPanel({
 }) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [linesElement, setLinesElement] = useState<HTMLPreElement | null>(null);
+  const [frameElement, setFrameElement] = useState<HTMLDivElement | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const displayLines = normalizeCustomPanelLines(request.lines);
+  // pi renders a component to its terminal's width; here the panel is the terminal, so a
+  // phone gets lines it can show whole instead of 92 columns cut off at the edge.
+  const columns = useTerminalColumns(linesElement, frameElement);
+  const requestId = request.id;
+  useEffect(() => {
+    if (columns === null) return;
+    // A window dragged narrower reports once it settles, not on every column it passes.
+    const timer = setTimeout(() => onResize(requestId, columns), CUSTOM_UI_RESIZE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [requestId, columns, onResize]);
   const summary = displayLines.map(stripAnsi).find((line) => line.trim())?.trim();
   // A phone's soft keyboard has no arrows or Esc, which most panels navigate with.
   // The panel is keyed by its request, so a pending CTRL or ALT ends with it.
@@ -2144,12 +2282,15 @@ function ExtensionCustomPanel({
   // CSI arrows (`ESC [ A`), as a hardware arrow key does here (toTerminalKeyData).
   const sendExtraKey = (key: TerminalExtraKey) => onInput(request, terminalExtraKeySequence(key, consumeModifiers(), false));
 
+  // On a phone the extra keys navigate; focusing the input would open the soft keyboard
+  // over the panel. A tap on the panel still focuses it for typing.
   useEffect(() => {
-    if (!collapsed && !card) inputRef.current?.focus();
-  }, [card, collapsed]);
+    if (!collapsed && !card && !showExtraKeys) inputRef.current?.focus();
+  }, [card, collapsed, showExtraKeys]);
 
   return (
     <div
+      ref={setFrameElement}
       style={{
         position: "absolute",
         inset: 0,
@@ -2293,6 +2434,7 @@ function ExtensionCustomPanel({
           </div>
         ) : (
           <pre
+            ref={setLinesElement}
             style={{
               margin: 0,
               padding: 14,
@@ -2306,10 +2448,10 @@ function ExtensionCustomPanel({
               whiteSpace: "pre",
             }}
           >
-            <AnsiText text={displayLines.join("\n")} />
+            <AnsiText text={displayLines.join("\n")} cells />
           </pre>
         )}
-        {!card && showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} />}
+        {!card && showExtraKeys && <TerminalExtraKeys modifiers={modifiers} onKey={sendExtraKey} onToggleModifier={toggleModifier} enterKey />}
       </div>
       )}
     </div>

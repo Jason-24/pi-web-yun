@@ -13,7 +13,9 @@ The script starts and stops its own Turbopack dev server on an available
 loopback port. Run it in a checkout without an active dev server; Next.js
 shares `.next/dev/lock` within a checkout. All fixtures are created before
 startup in a temporary `PI_CODING_AGENT_DIR` and removed on completion.
-No model credentials or existing Pi sessions are needed. Git is required for
+No model credentials or existing Pi sessions are needed: the agent dir's
+`models.json` gives one model that is never called, so fresh composers show
+as they do for a user with a model rather than the provider list. Git is required for
 the linked-worktree fixture.
 The fixture server sets `PI_WEB_SKIP_VERSION_CHECK=1` so routine navigation
 does not depend on npm availability. Update behavior has its own isolated
@@ -67,8 +69,8 @@ Coverage:
   unavailable directory shows the validation error instead of another session.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard
   (visual viewport shrink, pan, a late height with no event) keeps the same
-  filter focused and the list in the visible viewport. Native phone keyboards
-  still need real-device verification.
+  filter focused and the list in the visible viewport, sideways pan included.
+  Native phone keyboards and iOS auto-zoom still need real-device verification.
 - Settings › Models drags a custom provider's models within it (never into
   another provider) and moves them with Alt+↑/↓, keeps the moved row focused,
   keeps the selected model open and its row mounted while it is edited, sorts
