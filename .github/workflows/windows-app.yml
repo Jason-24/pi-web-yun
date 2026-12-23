@@ -1,9 +1,9 @@
 name: Windows App
 
-# Builds Pi Web for Windows (packaging/windows) for x64 and arm64 from the
+# Builds PI-YUN for Windows (packaging/windows) for x64 and arm64 from the
 # tagged commit's own build, tests the x64 zip on the runner, and
 # attaches the zips to the tag's GitHub Release, which it creates as a draft
-# when missing (docs/release.md, step 5), as the macOS App workflow does.
+# when missing (docs/release.md), as the macOS App workflow does.
 # Pull requests that touch the app, and manual runs, only build the zips as
 # workflow artifacts.
 
@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'agegr/pi-web'
+    if: github.repository == 'Jason-24/pi-web-yun'
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -56,18 +56,19 @@ jobs:
       - name: Pack
         run: echo "TARBALL=$PWD/$(npm pack --silent | tail -1)" >> "$GITHUB_ENV"
 
-      - name: Build Pi Web (x64)
+      - name: Build PI-YUN (x64)
         run: ARCH=x64 REQUIRE_LAUNCHER=1 PI_WEB_TARBALL="$TARBALL" packaging/windows/build-app.sh
-      - name: Build Pi Web (arm64)
+      - name: Build PI-YUN (arm64)
         run: ARCH=arm64 REQUIRE_LAUNCHER=1 PI_WEB_TARBALL="$TARBALL" packaging/windows/build-app.sh
 
-      # Unzip it as a user would and start it, three times:
+      # Unzip it as a user would and test:
       # 1. it serves the page, notices a newer release in a local feed (its
       #    log says so) without opening any window (UI Automation finds none:
       #    the tray icon's red dot is the whole notice), and when the launcher
       #    is ended the hard way (as Task Manager does) its job takes node.exe
       #    and next-server with it;
-      # 2. with access from other devices on (stored as the app stores it),
+      # 2. the native window, hiding to the tray and second-launch activation;
+      # 3. with access from other devices on (stored as the app stores it),
       #    it listens on every interface and asks the LAN address for the
       #    password. The port chosen in the menu (stored too) wins over PORT.
       - name: Start the x64 app
@@ -75,11 +76,11 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Security
-          $dir = Join-Path $env:RUNNER_TEMP "pi-web-app"
-          Expand-Archive packaging/windows/out/Pi-Web-windows-x64.zip -DestinationPath $dir
-          $exe = Join-Path $dir "Pi Web\Pi Web.exe"
-          $log = Join-Path $env:LOCALAPPDATA "Pi Web\Logs\server.log"
+          $dir = Join-Path $env:RUNNER_TEMP "pi-yun-app"
+          Expand-Archive packaging/windows/out/PI-YUN-windows-x64.zip -DestinationPath $dir
+          $exe = Join-Path $dir "PI-YUN\PI-YUN.exe"
           $port = 30199
+          $log = Join-Path $env:LOCALAPPDATA "PI-YUN\Logs\server-$port.log"
           $env:PORT = "$port"
           $env:PI_WEB_NO_OPEN = "1"
           $env:PI_CODING_AGENT_DIR = Join-Path $env:RUNNER_TEMP "pi-agent"
@@ -90,7 +91,7 @@ jobs:
               try { if ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 $url).StatusCode -eq 200) { return $i } } catch { Start-Sleep -Seconds 1 }
             }
             if (Test-Path $log) { Get-Content $log }
-            throw "no answer on $url"
+            throw "PI-YUN did not answer on $url"
           }
           function Stop-App($app) {
             Stop-Process -Id $app.Id -Force
@@ -109,20 +110,20 @@ jobs:
           $feed = Join-Path $env:RUNNER_TEMP "feed"
           $feedLog = Join-Path $env:RUNNER_TEMP "feed.log"
           New-Item -ItemType Directory $feed | Out-Null
-          Set-Content (Join-Path $feed "latest.json") '{"tag_name":"v99.0.0","assets":[{"name":"Pi-Web-windows-x64.zip","browser_download_url":"http://127.0.0.1:8765/Pi-Web-windows-x64.zip"}]}'
+          Set-Content (Join-Path $feed "latest.json") '{"tag_name":"v99.0.0","assets":[{"name":"PI-YUN-windows-x64.zip","browser_download_url":"http://127.0.0.1:8765/PI-YUN-windows-x64.zip"}]}'
           $server = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1" -WorkingDirectory $feed -PassThru -WindowStyle Hidden -RedirectStandardError $feedLog
           $env:PI_WEB_UPDATE_URL = "http://127.0.0.1:8765/latest.json"
           # The app asks once, 5 s after it starts, then a day later: a feed
           # that is not up yet on a slow runner would never be noticed.
           $null = Wait-Page $env:PI_WEB_UPDATE_URL
-          $app = Start-Process -FilePath $exe -PassThru
+          $app = Start-Process -WindowStyle Hidden -FilePath $exe -PassThru
           $seconds = Wait-Page "http://127.0.0.1:$port/"
           if (Test-Path $log) { Get-Content $log }
           "ready after about $seconds s, node.exe from the app: $((& $ours).Count)"
           $noticed = $false
           for ($i = 0; $i -lt 60 -and -not $noticed; $i++) {
             Start-Sleep -Milliseconds 500
-            $noticed = [bool](Select-String -Path $log -Pattern "Pi Web 99.0.0 is available" -SimpleMatch -Quiet)
+            $noticed = [bool](Select-String -Path $log -Pattern "PI-YUN 99.0.0 is available" -SimpleMatch -Quiet)
           }
           if (-not $noticed) {
             "requests to the feed (the first is this script's):"
@@ -133,19 +134,61 @@ jobs:
           "update noticed; windows open: $($windows.Count)"
           if ($windows.Count) { throw "the update opened a window: $($windows[0].Current.Name)" }
           Stop-App $app
+          # 2. Exercise the real runtime on Windows runners that have it.
+          $runtime = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
+          if (Test-Path $runtime) {
+            Remove-Item Env:PI_WEB_NO_OPEN
+            $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $dir "webview-data"
+            $app = Start-Process -WindowStyle Hidden -FilePath $exe -PassThru
+            try {
+              $ready = $false
+              for ($i = 0; $i -lt 200 -and !$ready; $i++) {
+                Start-Sleep -Milliseconds 500
+                $app.Refresh()
+                if ($app.HasExited) { throw "desktop host exited" }
+                $ready = Select-String -Path $log -SimpleMatch "WebView2 ready" -Quiet
+              }
+              if (!$ready) { Get-Content $log; throw "WebView2 did not load PI-YUN" }
+              # Start-Process requested SW_HIDE. A second launch should show
+              # the existing desktop even when Windows hid the first Show().
+              function Restore-DesktopWindow {
+                $second = Start-Process -WindowStyle Hidden -FilePath $exe -PassThru
+                if (!$second.WaitForExit(10000)) { throw "second launcher did not exit" }
+                for ($i = 0; $i -lt 50; $i++) {
+                  $app.Refresh()
+                  if ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq "PI-YUN") { return }
+                  Start-Sleep -Milliseconds 100
+                }
+                throw "PI-YUN window did not appear"
+              }
+              Restore-DesktopWindow
+              $handle = $app.MainWindowHandle
+              if (!$app.CloseMainWindow()) { throw "cannot close desktop window" }
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited -or $app.MainWindowHandle -ne 0) { throw "desktop did not hide to tray" }
+              Restore-DesktopWindow
+              if ($app.MainWindowHandle -ne $handle) { throw "desktop window was not restored" }
+            } finally {
+              if (!$app.HasExited) { Stop-App $app }
+              $env:PI_WEB_NO_OPEN = "1"
+            }
+          } else {
+            Write-Warning "No WebView2 runtime on this runner. Window test skipped."
+          }
           Stop-Process -Id $server.Id -Force
           Remove-Item Env:PI_WEB_UPDATE_URL
 
-          # 2. Access from other devices.
+          # 3. Access from other devices.
           $password = "ci-remote-password"
-          $entropy = [System.Text.Encoding]::UTF8.GetBytes("io.github.agegr.pi-web remote access")
+          $entropy = [System.Text.Encoding]::UTF8.GetBytes("io.github.jason-24.pi-yun remote access")
           $sealed = [System.Security.Cryptography.ProtectedData]::Protect([System.Text.Encoding]::UTF8.GetBytes($password), $entropy, "CurrentUser")
-          [System.IO.File]::WriteAllBytes((Join-Path $env:LOCALAPPDATA "Pi Web\remote-access-password"), $sealed)
-          New-Item -Path "HKCU:\Software\Pi Web" -Force | Out-Null
-          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name RemoteAccess -Value 1 -Type DWord
+          [System.IO.File]::WriteAllBytes((Join-Path $env:LOCALAPPDATA "PI-YUN\remote-access-password"), $sealed)
+          New-Item -Path "HKCU:\Software\PI-YUN" -Force | Out-Null
+          Set-ItemProperty -Path "HKCU:\Software\PI-YUN" -Name RemoteAccess -Value 1 -Type DWord
           $port = 30198
-          Set-ItemProperty -Path "HKCU:\Software\Pi Web" -Name Port -Value $port -Type DWord
-          $app = Start-Process -FilePath $exe -PassThru
+          Set-ItemProperty -Path "HKCU:\Software\PI-YUN" -Name Port -Value $port -Type DWord
+          $app = Start-Process -WindowStyle Hidden -FilePath $exe -PassThru
           $null = Wait-Page "http://127.0.0.1:$port/login"
           $listen = @(Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { $_.LocalAddress })
           "listening on: $($listen -join ', ')"
@@ -169,13 +212,13 @@ jobs:
       # they need (an artifact downloads as a zip of everything in it).
       - uses: actions/upload-artifact@v7
         with:
-          name: pi-web-windows-x64
-          path: packaging/windows/out/Pi-Web-windows-x64.zip
+          name: pi-yun-windows-x64
+          path: packaging/windows/out/PI-YUN-windows-x64.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: pi-web-windows-arm64
-          path: packaging/windows/out/Pi-Web-windows-arm64.zip
+          name: pi-yun-windows-arm64
+          path: packaging/windows/out/PI-YUN-windows-arm64.zip
           if-no-files-found: error
 
   release:
@@ -190,7 +233,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: pi-web-windows-*
+          pattern: pi-yun-windows-*
           merge-multiple: true
       - name: Attach to the GitHub Release
         env:
@@ -201,4 +244,4 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "" \
             || gh release view "$GITHUB_REF_NAME" >/dev/null
-          gh release upload "$GITHUB_REF_NAME" Pi-Web-windows-*.zip --clobber
+          gh release upload "$GITHUB_REF_NAME" PI-YUN-windows-*.zip --clobber

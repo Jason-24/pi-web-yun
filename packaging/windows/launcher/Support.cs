@@ -19,12 +19,12 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace PiWeb
+namespace PiYun
 {
-    /// HKCU\Software\Pi Web for switches, %LOCALAPPDATA%\Pi Web for files.
+    /// HKCU\Software\PI-YUN for switches, %LOCALAPPDATA%\PI-YUN for files.
     static class Settings
     {
-        const string Key = @"Software\Pi Web";
+        const string Key = @"Software\PI-YUN";
 
         public static string DataDir
         {
@@ -137,10 +137,10 @@ namespace PiWeb
     /// their login can read it back, and an app update does not lose it.
     static class RemoteAccess
     {
-        /// Short enough to type on a phone; pi-web throttles wrong passwords
+        /// Short enough to type on a phone; pi-yun throttles wrong passwords
         /// (lib/auth-throttle.ts), which is what keeps guessing slow.
         public const int MinimumLength = 8;
-        static readonly byte[] Entropy = Encoding.UTF8.GetBytes("io.github.agegr.pi-web remote access");
+        static readonly byte[] Entropy = Encoding.UTF8.GetBytes("io.github.jason-24.pi-yun remote access");
 
         static string PasswordPath
         {
@@ -175,7 +175,7 @@ namespace PiWeb
             }
         }
 
-        /// The IPv4 addresses other devices can reach, as pi-web prints them
+        /// The IPv4 addresses other devices can reach, as pi-yun prints them
         /// under "Reachable at" (bin/network-addresses.js).
         public static List<string> Addresses()
         {
@@ -205,12 +205,12 @@ namespace PiWeb
 
     /// The latest published release (a draft is not one) of the repository,
     /// when it is newer than this app and has this app's zip:
-    /// Pi-Web-windows-<arch>.zip.
+    /// PI-YUN-windows-<arch>.zip.
     sealed class UpdateCheck
     {
         /// Set PI_WEB_UPDATE_URL to try it against a local copy of the feed.
         readonly string feed = Environment.GetEnvironmentVariable("PI_WEB_UPDATE_URL")
-            ?? "https://api.github.com/repos/agegr/pi-web/releases/latest";
+            ?? "https://api.github.com/repos/Jason-24/pi-web-yun/releases/latest";
         static readonly HttpClient Http = CreateClient();
 
         public AvailableUpdate Available { get; private set; }
@@ -219,7 +219,7 @@ namespace PiWeb
         {
             var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
             // api.github.com refuses a request without one.
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("Pi-Web/" + Current);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("PI-YUN/" + Current);
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return client;
         }
@@ -259,7 +259,7 @@ namespace PiWeb
                     release = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(stream);
                 var version = (release.Tag ?? "").TrimStart('v');
                 if (!IsNewer(version, Current)) return null;
-                var name = "Pi-Web-windows-" + Arch + ".zip";
+                var name = "PI-YUN-windows-" + Arch + ".zip";
                 var asset = (release.Assets ?? new Asset[0]).FirstOrDefault(a => a.Name == name);
                 if (asset == null || asset.Url == null) return null;
                 Available = new AvailableUpdate { Version = version, Url = asset.Url };

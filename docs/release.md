@@ -1,6 +1,24 @@
 # PI-YUN 发布指南
 
-本指南针对 `Jason-24/pi-web-yun` 和 npm 包 `pi-yun`。仓库中的 `.github/workflows/publish.yml` 来自上游，发布任务限定在 `agegr/pi-web` 执行；向本仓库推送 `v*` 标签不会自动发布 npm 包、容器镜像或创建 GitHub Release。
+本指南针对 `Jason-24/pi-web-yun` 和 npm 包 `pi-yun`。推送与包版本匹配的 `v*` 标签会触发 Windows 和 macOS 桌面构建。桌面工作流会将 ZIP 上传到对应的 GitHub Release，如果不存在就创建草稿。`publish.yml` 仍限定在上游执行，PI-YUN 的 npm 包和容器镜像需要另行发布。
+
+## 本地验证桌面版
+
+在没有开发服务器的独立干净检出目录中运行以下命令。Windows 使用 Git Bash 和 .NET SDK，macOS 使用 Xcode 命令行工具。两者都需要 Node.js 和 npm。指定本地 tarball 可将尚未发布的改动打进桌面版。
+
+```bash
+npm ci
+npm run build
+export PI_WEB_TARBALL="$PWD/$(npm pack --silent | tail -1)"
+# Windows x64
+ARCH=x64 REQUIRE_LAUNCHER=1 bash packaging/windows/build-app.sh
+# 在 Mac 上构建 Apple 芯片版时改用下面的命令
+# ARCH=arm64 bash packaging/macos/build-app.sh
+```
+
+产物位于 `packaging/<平台>/out/`。两种平台都可指定 `ARCH=x64` 或 `ARCH=arm64`。解压后检查页面、托盘或菜单栏、退出后端口释放情况。手动运行桌面工作流只生成 Actions 构建产物。
+
+在 Windows 上运行 `PI-YUN.exe`，检查 WebView2 独立窗口、关闭后隐藏到托盘、单击托盘图标及再次启动时恢复窗口。缺少 WebView2 运行时或初始化失败时应打开默认浏览器。设置 `PI_WEB_NO_OPEN=1` 只能验证托盘服务，测试窗口前请先取消该设置。
 
 ## 发布前检查
 
@@ -44,10 +62,6 @@ git push origin main v<version>
 
 不要使用 `git push --tags`：本地可能存在从上游或其他来源获取的标签。如果版本尚未改变，也可给已有目标提交打与其版本一致的标签；确保需要发布的全部修改都已提交并包含在标签内。
 
-如需 GitHub Release，在标签推送后使用 GitHub 网页，或使用已登录且有权限的 GitHub CLI：
-
-```bash
-gh release create v<version> --repo Jason-24/pi-web-yun --verify-tag --title "v<version>" --notes-file <notes-file>
-```
+等待 Windows App 和 macOS App 两个工作流完成。在 GitHub Release 草稿中核对两个平台各自的 x64 和 arm64 ZIP，填写发布说明后再发布。桌面更新检查只读取已公开的最新正式版。
 
 最后核对远端标签、GitHub Release 页面和 npm 版本。标签、GitHub Release 和 npm 发布是独立动作；未执行的步骤不会自动完成。Docker 使用本仓库的 [Docker 指南](./docker.md)自行构建，现有工作流不会为此 fork 自动发布镜像。

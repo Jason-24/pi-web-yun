@@ -1,7 +1,7 @@
 "use strict";
 
-// Preloaded (`node -r`) into bin/pi-web.js by the desktop apps (Pi Web.app,
-// Pi Web.exe), in that process only. The app stops the server on Quit, but an
+// Preloaded (`node -r`) into bin/pi-web.js by the desktop apps (PI-YUN.app,
+// PI-YUN.exe), in that process only. The app stops the server on Quit, but an
 // app that crashes or is force-quit would leave pi-web.js serving on, with no
 // menu left to stop it, and on the network if access from other devices was
 // on. Once the app is gone, stop: SIGTERM, which pi-web.js forwards to Next.js

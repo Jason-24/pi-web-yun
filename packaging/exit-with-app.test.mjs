@@ -84,7 +84,7 @@ test("an app gone before the preload ran still stops the server", async () => {
   assert.equal(await waitForExit(pid, 2_500), true, "a server outlived an app that quit at once");
 });
 
-test("without the app's pid (pi-web from npm) nothing is watched", async () => {
+test("without the app's pid (pi-yun from npm) nothing is watched", async () => {
   const pid = await startApp({ appLifeMs: 0, passPid: false });
   await sleep(1_500);
   assert.equal(isAlive(pid), true);

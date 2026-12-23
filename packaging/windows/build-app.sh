@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build Pi Web for Windows: bundled Node.js + the pi-web npm package + the tray
-# launcher (launcher/, C# for .NET Framework 4.8), zipped as
-# out/Pi-Web-windows-<arch>.zip with one folder, "Pi Web", inside. Like the
+# Build PI-YUN for Windows: bundled Node.js + the pi-yun npm package + the
+# WebView2 launcher (launcher/, C# for .NET Framework 4.8), zipped as
+# out/PI-YUN-windows-<arch>.zip with one folder, "PI-YUN", inside. Like the
 # macOS zip, the name carries no version (releases/latest/download/<name>).
 #
 #   packaging/windows/build-app.sh
@@ -28,7 +28,7 @@ node_version="${NODE_VERSION:-$(tr -d '[:space:]' < "$here/../node-version")}"
 out="$here/out"
 work="$out/work-$arch"
 stage="$work/stage"
-root="$stage/Pi Web"
+root="$stage/PI-YUN"
 payload="$root/payload"
 
 rm -rf "$work"
@@ -57,9 +57,9 @@ if [[ -n "${PI_WEB_TARBALL:-}" ]]; then
   spec="$(cd "$(dirname "$PI_WEB_TARBALL")" && pwd)/$(basename "$PI_WEB_TARBALL")"
   version="$(tar -xOzf "$spec" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")"
 else
-  spec="@agegr/pi-web@$version"
+  spec="pi-yun@$version"
 fi
-echo "==> @agegr/pi-web@$version"
+echo "==> pi-yun@$version"
 echo '{"private":true}' > "$payload/app/package.json"
 # The host's npm, told the target: it picks the Windows native packages
 # whatever system builds this.
@@ -81,8 +81,8 @@ find "$payload" \( -name "*.map" -o -name "._*" \) -type f -delete
 # (a loose HISTORY* took caniuse-lite's features/history.js) (about a third of
 # the files: fewer to unzip, copy and delete). pi's own packages stay whole:
 # pi points the model at its README, docs and examples (getReadmePath,
-# getDocsPath), and pi-web is the app itself. Licenses stay everywhere.
-find "$payload" \( -path "*/node_modules/@earendil-works" -o -path "*/node_modules/@agegr" \) -prune -o \
+# getDocsPath), and pi-yun is the app itself. Licenses stay everywhere.
+find "$payload" \( -path "*/node_modules/@earendil-works" -o -path "*/node_modules/pi-yun" \) -prune -o \
   -type f \( -name "*.d.ts" -o -name "*.d.mts" -o -name "*.d.cts" \
     -o -iname "README" -o -iname "README.md" -o -iname "README.markdown" -o -iname "README.txt" \
     -o -iname "CHANGELOG" -o -iname "CHANGELOG.md" -o -iname "CHANGELOG.markdown" -o -iname "CHANGELOG.txt" \
@@ -93,14 +93,14 @@ after="$(du -sk "$payload" | cut -f1)"
 echo "    $((before / 1024)) MB -> $((after / 1024)) MB"
 
 # Explorer's own unzip gives up on paths over 260 characters. Leave room for
-# C:\Users\<name>\Downloads\Pi-Web-windows-x64\ in front of "Pi Web\...".
+# C:\Users\<name>\Downloads\PI-YUN-windows-x64\ in front of "PI-YUN\...".
 longest="$(cd "$stage" && find . -type f | awk '{ if (length($0) > max) { max = length($0); path = $0 } } END { print max " " path }')"
 echo "    longest path: $longest"
 (( ${longest%% *} <= 180 )) || { echo "a path in the payload is too long for Explorer's unzip" >&2; exit 1; }
 
 # Stops the server if the launcher is gone, behind the launcher's job.
 cp "$here/../exit-with-app.cjs" "$payload/"
-# The update check looks for this copy's own zip (Pi-Web-windows-<arch>.zip).
+# The update check looks for this copy's own zip (PI-YUN-windows-<arch>.zip).
 printf '%s\n' "$arch" > "$payload/arch"
 
 echo "==> Locales"
@@ -109,26 +109,36 @@ mkdir -p "$payload/locales"
 cp -R "$here"/../locales/*.lproj "$payload/locales/"
 
 echo "==> Launcher"
-if command -v dotnet >/dev/null; then
-  dotnet build "$here/launcher/PiWeb.csproj" -c Release --nologo -v quiet \
+if command -v dotnet >/dev/null && [[ -n "$(dotnet --list-sdks)" ]]; then
+  dotnet build "$here/launcher/PiYun.csproj" -c Release --nologo -v quiet \
     -p:Version="$version" -o "$work/launcher"
-  cp "$work/launcher/Pi Web.exe" "$root/"
-  [[ -f "$work/launcher/Pi Web.exe.config" ]] && cp "$work/launcher/Pi Web.exe.config" "$root/"
+  cp "$work/launcher/PI-YUN.exe" "$root/"
+  [[ -f "$work/launcher/PI-YUN.exe.config" ]] && cp "$work/launcher/PI-YUN.exe.config" "$root/"
+  # The AnyCPU launcher follows Windows' architecture even when the bundled
+  # Node runs under emulation. Keep the loader paths the SDK probes.
+  cp "$work/launcher"/Microsoft.Web.WebView2.{Core,WinForms}.dll "$root/"
+  cp -R "$work/launcher/WebView2" "$root/"
+  for cpu in x86 x64 arm64; do
+    native="runtimes/win-$cpu/native"
+    mkdir -p "$root/$native"
+    cp "$work/launcher/$native/WebView2Loader.dll" "$root/$native/"
+  done
 elif [[ "${REQUIRE_LAUNCHER:-}" == 1 ]]; then
-  echo "dotnet is needed to build the launcher" >&2
+  echo "The .NET SDK is needed to build the launcher" >&2
   exit 1
 else
-  echo "    skipped: no dotnet here, so no zip either (payload left in $stage)"
+  echo "    skipped: no .NET SDK here, so no zip either (payload left in $stage)"
   exit 0
 fi
 
 echo "==> Zip"
 mkdir -p "$out"
-zip="$out/Pi-Web-windows-$arch.zip"
+zip="$out/PI-YUN-windows-$arch.zip"
 rm -f "$zip"
-if command -v 7z >/dev/null; then (cd "$stage" && 7z a -tzip -bso0 -bsp0 "$zip" "Pi Web")
-elif command -v zip >/dev/null; then (cd "$stage" && zip -qr "$zip" "Pi Web")
-else (cd "$stage" && powershell.exe -NoProfile -Command "Compress-Archive -Path 'Pi Web' -DestinationPath '$(cygpath -w "$zip")'"); fi
+if command -v 7z >/dev/null; then (cd "$stage" && 7z a -tzip -bso0 -bsp0 "$zip" "PI-YUN")
+elif command -v zip >/dev/null; then (cd "$stage" && zip -qr "$zip" "PI-YUN")
+elif [[ -x /c/Windows/System32/tar.exe ]]; then (cd "$stage" && /c/Windows/System32/tar.exe -a -cf "$zip" "PI-YUN")
+else (cd "$stage" && powershell.exe -NoProfile -Command "Compress-Archive -Path 'PI-YUN' -DestinationPath '$(cygpath -w "$zip")'"); fi
 rm -rf "$work"
 echo "    zip $(du -sh "$zip" | cut -f1)"
 echo "    $zip"

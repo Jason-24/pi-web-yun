@@ -1,8 +1,8 @@
-// Updates Pi Web.app from the repository's GitHub Releases.
+// Updates PI-YUN.app from the repository's GitHub Releases.
 //
 // The app checks the latest published release (a draft is not one, so a
 // release ships to the app only when the maintainer publishes it) and finds
-// its own zip by name: Pi-Web-macos-<arch>.zip. The download is checked
+// its own zip by name: PI-YUN-macos-<arch>.zip. The download is checked
 // against the asset's sha256 digest from GitHub, unpacked next to the
 // installed app, and checked again (signature intact, same bundle id, the
 // version it claims) before anything stops.
@@ -29,7 +29,7 @@ struct AvailableUpdate {
 final class Updater {
     /// Set PI_WEB_UPDATE_URL to try an update against a local copy of the feed.
     private let feed = URL(string: ProcessInfo.processInfo.environment["PI_WEB_UPDATE_URL"]
-        ?? "https://api.github.com/repos/agegr/pi-web/releases/latest")!
+        ?? "https://api.github.com/repos/Jason-24/pi-web-yun/releases/latest")!
     private var timer: Timer?
     private(set) var available: AvailableUpdate?
     var onAvailable: ((AvailableUpdate) -> Void)?
@@ -74,7 +74,7 @@ final class Updater {
         let release = try JSONDecoder().decode(Release.self, from: data)
         let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
         guard Self.isNewer(version, than: Self.currentVersion),
-              let asset = release.assets.first(where: { $0.name == "Pi-Web-macos-\(appArch).zip" }),
+              let asset = release.assets.first(where: { $0.name == "PI-YUN-macos-\(appArch).zip" }),
               let digest = asset.digest, digest.hasPrefix("sha256:")
         else { return nil }
         return AvailableUpdate(version: version, url: asset.browser_download_url, sha256: String(digest.dropFirst(7)))

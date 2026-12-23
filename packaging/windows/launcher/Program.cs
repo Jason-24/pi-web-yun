@@ -1,7 +1,6 @@
-// Pi Web.exe: a tray shell around the pi-web launcher (bin/pi-web.js) for
-// Windows, the counterpart of packaging/macos/launcher.
+// PI-YUN.exe owns the desktop window, tray icon and local server.
 //
-//   Pi Web.exe                              this, the tray icon
+//   PI-YUN.exe                              this, the WebView2 host
 //     └─ payload\node\node.exe pi-web.js    the npm package's launcher, unchanged
 //          └─ next-server                   in node's own kill-on-close job (libuv)
 //
@@ -9,7 +8,7 @@
 // so the server's write to its own .next (bin/rotate-preview-secrets.js)
 // needs only a folder the user can write to.
 //
-// .NET Framework 4.8 ships with Windows 10 and 11, so nothing else installs.
+// If the WebView2 runtime is unavailable, use the default browser.
 
 using System;
 using System.Collections.Generic;
@@ -18,13 +17,15 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace PiWeb
+namespace PiYun
 {
     static class Program
     {
@@ -40,13 +41,19 @@ namespace PiWeb
 
     sealed class TrayApp : ApplicationContext
     {
-        public const string AppName = "Pi Web";
+        public const string AppName = "PI-YUN";
+        const string DefaultPort = "30141";
 
         readonly string appDir = Path.GetDirectoryName(Application.ExecutablePath);
         string port = Port.Initial;
         readonly Control ui = new Control();
         readonly UpdateCheck updates = new UpdateCheck();
-        Mutex single;
+        EventWaitHandle openRequest;
+        RegisteredWaitHandle openWait;
+        DesktopWindow window;
+        CancellationTokenSource serverLifetime;
+        Task firstPage;
+        bool browserOnly;
         NotifyIcon tray;
         ToolStripMenuItem remoteItem;
         ToolStripMenuItem portItem;
@@ -76,24 +83,35 @@ namespace PiWeb
         {
             ui.CreateControl();
 
-            // Opening the app again opens the page, as on macOS.
+            // An auto-reset event also queues a second launch during startup.
+            var silent = Regex.IsMatch((Environment.GetEnvironmentVariable("PI_WEB_NO_OPEN") ?? "").Trim(),
+                "^(1|true|yes|on)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             bool first;
-            single = new Mutex(true, @"Local\io.github.agegr.pi-web", out first);
+            openRequest = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\io.github.jason-24.pi-yun.open", out first);
             if (!first)
             {
-                OpenUrl();
+                if (!silent) openRequest.Set();
+                openRequest.Dispose();
                 return false;
             }
 
-            // Something already answers there: most often a Pi Web that runs
-            // already (`npx @agegr/pi-web`, `pi-web`), so offer to open it.
+            ushort number;
+            if (!ushort.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out number) || number == 0)
+            {
+                Fail(L.T("error.invalidPort"), false);
+                return false;
+            }
+
+            // Something already answers there: most often a PI-YUN that runs
+            // already (`npx pi-yun`, `pi-yun`), so offer to open it.
             while (Port.InUse(port))
             {
                 var choice = Dialog.Show(L.T("port.inUse.title", port), L.T("port.inUse.detail"),
                     L.T("port.inUse.open"), L.T("port.inUse.other"), L.T("button.quit"));
                 if (choice != 1)
                 {
-                    if (choice == 0) OpenUrl();
+                    if (choice == 0) Open(Url);
+                    openRequest.Dispose();
                     return false;
                 }
                 var other = PortDialog.Ask(L.T("port.otherTitle"), L.T("port.otherDetail"), L.T("button.ok"),
@@ -114,6 +132,9 @@ namespace PiWeb
                 return false;
             }
             StartUpdateChecks();
+            openWait = ThreadPool.RegisterWaitForSingleObject(openRequest, (state, timedOut) =>
+                ui.BeginInvoke(new Action(OpenWindow)), null, Timeout.Infinite, false);
+            if (!silent) ui.BeginInvoke(new Action(OpenWindow));
             return true;
         }
 
@@ -124,14 +145,14 @@ namespace PiWeb
             var payload = Path.Combine(appDir, "payload");
             var nodeDir = Path.Combine(payload, "node");
             var node = Path.Combine(nodeDir, "node.exe");
-            var script = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", "bin", "pi-web.js");
+            var script = Path.Combine(payload, "app", "node_modules", "pi-yun", "bin", "pi-web.js");
             var preload = Path.Combine(payload, "exit-with-app.cjs");
             if (!File.Exists(node) || !File.Exists(script) || !File.Exists(preload))
                 throw new Exception(L.T("error.payloadMissing"));
 
             var logs = Path.Combine(Settings.DataDir, "Logs");
             Directory.CreateDirectory(logs);
-            logPath = Path.Combine(logs, "server.log");
+            logPath = Path.Combine(logs, port == DefaultPort ? "server.log" : "server-" + port + ".log");
             lock (this)
             {
                 if (log != null) log.Dispose();
@@ -154,19 +175,21 @@ namespace PiWeb
             };
             var env = info.EnvironmentVariables;
             env["PI_WEB_APP_PID"] = Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
+            // The desktop host alone decides when and where to show the UI.
+            env["PI_WEB_NO_OPEN"] = "1";
             // The bundled Node comes last: a Node the user installed stays the
             // one their own projects get.
             env["PATH"] = (env["PATH"] ?? "") + ";" + nodeDir;
             // The tray menu's switch alone decides where the server listens: a
             // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited must not
             // expose it while the switch is off.
-            // Nor does it listen on the network when pi-web cannot replace the
+            // Nor does it listen on the network when pi-yun cannot replace the
             // preview secret its npm package ships with
             // (bin/rotate-preview-secrets.js): anyone who knows that one gets
             // past the password. Here that is a folder unzipped where the user
             // cannot write.
             var password = RemoteAccess.Enabled ? RemoteAccess.Password : null;
-            var next = Path.Combine(payload, "app", "node_modules", "@agegr", "pi-web", ".next");
+            var next = Path.Combine(payload, "app", "node_modules", "pi-yun", ".next");
             var refused = password != null && !CanWrite(next);
             if (refused) password = null;
             if (password != null)
@@ -189,13 +212,14 @@ namespace PiWeb
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             server = process;
+            serverLifetime = new CancellationTokenSource();
             serverRemote = password != null;
             if (refused)
                 ui.BeginInvoke(new Action(() => Dialog.Show(L.T("remote.unavailableTitle"),
                     L.T("remote.unavailableDetail"), L.T("button.ok"))));
         }
 
-        /// Whether pi-web can rewrite its prerender manifest here, as it does
+        /// Whether pi-yun can rewrite its prerender manifest here, as it does
         /// at each start: a file it may create in the folder, and the manifest
         /// not read-only.
         static bool CanWrite(string folder)
@@ -204,7 +228,7 @@ namespace PiWeb
             {
                 var manifest = Path.Combine(folder, "prerender-manifest.json");
                 if (File.Exists(manifest) && (File.GetAttributes(manifest) & FileAttributes.ReadOnly) != 0) return false;
-                var probe = Path.Combine(folder, ".pi-web-write-" + Process.GetCurrentProcess().Id);
+                var probe = Path.Combine(folder, ".pi-yun-write-" + Process.GetCurrentProcess().Id);
                 File.WriteAllText(probe, "");
                 File.Delete(probe);
                 return true;
@@ -262,7 +286,7 @@ namespace PiWeb
         /// Not reason enough to refuse to start, but worth a line in the log.
         void JobFailed(string call)
         {
-            WriteLog("[Pi Web] " + call + " failed (Windows error " + Marshal.GetLastWin32Error()
+            WriteLog("[PI-YUN] " + call + " failed (Windows error " + Marshal.GetLastWin32Error()
                 + "): node.exe is not tied to this app, and outlives it if the app ends without Quit.");
         }
 
@@ -275,9 +299,16 @@ namespace PiWeb
         }
 
         /// Ends node.exe, and with it next-server (node's job). Windows has no
-        /// SIGTERM to forward: pi-web's own `pi-web stop` ends the tree too.
+        /// SIGTERM to forward: pi-yun's own `pi-yun stop` ends the tree too.
         void StopServer()
         {
+            if (serverLifetime != null)
+            {
+                serverLifetime.Cancel();
+                serverLifetime.Dispose();
+                serverLifetime = null;
+                firstPage = null;
+            }
             var stopping = server;
             server = null;
             if (stopping != null && !stopping.HasExited)
@@ -304,6 +335,7 @@ namespace PiWeb
             try
             {
                 StartServer();
+                if (window != null) ConnectWindow();
             }
             catch (Exception error)
             {
@@ -316,8 +348,9 @@ namespace PiWeb
         void BuildTray()
         {
             var menu = new ContextMenuStrip();
-            var open = menu.Items.Add(L.T("menu.open"), null, (s, e) => OpenUrl());
+            var open = menu.Items.Add(L.T("menu.open"), null, (s, e) => OpenWindow());
             open.Font = new Font(open.Font, FontStyle.Bold);
+            menu.Items.Add(L.T("port.inUse.open"), null, (s, e) => OpenInBrowser());
             menu.Items.Add(L.T("menu.showLog"), null, (s, e) => ShowLog());
             menu.Items.Add(new ToolStripSeparator());
             remoteItem = new ToolStripMenuItem(L.T("remote.menu"), null, (s, e) => ToggleRemoteAccess());
@@ -341,7 +374,7 @@ namespace PiWeb
                 ContextMenuStrip = menu,
                 Visible = true,
             };
-            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenUrl(); };
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) OpenWindow(); };
         }
 
         /// The remote access lines follow the switch and the current network:
@@ -362,14 +395,99 @@ namespace PiWeb
             foreach (var item in remoteDetails) menu.Items.Insert(++index, item);
         }
 
-        void OpenUrl()
+        // MARK: Desktop
+
+        void OpenWindow()
         {
-            Open(Url);
+            if (quitting || server == null) return;
+            if (browserOnly)
+            {
+                OpenInBrowser();
+                return;
+            }
+            if (window != null)
+            {
+                window.Restore();
+                return;
+            }
+            try
+            {
+                window = new DesktopWindow(new Uri(Url), plainIcon, Open, WriteLog);
+                window.Show();
+                ConnectWindow();
+            }
+            catch (Exception error)
+            {
+                UseBrowser(error);
+            }
+        }
+
+        async void ConnectWindow()
+        {
+            var token = serverLifetime.Token;
+            try
+            {
+                await Task.WhenAll(FirstPage(), window.InitializeAsync());
+                if (!token.IsCancellationRequested) window.Navigate(new Uri(Url));
+            }
+            catch (Exception error)
+            {
+                if (!token.IsCancellationRequested) UseBrowser(error);
+            }
+        }
+
+        void UseBrowser(Exception error)
+        {
+            WriteLog("[PI-YUN] WebView2 unavailable, using browser. " + error.Message);
+            browserOnly = true;
+            var show = window == null || window.Visible;
+            window?.Dispose();
+            window = null;
+            if (show) OpenInBrowser();
+        }
+
+        async void OpenInBrowser()
+        {
+            if (quitting || server == null) return;
+            var token = serverLifetime.Token;
+            await FirstPage();
+            if (!token.IsCancellationRequested) Open(Url);
+        }
+
+        Task FirstPage()
+        {
+            return firstPage ?? (firstPage = WaitForPage(Url, serverLifetime.Token));
+        }
+
+        // Like bin/browser-opener.js, wait for the full first response, including
+        // the login redirect. Next prints "Ready" before it can serve the UI.
+        static async Task WaitForPage(string url, CancellationToken lifetime)
+        {
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime))
+            using (var client = new HttpClient(new HttpClientHandler { UseProxy = false }))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                try
+                {
+                    while (!timeout.IsCancellationRequested)
+                    {
+                        try
+                        {
+                            using (await client.GetAsync(url, timeout.Token)) return;
+                        }
+                        catch (HttpRequestException) { await Task.Delay(250, timeout.Token); }
+                    }
+                }
+                catch (OperationCanceledException) { }
+            }
         }
 
         static void Open(string url)
         {
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            Uri target;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out target) || target.UserInfo.Length != 0 ||
+                (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps)) return;
+            try { Process.Start(new ProcessStartInfo(target.AbsoluteUri) { UseShellExecute = true }); }
             catch (Win32Exception) { }
         }
 
@@ -417,6 +535,7 @@ namespace PiWeb
             Port.Stored = chosen;
             port = chosen;
             RestartServer();
+            if (server != null && window == null) OpenInBrowser();
         }
 
         // MARK: Updates
@@ -446,7 +565,7 @@ namespace PiWeb
                 menu.Items.Insert(1, new ToolStripSeparator());
             }
             updateItem.Text = L.T("update.downloadMenu", update.Version);
-            WriteLog("[Pi Web] Pi Web " + update.Version + " is available");
+            WriteLog("[PI-YUN] PI-YUN " + update.Version + " is available");
             // A red dot on the tray icon, not a dialog: nothing interrupts.
             // Choosing the menu item still shows how to put it in place.
             if (Settings.SeenUpdateVersion != update.Version) ShowUpdateBadge(update);
@@ -536,10 +655,12 @@ namespace PiWeb
         protected override void ExitThreadCore()
         {
             quitting = true;
+            openWait?.Unregister(null);
+            openRequest?.Dispose();
             if (updateTimer != null) updateTimer.Stop();
             StopServer();
+            window?.Dispose();
             if (tray != null) tray.Visible = false;
-            if (single != null) single.Dispose();
             lock (this)
             {
                 if (log != null) log.Dispose();
@@ -712,6 +833,9 @@ namespace PiWeb
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool DestroyIcon(IntPtr icon);
+
+        [DllImport("user32.dll")]
+        public static extern bool IsWindowVisible(IntPtr window);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string lParam);

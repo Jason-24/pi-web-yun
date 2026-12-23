@@ -1,9 +1,9 @@
 // The page is static English; this script picks the language, points the main
 // button at the zip for this computer, and shows the latest release's version.
 
-const REPO = "agegr/pi-web";
-const ZIP_URL = (zip) => `https://github.com/${REPO}/releases/latest/download/Pi-Web-${zip}.zip`;
-const LANG_KEY = "pi-web-site-lang";
+const REPO = "Jason-24/pi-web-yun";
+const ZIP_URL = (zip) => `https://github.com/${REPO}/releases/latest/download/PI-YUN-${zip}.zip`;
+const LANG_KEY = "pi-yun-site-lang";
 
 const STRINGS = {
   en: {
@@ -15,9 +15,9 @@ const STRINGS = {
     copied: "Copied",
   },
   zh: {
-    "meta.title": "Pi Web：pi 编程智能体的浏览器界面",
-    "meta.desc": "Pi Web 是 pi 编程智能体的本地浏览器界面。下载 Mac 或 Windows 版，或通过 npm 运行。",
-    "shot.alt": "Pi Web 展示一个 pi 会话，包含工具调用、会话列表和项目文件",
+    "meta.title": "PI-YUN：pi 编程智能体的浏览器界面",
+    "meta.desc": "PI-YUN 是 pi 编程智能体的本地浏览器界面。下载 Mac 或 Windows 版，或通过 npm 运行。",
+    "shot.alt": "PI-YUN 展示一个 pi 会话，包含工具调用、会话列表和项目文件",
     "shot.label": "在线试用",
     "shot.try": "在这里试用",
     "shot.full": "在新标签页打开",
@@ -26,8 +26,8 @@ const STRINGS = {
     "nav.install": "安装",
     "release.new": "{tag} 更新内容",
     "hero.title": "pi 编程智能体的浏览器界面",
-    "hero.lede": "在浏览器里查找和继续 pi 会话、运行智能体、管理模型和项目文件。Pi Web 与 pi 共用同一套配置和会话。",
-    "hero.get": "获取 Pi Web",
+    "hero.lede": "在浏览器里查找和继续 pi 会话、运行智能体、管理模型和项目文件。PI-YUN 与 pi 共用同一套配置和会话。",
+    "hero.get": "获取 PI-YUN",
     "hero.demo": "在线试用",
     "hero.firstLaunch": "第一次打开时：",
     "download.macos": "下载 Mac 版",
@@ -43,27 +43,26 @@ const STRINGS = {
     "f.extensions.t": "沿用你的 pi 扩展",
     "f.extensions.d": "为 pi CLI 写的扩展，在这里同样可用。",
     "f.devices.t": "手机上也能用",
-    "f.devices.d": "设置密码后，就能在同一网络的手机或平板上打开 Pi Web。",
+    "f.devices.d": "设置密码后，就能在同一网络的手机或平板上打开 PI-YUN。",
     "install.title": "安装",
     "mac.req": "macOS 13.5 或更高",
     "mac.arm": "Apple 芯片",
     "mac.which": "不确定是哪种？苹果菜单 → 关于本机：显示<b>芯片</b>的是 Apple 芯片，显示<b>处理器</b>的是 Intel。",
-    "mac.s1": "打开 zip，把 <b>Pi Web</b> 拖进“应用程序”，然后打开它。",
-    "mac.s2": "macOS 提示无法验证 Pi Web：点<b>完成</b>。",
+    "mac.s1": "打开 zip，把 <b>PI-YUN</b> 拖进“应用程序”，然后打开它。",
+    "mac.s2": "macOS 提示无法验证 PI-YUN：点<b>完成</b>。",
     "mac.s3": "在 系统设置 → 隐私与安全性 中点<b>仍要打开</b>，再点一次<b>仍要打开</b>。",
-    "mac.once": "只有第一次需要。之后 Pi Web 会自己更新。",
+    "mac.once": "只有第一次需要。之后 PI-YUN 会自己更新。",
     "guide.mac": "Mac 版说明",
     "win.req": "Windows 10 或 11",
     "win.which": "不确定是哪种？设置 → 系统 → 系统信息：<b>系统类型</b>会写明 x64 或 ARM。",
     "win.s1": "把 zip 解压到一个长期保留的文件夹，不要放在 Program Files 下。",
-    "win.s2": "打开文件夹，运行 <b>Pi Web.exe</b>。",
+    "win.s2": "运行 <b>PI-YUN.exe</b> 打开独立窗口。若 WebView2 不可用，PI-YUN 会改用默认浏览器。",
     "win.s3": "如果 SmartScreen 提示“Windows 已保护你的电脑”，点<b>更多信息</b>，再点<b>仍要运行</b>。",
     "win.bash": "pi 通过 Bash 执行命令：安装 <a href=\"https://git-scm.com/download/win\">Git for Windows</a>，或在 设置 → 常规 中改用 PowerShell。",
     "guide.win": "Windows 版说明",
     "npm.title": "Linux 和服务器",
     "npm.req": "Node.js 22.19 或更高",
-    "npm.global": "或安装 <code>pi-web</code> 命令：<code>npm install -g @agegr/pi-web@latest</code>",
-    "npm.docker": "Docker：<code>ghcr.io/agegr/pi-web</code>",
+    "npm.global": "或安装 <code>pi-yun</code> 命令：<code>npm install -g pi-yun@latest</code>",
     "guide.readme": "中文 README",
     copy: "复制",
     copied: "已复制",
@@ -304,7 +303,7 @@ const syncHeader = () => header.classList.toggle("scrolled", scrollY > 8);
 addEventListener("scroll", syncHeader, { passive: true });
 syncHeader();
 
-// The pixel scene at the top (site/scene/, built to scene.mjs): the Pi Web
+// The pixel scene at the top (site/scene/, built to scene.mjs): the PI-YUN
 // icon, which turns toward the pointer. It draws over its still; reduced
 // motion, Save-Data and browsers without WebGL 2 keep the still.
 async function mountScene() {

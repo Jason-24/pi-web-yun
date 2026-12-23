@@ -1,4 +1,4 @@
-// Pi Web.app: a menu bar shell around the pi-web launcher (bin/pi-web.js).
+// PI-YUN.app: a menu bar shell around the pi-yun launcher (bin/pi-web.js).
 // It has no Dock icon (LSUIElement): the page, in a browser tab or as an
 // installed PWA, is the one window people use, so it is the one icon.
 //
@@ -12,11 +12,11 @@
 
 import AppKit
 
-let appName = "Pi Web"
+let appName = "PI-YUN"
 let defaultPort = "30141"
 
 /// Text in the user's macOS language, from the bundle's <lang>.lproj/Localizable.strings
-/// (the languages of Pi Web's own interface). The app name is never translated.
+/// (the languages of PI-YUN's own interface). The app name is never translated.
 func L(_ key: String, _ args: String...) -> String {
     let format = NSLocalizedString(key, comment: "")
     return args.isEmpty ? format : String(format: format, arguments: args)
@@ -25,14 +25,14 @@ func L(_ key: String, _ args: String...) -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var server: Process?
     private var runtimeURL: URL?
-    /// Whether the running server listens on the network: the π menu shows
+    /// Whether the running server listens on the network: the Y menu shows
     /// this, not the stored switch, so the user can always turn off what runs.
     private var serverRemote = false
     private var afterStop: (() -> Void)?
     private var statusItem: NSStatusItem?
     private var updateItem: NSMenuItem?
     /// From Update to the new app's start: one update at a time, and no
-    /// server restart from the π menu in between.
+    /// server restart from the Y menu in between.
     private var updating = false
     private var remoteItem: NSMenuItem?
     private var portItem: NSMenuItem?
@@ -66,8 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     // MARK: Port
 
-    /// Something already answers on the port: most often a Pi Web that is
-    /// running already (this app, or `pi-web` from npm), so offer to open it.
+    /// Something already answers on the port: most often a PI-YUN that is
+    /// running already (this app, or `pi-yun` from npm), so offer to open it.
     /// Returns the port to use instead, or nil when the app quits.
     private func portInUse() -> String? {
         while true {
@@ -146,8 +146,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let marker = target.appendingPathComponent(".complete")
         // A cleaner may have emptied the cache in part: the copy is whole only
         // with its marker and what the server starts from.
-        let needed = ["exit-with-app.cjs", "app/node_modules/@agegr/pi-web/bin/pi-web.js",
-                      "app/node_modules/@agegr/pi-web/.next/BUILD_ID"]
+        let needed = ["exit-with-app.cjs", "app/node_modules/pi-yun/bin/pi-web.js",
+                      "app/node_modules/pi-yun/.next/BUILD_ID"]
         if fm.fileExists(atPath: marker.path),
            fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path),
            needed.allSatisfy({ fm.fileExists(atPath: target.appendingPathComponent($0).path) }) {
@@ -201,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         process.executableURL = runtime.appendingPathComponent("node/bin/node")
         process.arguments = [
             "-r", runtime.appendingPathComponent("exit-with-app.cjs").path,
-            runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/bin/pi-web.js").path,
+            runtime.appendingPathComponent("app/node_modules/pi-yun/bin/pi-web.js").path,
             // The page this app opens, and the port check before it, use this
             // one, whatever PORT the user's shell sets.
             "--port", port,
@@ -233,7 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// An app opened from Finder gets launchd's bare environment. pi's bash
     /// tool and the terminals need the one a shell in Terminal has: the PATH
     /// and variables (API keys, Homebrew, nvm, conda, ...) the user's profile
-    /// and rc files set, as with `pi-web` run from a terminal. The bundled
+    /// and rc files set, as with `pi-yun` run from a terminal. The bundled
     /// Node comes last in PATH, so a Node the user installed still wins for
     /// their own projects.
     private func serverEnvironment(runtime: URL) -> [String: String] {
@@ -244,13 +244,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + ":" + node.deletingLastPathComponent().path
         if env["LANG"] == nil { env["LANG"] = "en_US.UTF-8" }
-        // The π menu's switch alone decides where the server listens: a
+        // The Y menu's switch alone decides where the server listens: a
         // PI_WEB_HOSTNAME or PI_WEB_PASSWORD this app inherited (launchctl
         // setenv, open --env) must not expose it while the switch is off.
-        // Nor does it listen on the network when pi-web cannot replace the
+        // Nor does it listen on the network when pi-yun cannot replace the
         // preview secret its npm package ships with (bin/rotate-preview-secrets.js):
         // anyone who knows that one gets past the password.
-        let next = runtime.appendingPathComponent("app/node_modules/@agegr/pi-web/.next")
+        let next = runtime.appendingPathComponent("app/node_modules/pi-yun/.next")
         if RemoteAccess.enabled, let password = RemoteAccess.password, Self.canWrite(next) {
             env["PI_WEB_HOSTNAME"] = "0.0.0.0"
             env["PI_WEB_PASSWORD"] = password
@@ -261,14 +261,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return env
     }
 
-    /// Whether pi-web can rewrite its prerender manifest here, as it does at
+    /// Whether pi-yun can rewrite its prerender manifest here, as it does at
     /// each start: a file it may create in the folder, and the manifest open
     /// to writing.
     private static func canWrite(_ folder: URL) -> Bool {
         let fm = FileManager.default
         let manifest = folder.appendingPathComponent("prerender-manifest.json").path
         if fm.fileExists(atPath: manifest) && !fm.isWritableFile(atPath: manifest) { return false }
-        let probe = folder.appendingPathComponent(".pi-web-write-\(getpid())")
+        let probe = folder.appendingPathComponent(".pi-yun-write-\(getpid())")
         guard fm.createFile(atPath: probe.path, contents: nil) else { return false }
         try? fm.removeItem(at: probe)
         return true
@@ -375,7 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             updateItem = item
         }
         updateItem?.title = L("update.menu", update.version)
-        // A red dot on the π, not an alert: nothing interrupts. Clicking the
+        // A red dot on the Y, not an alert: nothing interrupts. Clicking the
         // menu item still asks before the restart.
         if UserDefaults.standard.string(forKey: Self.seenUpdateKey) != update.version {
             showUpdateBadge(update)
@@ -450,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         helper.executableURL = URL(fileURLWithPath: "/bin/sh")
         helper.arguments = [
             "-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec \"$1\"",
-            String(getpid()), appURL.appendingPathComponent("Contents/MacOS/PiWeb").path,
+            String(getpid()), appURL.appendingPathComponent("Contents/MacOS/PiYun").path,
         ]
         var env = ProcessInfo.processInfo.environment
         env["PI_WEB_NO_OPEN"] = "1"
@@ -612,13 +612,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
-    /// The π of the app icon. Plain, a template image the menu bar tints. With
+    /// The Y of the app icon. Plain, a template image the menu bar tints. With
     /// a red dot (an update): not a template, which could hold no red, so the
-    /// π takes the menu bar's text color, resolved at each draw, light or dark.
+    /// Y takes the menu bar's text color, resolved at each draw, light or dark.
     private static func statusImage(badge: Bool = false) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
-            let text = NSAttributedString(string: "π", attributes: [
+            let text = NSAttributedString(string: "Y", attributes: [
                 .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
                 .foregroundColor: badge ? NSColor.labelColor : NSColor.black,
             ])
@@ -636,7 +636,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     private static let seenUpdateKey = "seenUpdateVersion"
 
-    /// The update's red dot and tooltip, or the plain π.
+    /// The update's red dot and tooltip, or the plain Y.
     private func showUpdateBadge(_ update: AvailableUpdate?) {
         statusItem?.button?.image = Self.statusImage(badge: update != nil)
         statusItem?.button?.toolTip = update.map { L("update.title", $0.version) } ?? appName

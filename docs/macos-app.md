@@ -1,69 +1,69 @@
-# Pi Web for Mac
+# PI-YUN for Mac
 
-Pi Web.app starts the Pi Web server and opens Pi Web in your browser.
+PI-YUN.app starts the PI-YUN server and opens PI-YUN in your browser.
 
 [简体中文](./macos-app.zh-CN.md)
 
 ## Install
 
-1. Download the zip for your Mac:
-   - [Apple silicon (M1 and later)](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-arm64.zip)
-   - [Intel](https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-macos-x64.zip)
+1. Use a local build from `packaging/macos/out/PI-YUN-macos-<arch>.zip`, or download the matching zip when available in the latest release.
+   - [Apple silicon (M1 and later)](https://github.com/Jason-24/pi-web-yun/releases/latest/download/PI-YUN-macos-arm64.zip)
+   - [Intel](https://github.com/Jason-24/pi-web-yun/releases/latest/download/PI-YUN-macos-x64.zip)
 
    Not sure which? Apple menu → About This Mac: **Chip** means Apple silicon, **Processor** means Intel.
-2. Open the zip and drag **Pi Web** into **Applications**.
-3. Open Pi Web from Applications.
+2. Open the zip and drag **PI-YUN** into **Applications**.
+3. Open PI-YUN from Applications.
 
 The app needs macOS 13.5 or later.
 
 ## The First Launch
 
-The app is not notarized by Apple, so macOS stops the first launch with a message that Apple could not verify Pi Web. This happens once:
+The app is not notarized by Apple, so macOS stops the first launch with a message that Apple could not verify PI-YUN. This happens once:
 
 1. Click **Done** in that message.
-2. Open **System Settings → Privacy & Security** and scroll to **Security**. Next to the line about Pi Web, click **Open Anyway**.
+2. Open **System Settings → Privacy & Security** and scroll to **Security**. Next to the line about PI-YUN, click **Open Anyway**.
 3. Click **Open Anyway** again in the next message and enter your password.
 
-The button appears for about an hour after the blocked launch; if it is gone, open Pi Web again and repeat. Updates from the app itself skip this step.
+The button appears for about an hour after the blocked launch; if it is gone, open PI-YUN again and repeat. Updates from the app itself skip this step.
 
-If macOS says Pi Web **is damaged**, the download is incomplete. Download it again.
+If macOS says PI-YUN **is damaged**, the download is incomplete. Download it again.
 
 ## Using It
 
-- Pi Web opens in your default browser. The first start takes up to half a minute, the next ones about a second.
-- The app has no window and no Dock icon. It lives in the menu bar as **π**: Open Pi Web, Show Server Log, Port, Quit Pi Web. If you installed Pi Web as an app from the browser (PWA), that is the one Pi Web icon in the Dock.
-- Open Pi Web.app again while it runs and it opens the page. This also works when the menu bar hides the π.
-- Quit from the π menu stops the server.
-- If its port is already taken, most often by a Pi Web started with `npx` or `pi-web`, the app offers to open what runs there or to use another port.
-- **Port: 30141…** in the π menu changes the port. Pi Web restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for Pi Web, such as the theme, stay with the old one.
+- PI-YUN opens in your default browser. The first start takes up to half a minute, the next ones about a second.
+- The app has no window and no Dock icon. It lives in the menu bar as **Y**: Open PI-YUN, Show Server Log, Port, Quit PI-YUN. If you installed PI-YUN as an app from the browser (PWA), that is the one PI-YUN icon in the Dock.
+- Open PI-YUN.app again while it runs and it opens the page. This also works when the menu bar hides the Y.
+- Quit from the Y menu stops the server.
+- If its port is already taken, most often by a PI-YUN started with `npx` or `pi-yun`, the app offers to open what runs there or to use another port.
+- **Port: 30141…** in the Y menu changes the port. PI-YUN restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for PI-YUN, such as the theme, stay with the old one.
 - Menus follow the macOS language: English, Simplified and Traditional Chinese, Korean and Russian.
 
-Pi Web.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm version of Pi Web: sessions, settings, models and plugins are shared.
+PI-YUN.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm version of PI-YUN: sessions, settings, models and plugins are shared.
 
 Commands the agent and the terminal run see the same environment as a shell in Terminal: the `PATH` and variables your `~/.zprofile` and `~/.zshrc` set, so tools from Homebrew, nvm or conda and API keys you export there work. The app reads them when the server starts: after editing those files, quit Pi Web from the π menu and open it again. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
 
 ## Access from Other Devices
 
-To use Pi Web from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the π menu and set a password of at least 8 characters. Pi Web restarts listening on the network; the π menu then copies its address (`http://<this Mac's address>:<port>`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.
+To use PI-YUN from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the Y menu and set a password of at least 8 characters. PI-YUN restarts listening on the network; the Y menu then copies its address (`http://<this Mac's address>:<port>`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.
 
-Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach Pi Web from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/Pi Web/remote-access-password`, readable by your user only.
+Anyone on that network who has the password can run commands on this Mac, and the connection is not encrypted: turn it on only on a network you trust, and use a trusted VPN to reach PI-YUN from elsewhere. A sleeping Mac does not answer. The password is kept in `~/Library/Application Support/PI-YUN/remote-access-password`, readable by your user only.
 
 ## Updates
 
-When a new version is released, a red dot appears on the π in the menu bar, and the π menu shows **Update to <version>…**. The dot goes once you open the menu; the item stays until you update. Updating downloads the new app, checks it, restarts Pi Web (running sessions stop) and keeps the pages you have open. The app must be in a folder you can write to, such as Applications: one opened straight from Downloads cannot replace itself, and says so.
+When a new version is released, a red dot appears on the Y in the menu bar, and the Y menu shows **Update to <version>…**. The dot goes once you open the menu; the item stays until you update. Updating downloads the new app, checks it, restarts PI-YUN (running sessions stop) and keeps the pages you have open. The app must be in a folder you can write to, such as Applications: one opened straight from Downloads cannot replace itself, and says so.
 
 ## Files
 
 | Path | What |
 | --- | --- |
-| `/Applications/Pi Web.app` | The app |
-| `~/Library/Caches/Pi Web/runtime/` | The server's copy of Node.js and Pi Web, made at the first start of each version. A cache: Time Machine skips it, and the app makes it again if it is gone |
-| `~/Library/Application Support/Pi Web/` | The password for other devices, when you set one |
-| `~/Library/Application Support/Pi Web/remote-access-password` | The password for other devices, when you set one |
-| `~/Library/Logs/Pi Web/server.log` | The last run's server log (π → Show Server Log) |
+| `/Applications/PI-YUN.app` | The app |
+| `~/Library/Caches/PI-YUN/runtime/` | The server's copy of Node.js and PI-YUN, made at the first start of each version. A cache: Time Machine skips it, and the app makes it again if it is gone |
+| `~/Library/Application Support/PI-YUN/` | The password for other devices, when you set one |
+| `~/Library/Application Support/PI-YUN/remote-access-password` | The password for other devices, when you set one |
+| `~/Library/Logs/PI-YUN/server.log` | The last run's server log (Y → Show Server Log) |
 | `~/.pi/agent/` | pi's data, shared with the CLI |
 
-To uninstall, quit Pi Web and move the app to the Trash. What stays is small, apart from the runtime copy, a cache that cache cleaners remove too; to remove everything, also delete `~/Library/Caches/Pi Web`, `~/Library/Application Support/Pi Web` and `~/Library/Logs/Pi Web`. Leave `~/.pi/agent` unless you want to remove pi's data too.
+To uninstall, quit PI-YUN and move the app to the Trash. What stays is small, apart from the runtime copy, a cache that cache cleaners remove too; to remove everything, also delete `~/Library/Caches/PI-YUN`, `~/Library/Application Support/PI-YUN` and `~/Library/Logs/PI-YUN`. Leave `~/.pi/agent` unless you want to remove pi's data too.
 
 ## Building It
 

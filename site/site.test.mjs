@@ -12,7 +12,7 @@ const root = join(siteDir, "..");
 const html = readFileSync(join(siteDir, "index.html"), "utf8");
 const script = readFileSync(join(siteDir, "main.js"), "utf8");
 
-const ZIP = /Pi-Web-((?:macos|windows)-[a-z0-9]+)\.zip/g;
+const ZIP = /PI-YUN-((?:macos|windows)-[a-z0-9]+)\.zip/g;
 const zipsIn = (text) => new Set([...text.matchAll(ZIP)].map(([, zip]) => zip));
 
 test("the page offers exactly the zips the app workflows attach to a release", () => {
@@ -25,7 +25,7 @@ test("the page offers exactly the zips the app workflows attach to a release", (
   const built = ["macos", "windows"].flatMap((os) => ["arm64", "x64"].map((arch) => `${os}-${arch}`));
   assert.deepEqual(built.sort(), [...released].sort());
   for (const [, zip, href] of html.matchAll(/data-zip="([^"]+)" href="([^"]+)"/g)) {
-    assert.equal(href, `https://github.com/agegr/pi-web/releases/latest/download/Pi-Web-${zip}.zip`);
+    assert.equal(href, `https://github.com/Jason-24/pi-web-yun/releases/latest/download/PI-YUN-${zip}.zip`);
   }
 });
 
