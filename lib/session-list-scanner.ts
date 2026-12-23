@@ -53,7 +53,8 @@ const SUMMARY_HEADER_READ_BYTES = 4 * 1024;
  * restored), whatever its bytes.
  */
 interface ResumePoint {
-	ino: number;
+	/** Decimal string for JSON. Distinct 64-bit Windows file IDs can round to the same number. */
+	ino: string;
 	offset: number;
 	headerEnd: number;
 	check: string;
@@ -72,7 +73,8 @@ type RawEntry = Record<string, unknown>;
 
 // Bump on any change to what foldEntry() counts: a resumed scan adds to totals
 // counted under the rules its prefix was scanned with.
-const INDEX_FORMAT_VERSION = 1;
+// Version 1 may already hold stale rows from a replacement with a rounded file ID.
+const INDEX_FORMAT_VERSION = 2;
 /** A trailing throttle: a run's rescans rewrite the index once per window. */
 const INDEX_PERSIST_DELAY_MS = 5_000;
 const RESUME_SAMPLE_BYTES = 512;
@@ -395,8 +397,9 @@ async function scanSessionFile(
 	previous?: IndexEntry,
 ): Promise<Omit<IndexEntry, "fp"> | null> {
 	try {
-		const stats = await stat(filePath);
-		const resumed = previous?.resume && previous.resume.ino === stats.ino
+		const stats = await stat(filePath, { bigint: true });
+		const ino = stats.ino.toString();
+		const resumed = previous?.resume && previous.resume.ino === ino
 			? await readResumeSample(filePath, previous.resume)
 			: null;
 		let header: SessionHeader | null = null;
@@ -471,7 +474,7 @@ async function scanSessionFile(
 			// An inode of 0 (no stable one on this filesystem) never resumes.
 			resume: head && headerEnd > 0 && !restCounted && stats.ino > 0
 				? {
-					ino: stats.ino,
+					ino,
 					offset: scan.offset,
 					headerEnd,
 					check: sampleCheck(head, scan.sample),
@@ -545,7 +548,7 @@ function readResumePoint(value: unknown): ResumePoint | undefined {
 	if (!isRecord(value)) return undefined;
 	const { ino, offset, headerEnd, check, hasFirstMessage, lastActivityTime } = value;
 	if (
-		typeof ino !== "number" || !Number.isFinite(ino) || ino <= 0 ||
+		typeof ino !== "string" || !/^[1-9]\d*$/.test(ino) ||
 		typeof headerEnd !== "number" || !Number.isSafeInteger(headerEnd) || headerEnd <= 0 ||
 		typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < headerEnd ||
 		typeof check !== "string" ||

@@ -59,9 +59,9 @@ interface SessionScan {
 }
 
 interface FileStamp {
-  mtimeMs: number;
-  size: number;
-  ino: number;
+  mtimeNs: bigint;
+  size: bigint;
+  ino: bigint;
 }
 
 /** Never changed once stored, `modified` aside: two searches may read the same file on at once. */
@@ -97,8 +97,9 @@ function pruneCache(live: ReadonlySet<string>) {
 
 async function fileStamp(path: string): Promise<FileStamp | undefined> {
   try {
-    const { mtimeMs, size, ino } = await stat(path);
-    return { mtimeMs, size, ino };
+    // A Windows file ID can exceed the range of exact JavaScript numbers.
+    const { mtimeNs, size, ino } = await stat(path, { bigint: true });
+    return { mtimeNs, size, ino };
   } catch {
     return undefined;
   }
@@ -135,10 +136,10 @@ async function resumeScan(path: string, stamp: FileStamp | undefined, side: bool
   const entry = cache.sessions.get(path);
   if (!entry) return newScan(side);
   const { scan } = entry;
-  if (stamp && entry.side === side) {
-    if (stamp.mtimeMs === entry.stamp.mtimeMs && stamp.size === entry.stamp.size) return scan;
+  if (stamp && entry.side === side && stamp.ino === entry.stamp.ino) {
+    if (stamp.mtimeNs === entry.stamp.mtimeNs && stamp.size === entry.stamp.size) return scan;
     if (stamp.size > entry.stamp.size && stamp.size >= scan.offset && scan.offset > 0
-      && stamp.ino > 0 && stamp.ino === entry.stamp.ino && await holdsSample(path, scan)) {
+      && stamp.ino > 0 && await holdsSample(path, scan)) {
       // Past the cap nothing is read, however much is appended.
       return scan.capped ? scan : { ...scan, unterminated: undefined, complete: false };
     }
