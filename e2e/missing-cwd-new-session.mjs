@@ -104,6 +104,9 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
         page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded" })
           .then(() => page.getByText(session.answer, { exact: true }).waitFor()),
       ]);
+      // After navigation the phone layout closes the initially mounted desktop
+      // sidebar. Wait for that transition in state before asking to open it.
+      if (mobile) await page.getByRole("button", { name: "Show sidebar", exact: true }).waitFor();
       await showSessions();
     };
     const group = (key) => page.locator(`[data-row-key=${JSON.stringify(`group:${key}`)}]`);
