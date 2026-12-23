@@ -72,7 +72,13 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     if (path === "/api/agent/running") return reply({ runningSessionIds: [], awaitingInputSessionIds: [], sessionUiStateRevision: 1, sessionListVersion: 1 });
     if (path === "/api/worktrees") return reply({ projectRoot: cwd, projectKey: cwd, isGit: false, worktrees: [] });
     if (path === "/api/project-trust") return reply({ cwd, requiresTrust: false, trusted: true, mcpServers: [] });
-    if (path === "/api/models") return reply({ models: [], modelList: [], defaultModel: null });
+    // The collapsed-header action opens a composer for a configured project.
+    // An empty catalogue would send this user through provider onboarding.
+    if (path === "/api/models") return reply({
+      models: { "e2e:e2e-model": "E2E Model" },
+      modelList: [{ provider: "e2e", id: "e2e-model", name: "E2E Model" }],
+      defaultModel: { provider: "e2e", modelId: "e2e-model" },
+    });
     if (path === "/api/git/status") return reply({ isGit: false, files: [] });
     if (path.startsWith("/api/files/")) {
       const type = url.searchParams.get("type");
@@ -188,6 +194,8 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await sidebar.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => {}))));
     const collapsedConversation = await page.locator(".workspace-conversation").boundingBox();
     const peek = page.locator("[data-sidebar-peek]");
+    const waitForCollapsedSession = id => page.waitForURL(({ searchParams }) =>
+      searchParams.get("session") === id && searchParams.get("sidebar") === "collapsed");
     await restoreEdge.hover();
     await page.waitForTimeout(180);
     assert.equal(await peek.count(), 0, "the restore edge no longer triggers a hover preview");
@@ -220,13 +228,13 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await view("home").hover();
     await peek.waitFor();
     await peek.locator(`[data-row-key="recent:${other.id}"] a`).click();
-    await page.waitForURL(`**/?session=${other.id}`);
+    await waitForCollapsedSession(other.id);
     await peek.waitFor({ state: "detached" });
     assert.equal(await sidebar.evaluate(el => el.classList.contains("sidebar-closed")), true, "choosing a preview row keeps the sidebar collapsed");
     await view("home").hover();
     await peek.waitFor();
     await peek.locator(`[data-row-key="recent:${session.id}"] a`).click();
-    await page.waitForURL(`**/?session=${session.id}`);
+    await waitForCollapsedSession(session.id);
     await view("home").hover();
     await peek.waitFor();
     await page.keyboard.press("Escape");
@@ -242,7 +250,7 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await view("home").hover();
     await peek.waitFor();
     await peek.locator(`[data-row-key="recent:${session.id}"] a`).click();
-    await page.waitForURL(`**/?session=${session.id}`);
+    await waitForCollapsedSession(session.id);
     await restoreEdge.press("Enter");
     await page.waitForFunction(width => Math.abs(document.querySelector("#session-sidebar").getBoundingClientRect().width - width) < 1, resizedWidth);
     await sidebar.getByRole("heading", { name: "项目", exact: true }).waitFor();

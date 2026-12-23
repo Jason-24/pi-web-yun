@@ -341,6 +341,10 @@ export async function checkExtensionDialogSizing(page, width) {
   assert.ok(panelWidth >= Math.min(920, panelAvailable) - 1, "The panel is never narrower than before");
   await close(panel, "panel", "closed");
 
+  // At 1280px the navigation rail and sidebar can leave fewer than 118
+  // columns. Give the desktop case enough space to exercise the requested width.
+  const viewport = page.viewportSize();
+  if (width > 600) await page.setViewportSize({ ...viewport, width: 1440 });
   // Word-wrapped lines end short of the width. The panel is as wide as its lines, so it must
   // report the width it could take, not its own: else each render narrows the next.
   const wrapped = await start("panel-wrap", null);
@@ -359,6 +363,7 @@ export async function checkExtensionDialogSizing(page, width) {
   else assert.ok(renderedWidth < 118, `A phone's panel renders narrower, got ${renderedWidth}`);
   assert.equal(await scrollsSideways(wrapped), false, "The wrapped panel shows its lines whole");
   await close(wrapped, "panel-wrap", "closed");
+  if (width > 600) await page.setViewportSize(viewport);
 
   console.log(`PASS: ${width}px extension dialogs fit their content (prose ${Math.round(proseWidth)}px, code ${Math.round(codeWidth)}px, panel ${Math.round(panelWidth)}px of ${Math.round(available)}px)`);
 }

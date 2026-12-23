@@ -59,7 +59,9 @@ export async function showSidebarSessions(page) {
 
 /** A resize sets the starting size for fresh tabs, not for a reload of another tab (#2111). */
 export async function checkPanelSizes({ browser, base, project }) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  // Below the dock breakpoint, opening a file leaves the explorer under
+  // Sessions. All three resize handles are then available at once.
+  const context = await browser.newContext({ viewport: { width: 1199, height: 800 }, locale: "en-US" });
   const handle = (page, name) => page.locator(`[data-resize-handle="${name}"]`);
   const sizes = (page) => Promise.all(["sidebar-files", "sidebar", "right-panel"].map(
     (name) => handle(page, name).getAttribute("aria-valuenow"),
@@ -70,9 +72,10 @@ export async function checkPanelSizes({ browser, base, project }) {
       page = await context.newPage();
       await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
     }
-    // Let the project open before toggling the right panel: a project switch can close it.
     await page.locator(".new-session-hero").waitFor();
-    await page.getByRole("button", { name: "Show file panel", exact: true }).click();
+    await showSidebarFiles(page);
+    await page.getByTitle(`${project.replace(/\\/g, "/")}/preview.css`, { exact: true }).click();
+    await page.locator("#file-panel.right-panel-open").waitFor();
     return page;
   };
   try {
@@ -80,8 +83,9 @@ export async function checkPanelSizes({ browser, base, project }) {
     const b = await load();
     const initial = await sizes(b);
     await handle(a, "sidebar-files").press("ArrowUp");
-    await handle(a, "sidebar").press("ArrowRight");
-    await handle(a, "right-panel").press("ArrowLeft");
+    // The two widths can already fill the available space at this viewport.
+    await handle(a, "sidebar").press("ArrowLeft");
+    await handle(a, "right-panel").press("ArrowRight");
     const resized = await sizes(a);
     resized.forEach((size, i) => assert.notEqual(size, initial[i]));
     await load(b);
