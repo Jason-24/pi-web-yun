@@ -326,6 +326,12 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
         if (id) inspect(id);
       }}>
         {subagents.length > 8 && <input className={styles.search} type="search" value={query} onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => {
+            if (event.key !== "Escape" || !query || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setQuery("");
+          }}
           placeholder={t("agentSwitcher.search")} aria-label={t("agentSwitcher.search")} />}
         {renderGroup(t("collaboration.mainSession"), [rootSession], 1)}
         {renderGroup(t("collaboration.sideChats"), visibleSides, sides.length, t("collaboration.noSides"))}

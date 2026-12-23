@@ -30,7 +30,7 @@ import {
   AT_RESULT_LIMIT,
   buildEntriesFromFiles,
   buildAtInsertText,
-  extractAtQuery,
+  nextAtQuery,
   filterFileEntries,
   narrowPathListing,
   type AtQueryMatch,
@@ -515,6 +515,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const [argumentCaretRevision, setArgumentCaretRevision] = useState(0);
   const [slashMenuMaxHeight, setSlashMenuMaxHeight] = useState<number | null>(null);
   const [atQuery, setAtQuery] = useState<AtQueryMatch | null>(null);
+  /** The file the @ menu just inserted, until the next edit: a backspace into it reopens the menu, as in the TUI. */
+  const pickedFileRef = useRef<AtQueryMatch["folder"]>(undefined);
   const [atMenuMaxHeight, setAtMenuMaxHeight] = useState<number | null>(null);
   // # session autocomplete: like @ for files, but the completion inserts a
   // reference token whose transcript the server quotes at send time
@@ -1079,7 +1081,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     onSend,
   }), [value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
-  const slashToken = compact ? null : extractComposerSlashQuery(
+  const slashToken = compact || atQuery?.folder ? null : extractComposerSlashQuery(
     value,
     inputSelection?.text === value ? inputSelection.start : value.length,
     inputSelection?.text === value ? inputSelection.end : value.length,
@@ -1134,7 +1136,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       return;
     }
     const pos = cursor ?? text.length;
-    setAtQuery(extractAtQuery(text.slice(0, pos)));
+    const picked = pickedFileRef.current;
+    if (picked && text.slice(0, pos) === `${picked.before}${picked.inserted} `) {
+      setAtQuery(null);
+      return;
+    }
+    pickedFileRef.current = undefined;
+    setAtQuery((previous) => nextAtQuery(
+      picked ? { start: picked.before.length, query: "", quoted: false, folder: picked } : previous, text, pos,
+    ));
   }, [cwd]);
 
   const updateHashQuery = useCallback((text: string, cursor: number | null) => {
@@ -1326,7 +1336,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     const ta = textareaRef.current;
     if (!ta) return;
     const cursor = ta.selectionStart ?? ta.value.length;
-    // Completing inside a quoted token (@"my dir/… with the caret before the
+    // Completing inside a quoted token ("my dir/… with the caret before the
     // closing quote): replace that old quote too, since the insertion has one.
     const replaceEnd = cursor + (atQuery.quoted && ta.value[cursor] === '"' ? 1 : 0);
     const insert = buildAtInsertText(entry.path, entry.isDir, atQuery.quoted);
@@ -1334,7 +1344,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     replaceTextareaRange(ta, atQuery.start, replaceEnd, insert.text, insert.cursorOffset);
     // The native input event updates the controlled value. Re-derive using the
     // adjusted caret because quoted directories place it before the last quote.
-    setAtQuery(extractAtQuery(ta.value.slice(0, newPos)));
+    const before = ta.value.slice(0, atQuery.start);
+    pickedFileRef.current = entry.isDir ? undefined : { before, inserted: insert.text.trimEnd() };
+    const folder = entry.isDir ? { before, inserted: insert.text.slice(0, insert.cursorOffset) } : undefined;
+    setAtQuery(nextAtQuery(folder ? { ...atQuery, folder } : null, ta.value, newPos));
   }, [atQuery]);
 
   useEffect(() => {

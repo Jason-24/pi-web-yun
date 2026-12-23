@@ -1,3 +1,4 @@
+import { loadLocale } from "./locales";
 import { enLocale } from "./messages/en";
 import { isSupportedLocale, LOCALE_OPTIONS, resolveBrowserLocale, type LocaleOption } from "./locale-meta";
 import type { Locale } from "./types";
@@ -10,18 +11,7 @@ const loadedLocaleMessages = new Map<Locale, Record<string, string>>([
 const inflightLocaleLoads = new Map<Locale, Promise<Record<string, string>>>();
 
 async function importLocaleMessages(locale: Locale): Promise<Record<string, string>> {
-  switch (locale) {
-    case "en":
-      return enLocale.messages;
-    case "zh-CN":
-      return (await import("./messages/zh-CN")).zhCNLocale.messages;
-    case "zh-TW":
-      return (await import("./messages/zh-TW")).zhTWLocale.messages;
-    case "ko":
-      return (await import("./messages/ko")).koLocale.messages;
-    case "ru":
-      return (await import("./messages/ru")).ruLocale.messages;
-  }
+  return (await loadLocale(locale)).messages;
 }
 
 /** 读取已加载到内存中的语言消息；英语始终同步可用。 */

@@ -30,8 +30,10 @@ import {
   snapshotCoversLoadedEntries,
 } from "@/lib/session-view-cache";
 import { sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-prefetch";
+import type { EntryLabels } from "@/lib/entry-labels";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
+import { workspaceKeyOf } from "@/lib/workspace-memory";
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
@@ -39,7 +41,7 @@ import { formatSessionSummary } from "@/lib/session-stats-format";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { carryMessageKeys, messageRenderKeys, withLiveUserEntryId, type DeliveredUserMessage } from "@/lib/message-keys";
 import { createIdleMessageReads, entriesAfter } from "@/lib/idle-message-read";
-import { isHiddenCustomMessage, isSubagentToolDetails } from "@/lib/message-display";
+import { isBlankUserMessage, isHiddenCustomMessage, isSubagentToolDetails } from "@/lib/message-display";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { peekPageId } from "@/lib/page-debug";
 import type { Translate } from "@/lib/i18n/types";
@@ -68,6 +70,8 @@ export interface SessionData {
   snapshotRevision?: string | null;
   /** "summary" when `tree` carries the body-free navigation format. */
   treeFormat?: "summary";
+  /** pi's entry labels, by the id of the entry each marks; absent when the session has none. */
+  labels?: EntryLabels;
   context: {
     messages: AgentMessage[];
     entryIds: string[];
@@ -209,7 +213,7 @@ export interface UseAgentSessionOptions {
   onSideSession?: (session: SessionInfo, prompt: string | null) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => void;
+  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean, labels: EntryLabels | undefined) => void;
   onSystemPromptChange?: (prompt: string | null) => void;
   onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
   /** Registers an action that lazily starts the session and loads its prompt and tools. */
@@ -220,6 +224,8 @@ export interface UseAgentSessionOptions {
   /** Opens Settings on a section; a bare `/mcp` the built-in MCP extension owns opens Settings › MCP. */
   onOpenSettings?: (section: SettingsSection) => void;
   setToolPreset?: (preset: ToolPreset) => void;
+  /** The project a tool preset pick is remembered for (`workspaceKeyOf`); may still be the raw cwd for the first renders. */
+  projectKey?: string | null;
   /** A prompt was sent: the transcript anchors its message (useTranscriptScroll's `anchorPrompt`). */
   onPromptSent?: () => void;
   /** Streamed output arrived: the transcript follows it at the tail (`followLiveOutput`). */
@@ -309,7 +315,7 @@ type UnconfirmedSend = {
   /** A slash command: an extension command or template need not become that user message. */
   command: boolean;
 };
-/** `clear_queue` and `abort`: queued texts, plus the images of prompts parked behind a compaction. */
+/** `clear_queue` and `abort`: queued texts and images. */
 type RecalledPrompts = { steering?: string[]; followUp?: string[]; images?: Array<{ data: string; mimeType: string }> };
 
 type SlashCommandsResponse = {
@@ -392,7 +398,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     openExtensionUiCount, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis,
     extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, webCardWaits, webCardFallbacks, webCardsRevision,
     handleExtensionUiRequest, removeExtensionDialog, extensionUiConnected, dropExtensionUiRequests, applyExtensionDisplays,
-    sendExtensionCustomInput, resizeExtensionCustomUi, answerWebCard, messageWebCard, fallBackWebCard,
+    sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter, answerWebCard, messageWebCard, fallBackWebCard,
   } = useExtensionUi({ sessionIdRef, addNotice, onAttentionNeeded, chatInputRef: opts.chatInputRef });
   // The id commands go to, as state: a fresh composer's session has one before the page's
   // `session` does (its first prompt may still be out, held by a command's custom UI).
@@ -551,10 +557,28 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const setToolPresetState = opts.setToolPreset ?? setToolPreset;
   const existingSessionId = session?.id;
 
+  // The tool preset is remembered per project (#2204). A fresh composer's project can be known only
+  // after its first renders (a worktree's key is its cwd until the sidebar's listing answers): what
+  // was picked meanwhile is remembered for the real project too, else that project's pick is shown.
+  // An existing session shows the pick only until its own selection has loaded, so it reads it once.
+  const presetProjectKey = opts.projectKey ?? (session ? workspaceKeyOf(session) : newSessionCwd);
+  const presetProjectKeyRef = useRef(presetProjectKey);
+  const pickedToolPresetRef = useRef<ToolPreset | null>(null);
   useLayoutEffect(() => {
-    if (!existingSessionId && (!isNew || sessionIdRef.current)) return;
-    setToolPresetState(getPreferredToolPreset());
-  }, [existingSessionId, isNew, setToolPresetState]);
+    presetProjectKeyRef.current = presetProjectKey;
+    if (!presetProjectKey) return;
+    if (pickedToolPresetRef.current) {
+      setPreferredToolPreset(presetProjectKey, pickedToolPresetRef.current);
+      return;
+    }
+    // A session started, or starting, has the preset the composer showed then.
+    if (!isNew || sessionIdRef.current || ensuringNewSessionRef.current) return;
+    setToolPresetState(getPreferredToolPreset(presetProjectKey));
+  }, [isNew, presetProjectKey, setToolPresetState]);
+  useLayoutEffect(() => {
+    if (!existingSessionId || newSessionPromotedRef.current || !presetProjectKeyRef.current) return;
+    setToolPresetState(getPreferredToolPreset(presetProjectKeyRef.current));
+  }, [existingSessionId, setToolPresetState]);
 
   const composerDraftKey = session?.id ?? newSessionDraftKey ?? undefined;
 
@@ -754,6 +778,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           hasMore: hasEarlierMessagesRef.current,
           turnsBefore: earlierTurnCountRef.current,
           summaryTree: d.treeFormat === "summary" ? d.tree : cached?.summaryTree,
+          ...(d.labels ? { labels: d.labels } : {}),
           thinkingLevel: d.context.thinkingLevel,
           model: d.context.model,
           stats: d.stats,
@@ -1450,6 +1475,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         onSessionEnded?.(sid);
         return;
       }
+      case "session_replaced": {
+        // An extension command's ctx.newSession() (#2155): the page goes to the new session as
+        // after a fork, the composer's draft with it; this session closes once the command ends.
+        const sid = sessionIdRef.current;
+        if (!sid || event.sessionId !== sid || typeof event.newSessionId !== "string" || !event.newSessionId) return;
+        endedSessionRef.current = sid;
+        cancelEventStreamGrace();
+        closeEvents();
+        const input = opts.chatInputRef?.current;
+        if (input) input.rekeyDraft(sid, event.newSessionId);
+        else rekeyDraft(sid, event.newSessionId);
+        onSessionForked?.(event.newSessionId);
+        return;
+      }
       case "connected": {
         dispatch({ type: "end" });
         extensionUiConnected(Array.isArray(event.pendingExtensionUiIds) ? event.pendingExtensionUiIds : undefined);
@@ -1613,6 +1652,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         if (isSystemMessageEvent(event)) break;
         const completed = event.message;
+        // Nothing to show, and not the prompt the bubble waits for: `/context`
+        // starts such a run while its own bubble is up (#2222).
+        if (isBlankUserMessage(completed)) break;
         if (completed.role === "user") {
           // Delivered steering/follow-up messages surface here as user
           // messages. The run's initial prompt also emits one, but handleSend
@@ -1804,7 +1846,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         removeExtensionDialog(event.id);
         break;
     }
-  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyExtensionDisplays, applyLiveUsage, cancelEventStreamGrace, closeEvents, dispatch, extensionUiConnected, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onSessionForked, onToolEnd, opts.chatInputRef, onStreamOutput, refreshContextUsage, removeExtensionDialog, scheduleEventStreamClose, settleUiStage, syncLiveModel]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
@@ -2042,7 +2084,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, [agentRunning, heldBashResult, loadSession]);
 
 
-  /** Recall's and Stop's queued texts, and the images of prompts parked behind a compaction, back in the composer. */
+  /** Recall's and Stop's queued texts and images, back in the composer. */
   const restoreRecalledPrompts = useCallback((recalled: RecalledPrompts | null | undefined) => {
     const text = [...(recalled?.steering ?? []), ...(recalled?.followUp ?? [])].join("\n\n");
     if (recalled?.images?.length) restoreSubmission(text, recalled.images, composerDraftKey);
@@ -2466,7 +2508,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const handleToolPresetChange = useCallback(async (preset: ToolPreset) => {
     const toolNames = getToolNamesForPreset(preset);
-    setPreferredToolPreset(preset);
+    pickedToolPresetRef.current = preset;
+    if (presetProjectKeyRef.current) setPreferredToolPreset(presetProjectKeyRef.current, preset);
     setToolPresetState(preset);
     const sid = sessionIdRef.current ?? await ensuringNewSessionRef.current;
     if (!sid) {
@@ -2577,6 +2620,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       totalActiveMs: cached.totalActiveMs ?? 0,
       tree: cached.summaryTree as SessionData["tree"],
       leafId: cached.leafId,
+      ...(cached.labels ? { labels: cached.labels } : {}),
       context: {
         messages: cached.messages,
         entryIds: cached.entryIds,
@@ -2646,6 +2690,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             hasMore: hasEarlierMessagesRef.current,
             turnsBefore: earlierTurnCountRef.current,
             summaryTree: currentData.tree,
+            ...(currentData.labels ? { labels: currentData.labels } : {}),
             thinkingLevel: currentData.context.thinkingLevel,
             model: currentData.context.model,
             stats: currentData.stats,
@@ -2677,8 +2722,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const branchSwitchLocked = agentRunning || bashRunning || isCompacting;
   useEffect(() => {
     if (!onBranchDataChange) return;
-    onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange, branchSwitchLocked);
-  }, [data?.tree, activeLeafId, handleLeafChange, branchSwitchLocked, onBranchDataChange]);
+    onBranchDataChange(data?.tree ?? [], activeLeafId, handleLeafChange, branchSwitchLocked, data?.labels);
+  }, [data?.tree, data?.labels, activeLeafId, handleLeafChange, branchSwitchLocked, onBranchDataChange]);
 
   useEffect(() => {
     if (!compactResult) return;
@@ -2703,7 +2748,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     retryInfo, contextUsage, systemPrompt, forkingEntryId,
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats, autoCompactionEnabled,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi,
+    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, resizeExtensionCustomUi, resizeExtensionFooter,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection: isNew && newSessionModel === null,
     isAutoThinkingSelection: isNew && newSessionThinkingLevel === null,

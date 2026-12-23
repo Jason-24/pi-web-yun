@@ -17,11 +17,12 @@ import { HomeView } from "./HomeView";
 import type { ArchiveSnapshot } from "@/lib/session-archive";
 import { WorkspaceNavigation, WORKSPACE_VIEW_LABELS, type WorkspacePanel, type WorkspaceView } from "./WorkspaceNavigation";
 import { sessionDisplayTitle } from "@/lib/session-fork-name";
-import { listenForPanelEscape } from "@/lib/stacked-dialog";
+import { createTopPanelEscapeListener, isPressOutside } from "@/lib/top-panel-dismiss";
 import { NewSessionContextBar, type NewSessionContextControl, type NewSessionContextBarHandle } from "./NewSessionContextBar";
 import { sessionRowTitle } from "./SessionTree";
 import { GetStarted } from "./GetStarted";
 import { useNoModelsAvailable } from "./ModelOnboarding";
+import { showsProjectPlaceholder } from "@/lib/model-onboarding";
 import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { TabBar, type Tab } from "./TabBar";
 import { movePanelTab, orderPanelTabs, panelTabAfterClosing } from "@/lib/panel-tab-order";
@@ -47,6 +48,7 @@ import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state";
 import { useTheme } from "@/hooks/useTheme";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useIsMobile, useIsNarrowMobile, useIsWorkbenchDesktop } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
@@ -60,7 +62,9 @@ import {
   shouldShowBrowserNotification,
   showBrowserNotification,
 } from "@/lib/browser-notifications";
-import { setupPushSubscription } from "@/lib/push-client";
+import { removePushSubscription, setupPushSubscription } from "@/lib/push-client";
+import { notificationAllowed, type NotificationKind } from "@/lib/notification-preferences";
+import { getNotificationPreferences, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
@@ -177,12 +181,23 @@ export function AppShell() {
 
   // Once the user has granted notification permission, register a Web Push
   // subscription so the server can notify backgrounded PWAs (notably iOS,
-  // which suspends page JS and never receives the SSE completion event).
+  // which suspends page JS and never receives the SSE completion event). The
+  // notification switches (Settings › General, any tab) re-send it with the
+  // kinds they want, and the master switch off removes it (#2165).
+  const notificationPreferences = useNotificationPreferences();
   useEffect(() => {
     if (typeof window === "undefined" || !("Notification" in window)) return;
+    // The stored switches, not the render's: after server rendering the first
+    // render has all of them on, and a page with the master off must not
+    // subscribe for that moment.
+    const preferences = getNotificationPreferences();
+    if (!preferences.enabled) {
+      void removePushSubscription();
+      return;
+    }
     if (Notification.permission !== "granted") return;
-    void setupPushSubscription(locale);
-  }, [locale]);
+    void setupPushSubscription(locale, preferences);
+  }, [locale, notificationPreferences]);
   // Audio ownership lives here (not in ChatWindow) so the completion tone can
   // also fire for tasks finishing in a non-active workspace whose ChatWindow
   // is not mounted. ChatWindow receives the audio callbacks as props.
@@ -541,7 +556,7 @@ export function AppShell() {
   const toolbarFeedRef = useRef(toolbarFeed);
   toolbarFeedRef.current = toolbarFeed;
   const {
-    branchTree, branchActiveLeafId, branchSwitchLocked,
+    branchTree, branchActiveLeafId, branchLabels, branchSwitchLocked,
     systemPrompt, systemTools, systemInfoLoading,
     sessionStats, contextUsage, hasTurns,
   } = useSyncExternalStore(
@@ -607,7 +622,18 @@ export function AppShell() {
 
   useEffect(() => {
     if (!activeTopPanel || settingsSection) return;
-    return listenForPanelEscape(document, () => setActiveTopPanel(null));
+    const close = () => setActiveTopPanel((panel) => panel === activeTopPanel ? null : panel);
+    const handleKeyDown = createTopPanelEscapeListener(document, () => workspacePanelRef.current, (restoreFocus) => {
+      close();
+      if (!restoreFocus) return;
+      requestAnimationFrame(() => focusIfLost(
+        document,
+        topBarRef.current?.querySelector<HTMLElement>(`[data-top-panel-button="${activeTopPanel}"]`) ??
+          document.querySelector<HTMLElement>(`[data-workspace-view="${activeTopPanel}"]`),
+      ));
+    });
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
   }, [activeTopPanel, settingsSection]);
 
   useEffect(() => {
@@ -634,17 +660,6 @@ export function AppShell() {
     setActiveTopPanel((cur) => cur === panel ? null : panel);
     if (!keepMobileToolbarOpen) setMobileToolbarMoreOpen(false);
   }, [isMobile]);
-
-  // The Debug button on screen (one of its three places at a time); Escape gives focus back to it.
-  const debugButtonRef = useRef<HTMLButtonElement | null>(null);
-
-  // Escape inside the debug panel; it never closes another panel that took its place. With focus
-  // in the panel, that focus leaves the page with it: once the panel is gone (the next frame), the
-  // Debug button gets it back, unless the user moved it meanwhile (focusIfLost).
-  const closeDebugPanel = useCallback((restoreFocus: boolean) => {
-    setActiveTopPanel((panel) => panel === "debug" ? null : panel);
-    if (restoreFocus) requestAnimationFrame(() => focusIfLost(document, debugButtonRef.current));
-  }, []);
 
   const handleSystemInfoToggle = useCallback((
     panel: "system" | "tools",
@@ -709,6 +724,11 @@ export function AppShell() {
     topBarRef.current?.querySelector<HTMLButtonElement>(".workspace-files-toggle:not([aria-hidden='true'])")
       ?.focus({ preventScroll: true });
   }, []);
+  // On a phone the drawer and the right panel cover the page. Settings, over
+  // them, has its own Back.
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+  useBackToClose(isMobile && sidebarOpen && !settingsSection, closeSidebar);
+  useBackToClose(isMobile && rightPanelOpen && !settingsSection, handleRightPanelClose);
 
   const handleRightPanelExpandToggle = useCallback(() => {
     setActiveTopPanel(null);
@@ -731,9 +751,7 @@ export function AppShell() {
     if (!mobileToolbarMoreOpen) return;
 
     const handlePointerDown = (event: PointerEvent) => {
-      const toolbar = mobileToolbarRef.current;
-      if (toolbar && event.composedPath().includes(toolbar)) return;
-      setMobileToolbarMoreOpen(false);
+      if (isPressOutside(event, mobileToolbarRef.current)) setMobileToolbarMoreOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -926,8 +944,7 @@ export function AppShell() {
     }
   }, [activeFileTabId, fileTabs, rememberSideTabs, rightPanelOpen]);
 
-  // Same @mention format as the chat input's @ autocomplete, so the agent's
-  // read tool resolves it the same way (it strips the @ prefix).
+  // Same path format as the chat input's @ autocomplete.
   const handleAtMention = useCallback((relativePath: string, isDir: boolean) => {
     chatInputRef.current?.insertText(buildAtMentionText(relativePath, isDir));
     if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
@@ -1367,17 +1384,21 @@ export function AppShell() {
   }, [invalidateWorkspaceRestore, router, hydrateSelectedSession]);
 
   const deliverSessionNotification = useCallback(({
+    kind,
     targetSession,
     title,
     body,
     tag,
   }: {
+    kind: NotificationKind;
     targetSession: SessionInfo | null;
     title: string;
     body: string;
     tag?: string;
   }) => {
     if (!("Notification" in window)) return;
+    // Switched off: no notification, and no permission prompt for one.
+    if (!notificationAllowed(notificationPreferences, kind)) return;
 
     const fire = () => {
       const sessionUrl = targetSession ? `/?session=${encodeURIComponent(targetSession.id)}` : "/";
@@ -1395,16 +1416,16 @@ export function AppShell() {
 
     if (Notification.permission === "granted") {
       fire();
-      void setupPushSubscription(locale);
+      void setupPushSubscription(locale, notificationPreferences);
     } else if (Notification.permission === "default") {
       void Notification.requestPermission().then((p) => {
         if (p === "granted") {
           fire();
-          void setupPushSubscription(locale);
+          void setupPushSubscription(locale, notificationPreferences);
         }
       });
     }
-  }, [handleSelectSession, locale]);
+  }, [handleSelectSession, locale, notificationPreferences]);
 
   const handleAgentEnd = useCallback((end: AgentEndInfo) => {
     // The sidebar's reload merges the selected session's new row into it
@@ -1424,6 +1445,7 @@ export function AppShell() {
       });
     }
     deliverSessionNotification({
+      kind: "turnComplete",
       targetSession,
       title: targetSession?.name ?? translate("i18n.sessionComplete"),
       body: translate("i18n.taskFinished"),
@@ -1452,6 +1474,7 @@ export function AppShell() {
     if (!claimExtensionAttentionNotification(request, notifiedAttentionRequestIdsRef.current)) return;
 
     deliverSessionNotification({
+      kind: "needsInput",
       targetSession: selectedSession,
       title: translate("i18n.attentionNeeded"),
       body: request.method === "custom"
@@ -1928,8 +1951,12 @@ export function AppShell() {
   const handleNewSessionBarFocusDone = useCallback(() => {
     newSessionBarFocusRef.current = null;
   }, []);
+  const chatCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
+  const chatContext = chatCwd ? contextForCwd(sidebarNewSessionContext, chatCwd, newSessionMoveRef.current) : null;
+  // A session just created has no projectKey until the session list answers.
+  const chatProjectKey = selectedSession?.projectKey ?? chatContext?.project.key ?? null;
   const newSessionContextBarRef = useRef<NewSessionContextBarHandle>(null);
-  const freshContext = effectiveNewSessionCwd ? contextForCwd(sidebarNewSessionContext, effectiveNewSessionCwd, newSessionMoveRef.current) : null;
+  const freshContext = selectedSession === null ? chatContext : null;
   const newSessionProjectName = freshContext ? freshContext.project.alias || getFileName(freshContext.project.root) || freshContext.project.root : undefined;
   const homeProjectAliases = useMemo(() => {
     const map = new Map<string, string>();
@@ -1966,8 +1993,20 @@ export function AppShell() {
   ) : null;
   const showChat = !homeOpen && (selectedSession !== null || effectiveNewSessionCwd !== null);
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
-  // While restoring initial session from URL, don't show the placeholder
-  const showPlaceholder = initialSessionRestored && !showChat;
+  const hasRecentProjects = useMemo(
+    () => sessionCatalog.some((session) => Boolean(session.projectRoot ?? session.cwd)),
+    [sessionCatalog],
+  );
+  // While restoring initial session or waiting for the first session list to pick a project,
+  // hold off on the no-project onboarding cards so returning users do not see them flash.
+  const showPlaceholder = showsProjectPlaceholder({
+    initialSessionRestored,
+    showChat,
+    catalogLoaded,
+    activeCwd,
+    requestedCwd: initialNavigation.requestedCwd,
+    hasRecentProjects,
+  });
   // "Get started" before a project is picked: the model step's grey title while none is available.
   const noModelsAvailable = useNoModelsAvailable(showPlaceholder && !activeCwd, modelsRefreshKey);
 
@@ -2361,6 +2400,7 @@ export function AppShell() {
   const renderAgentsButton = (mobile: boolean, rail = false) => (
     <button
       ref={agentsButtonRef}
+      data-top-panel-button="agents"
       type="button"
       // On a narrow phone it sits outside the More menu, so it leaves that menu as it is.
       onClick={() => toggleTopPanel("agents", mobile && !isNarrowMobile)}
@@ -2541,6 +2581,7 @@ export function AppShell() {
         {sessionHasBranches && (
           <button
             type="button"
+            data-top-panel-button="branches"
             onClick={() => toggleTopPanel("branches")}
             title={translate("i18n.branches")}
             aria-label={translate("i18n.branches")}
@@ -2568,6 +2609,7 @@ export function AppShell() {
         <button
           ref={systemBtnRef}
           type="button"
+          data-top-panel-button="system"
           onClick={() => handleSystemInfoToggle("system")}
           disabled={mobile && !showChat}
           title={translate("system.prompt")}
@@ -2605,6 +2647,7 @@ export function AppShell() {
         </button>
         <button
           type="button"
+          data-top-panel-button="tools"
           onClick={() => handleSystemInfoToggle("tools")}
           disabled={mobile && !showChat}
           title={translate("tools.title")}
@@ -2677,6 +2720,7 @@ export function AppShell() {
       <div style={{ display: mobile ? "contents" : "flex", alignItems: "center", minWidth: 0 }}>
       <button
         type="button"
+        data-top-panel-button="session"
         onClick={() => toggleTopPanel("session")}
         ref={sessionStatsButtonRef}
         disabled={!showChat || covered}
@@ -2758,8 +2802,8 @@ export function AppShell() {
     const open = activeTopPanel === "debug";
     return (
       <button
-        ref={debugButtonRef}
         type="button"
+        data-top-panel-button="debug"
         onClick={() => toggleTopPanel("debug", mobile)}
         title={translate("debug.title")}
         aria-label={translate("debug.title")}
@@ -2911,7 +2955,7 @@ export function AppShell() {
       {/* Mobile overlay backdrop */}
       <div
         className={`sidebar-overlay-backdrop${mobileSidebarReady ? "" : " sidebar-mobile-pending"}`}
-        onClick={() => setSidebarOpen(false)}
+        onClick={closeSidebar}
         style={{
           position: "fixed",
           inset: 0,
@@ -3194,7 +3238,7 @@ export function AppShell() {
                 onRefresh={() => { void sidebarControlRef.current?.refreshArchive(); }} />}
               {activeTopPanel === "history" && selectedSession && <SessionHistoryViewer key={`${selectedSession.id}:${historyRefreshKey}`}
                 sessionId={selectedSession.id} />}
-              {activeTopPanel === "branches" && <BranchNavigator embedded tree={branchTree} activeLeafId={branchActiveLeafId}
+              {activeTopPanel === "branches" && <BranchNavigator embedded tree={branchTree} labels={branchLabels} activeLeafId={branchActiveLeafId}
                 onLeafChange={handleBranchLeafChange} locked={branchSwitchLocked} hasSession={Boolean(selectedSession)} />}
               {activeTopPanel === "agents" && activeSessionFamily && selectedSession && (
                 <AgentSessionPanel
@@ -3439,7 +3483,6 @@ export function AppShell() {
                     readerRef={debugSnapshotReaderRef}
                     selectedSessionId={selectedSession?.id ?? null}
                     sessions={sessionsWithSelection}
-                    onClose={closeDebugPanel}
                   />
                 </DebugPanelBoundary>
               )}
@@ -3476,6 +3519,7 @@ export function AppShell() {
               sessionRunning={Boolean(selectedSession && runningSessionIds.has(selectedSession.id))}
               newSessionCwd={effectiveNewSessionCwd}
               newSessionDraftKey={newSessionDraftKey}
+              projectKey={chatProjectKey}
               newSessionContextBar={newSessionContextBar}
               newSessionProjectName={newSessionProjectName}
               onChooseNewSessionProject={(opener) => newSessionContextBarRef.current?.openProjectMenu(opener)}

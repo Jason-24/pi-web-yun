@@ -1048,8 +1048,9 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   }, [onSessionActivityChange, awaitingInputSessionIds, unreadSessionIds, subagentsActiveSessionIds]);
 
   useEffect(() => {
+    if (loading) return;
     onSessionsChange?.(allSessions);
-  }, [allSessions, onSessionsChange]);
+  }, [allSessions, loading, onSessionsChange]);
 
   // The tab strip's favicon mirrors what the rows show (#1483): a persistent
   // badge after the completion sound fades, cleared the same way the blue dot is.
@@ -1221,7 +1222,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
 
   // Auto-select cwd and restore session from URL on first load
   useEffect(() => {
-    if (allSessions.length === 0 || skipInitialProjectSelection) return;
+    if (loading || skipInitialProjectSelection) return;
 
     if (selectedCwd === null) {
       // If restoring a session, set cwd to match that session
@@ -1240,7 +1241,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
       const projects = getRecentProjects(allSessions);
       if (projects.length > 0) setSelectedCwd(projects[0].root);
     }
-  }, [allSessions, selectedCwd, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t]);
+  }, [loading, allSessions, selectedCwd, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onSelectSession, onInitialRestoreDone, showToast, t]);
 
   // Both pickers create through here: the worktree is listed at once, so
   // projectFor() keeps it in the project before the refetch lands, and

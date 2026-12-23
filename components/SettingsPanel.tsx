@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useSurfaceTransition } from "@/hooks/useSurfaceTransition";
@@ -34,6 +35,7 @@ import {
   setThinkingExpandedByDefault,
 } from "@/lib/thinking-expansion-preference";
 import { setupPushSubscription } from "@/lib/push-client";
+import { setNotificationPreference, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
 import { ConfigButton, ConfigConfirmDialog, ConfigDetailNavigationContext, ConfigSwitch, type ConfigDetailNavigation } from "./SettingsUi";
 import { FontSettings } from "./FontSettings";
 import { HttpProxyForm } from "./HttpProxyForm";
@@ -83,6 +85,10 @@ const QUEUE_MODES = [
   ["one-at-a-time", "settings.queueModeOneAtATime"],
   ["all", "settings.queueModeAll"],
 ] as const;
+const NOTIFICATION_KIND_SWITCHES = [
+  ["turnComplete", "settings.notifyTurnComplete"],
+  ["needsInput", "settings.notifyNeedsInput"],
+] as const;
 
 function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, onQuoteSelectionChange }: Pick<Props, "sessionId" | "onSessionReloaded" | "quoteSelectionEnabled" | "onQuoteSelectionChange">) {
   const { locale, setLocale, supportedLocales, t } = useI18n();
@@ -101,6 +107,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const [queueModes, setQueueModes] = useState<QueueModes | null>(null);
   const [queueModesSaving, setQueueModesSaving] = useState(false);
   const [queueModesError, setQueueModesError] = useState<string | null>(null);
+  const notificationPreferences = useNotificationPreferences();
   const [pushRegistering, setPushRegistering] = useState(false);
   const [pushStatus, setPushStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
   const [webAuthEnabled, setWebAuthEnabled] = useState(false);
@@ -263,7 +270,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         ? await Notification.requestPermission()
         : Notification.permission;
       if (permission !== "granted") throw new Error(t("settings.pushUnsupportedOrDenied"));
-      const ok = await setupPushSubscription(locale);
+      const ok = await setupPushSubscription(locale, notificationPreferences);
       if (!ok) throw new Error(t("settings.pushUnsupportedOrDenied"));
       setPushStatus({ kind: "ok", message: t("settings.pushRegistered") });
     } catch (cause) {
@@ -525,6 +532,58 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
       </section>
 
       <section className="settings-general-section">
+        <h3 className="settings-general-heading">{t("settings.notifications")}</h3>
+        {/* AppShell follows these: it re-sends the push subscription or removes it (#2165). */}
+        <div className="settings-chat-options">
+          <div className="settings-chat-option settings-chat-switch-option">
+            <span>{t("settings.browserNotifications")}</span>
+            <ConfigSwitch
+              checked={notificationPreferences.enabled}
+              label={t("settings.browserNotifications")}
+              onChange={(on) => {
+                setPushStatus(null);
+                setNotificationPreference("enabled", on);
+              }}
+            />
+          </div>
+          {NOTIFICATION_KIND_SWITCHES.map(([kind, label]) => (
+            <div
+              key={kind}
+              className={`settings-chat-option settings-chat-switch-option is-nested${notificationPreferences.enabled ? "" : " is-disabled"}`}
+            >
+              <span>{t(label)}</span>
+              <ConfigSwitch
+                checked={notificationPreferences[kind]}
+                disabled={!notificationPreferences.enabled}
+                label={t(label)}
+                onChange={(on) => setNotificationPreference(kind, on)}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="settings-shell-option">
+          <span>{t("settings.pushPermissionDescription")}</span>
+          <button
+            type="button"
+            className="config-button config-button-small config-button-secondary"
+            disabled={pushRegistering || !notificationPreferences.enabled}
+            onClick={() => void registerPush()}
+          >
+            {pushRegistering ? t("settings.pushRegisterLoading") : t("settings.pushRegister")}
+          </button>
+        </div>
+        {pushStatus && (
+          <p
+            role="status"
+            className="settings-general-error"
+            style={pushStatus.kind === "ok" ? { color: "var(--accent)" } : undefined}
+          >
+            {pushStatus.message}
+          </p>
+        )}
+      </section>
+
+      <section className="settings-general-section">
         <h3 className="settings-general-heading">{t("common.language")}</h3>
         <div role="radiogroup" aria-label={t("common.language")} className="settings-language-options">
           {supportedLocales.map((plugin) => {
@@ -547,30 +606,6 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
             );
           })}
         </div>
-      </section>
-
-      <section className="settings-general-section">
-        <h3 className="settings-general-heading">{t("settings.pushPermission")}</h3>
-        <p className="settings-general-description">{t("settings.pushPermissionDescription")}</p>
-        <div className="settings-push-action">
-          <button
-            type="button"
-            className="config-button config-button-small config-button-secondary"
-            disabled={pushRegistering}
-            onClick={() => void registerPush()}
-          >
-            {pushRegistering ? t("settings.pushRegisterLoading") : t("settings.pushRegister")}
-          </button>
-        </div>
-        {pushStatus && (
-          <p
-            role="status"
-            className="settings-general-error"
-            style={pushStatus.kind === "ok" ? { color: "var(--accent)" } : undefined}
-          >
-            {pushStatus.message}
-          </p>
-        )}
       </section>
 
       {webAuthEnabled && (
@@ -637,12 +672,15 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
   const levelRef = useRef(level);
   levelRef.current = level;
   const pushedRef = useRef(0);
+  // At the level the panel opened at there is no entry of its own to go back over.
+  const [atEntryLevel, setAtEntryLevel] = useState(true);
 
   useEffect(() => {
     if (!isPhone) return;
     const onPopState = () => {
       if (pushedRef.current === 0) return;
       pushedRef.current -= 1;
+      setAtEntryLevel(pushedRef.current === 0);
       setLevel((current) => PHONE_PARENT_LEVEL[current]);
     };
     window.addEventListener("popstate", onPopState);
@@ -653,6 +691,7 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
     if (!isPhone) return;
     window.history.pushState(window.history.state, "");
     pushedRef.current += 1;
+    setAtEntryLevel(false);
     setLevel(next);
   }, [isPhone]);
 
@@ -668,7 +707,7 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
     if (pushed > 0) window.history.go(-pushed);
   }, []);
 
-  return { level, levelRef, enter, goUp, dropHistory };
+  return { level, levelRef, atEntryLevel, enter, goUp, dropHistory };
 }
 
 export function SettingsPanel({
@@ -751,6 +790,12 @@ export function SettingsPanel({
     }
     onClose();
   }, [onClose]);
+  // The system Back where the history has no level left: up to the sections
+  // when the panel opened inside one, as the header's Back, then out of Settings.
+  useBackToClose(isPhone && phone.atEntryLevel, () => {
+    if (phone.level === "home") requestClose();
+    else goUpPhoneLevel();
+  });
   const sectionLabel = sections.find((item) => item.id === section)?.label ?? t("settings.title");
   // Named by the detail's active row (ConfigSidebarItem); none until one reports.
   const [detailTitle, setDetailTitle] = useState<string | null>(null);

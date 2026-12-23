@@ -2,6 +2,7 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import type {
   McpConfigFieldRef,
@@ -205,6 +206,7 @@ export function ProjectTrustDialogView({
   useEffect(() => openStackedDialog(document, dialogRef.current, () => {
     if (!busyRef.current) onCancelRef.current();
   }), []);
+  useBackToClose(!busy, onCancel);
 
   return (
     <div
