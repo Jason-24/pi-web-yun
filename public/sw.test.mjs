@@ -333,6 +333,38 @@ test("a stalled static asset request is bounded as well", async () => {
   }
 });
 
+test("a production worker ignores previously cached dev chunks and never stores their replacements", async () => {
+  const headers = { "Cache-Control": "no-cache, must-revalidate" };
+  const url = "https://pi.test/_next/static/chunks/components_ChatWindow.js";
+  for (const cached of [new Response("old", { headers }), undefined]) {
+    globalThis.caches = {
+      match: async () => cached,
+      open: async () => assert.fail("dev chunks must not be stored"),
+    };
+    globalThis.fetch = async () => {
+      const response = new Response("current", { headers });
+      Object.defineProperty(response, "type", { value: "basic" });
+      return response;
+    };
+    const { pending, background } = dispatchFetch(url);
+    assert.equal(await (await pending).text(), "current");
+    assert.deepEqual(background, []);
+  }
+});
+
+test("immutable Next.js assets and precached icons still work offline", async () => {
+  globalThis.fetch = async () => assert.fail("unexpected network request");
+  for (const [path, headers] of [
+    ["/_next/static/chunks/app.123.js", { "Cache-Control": "public, max-age=31536000, immutable" }],
+    ["/icons/yun-mark-192.png", { "Cache-Control": "public, max-age=0" }],
+  ]) {
+    const cached = new Response("cached", { headers });
+    globalThis.caches = { match: async () => cached };
+    const { pending } = dispatchFetch("https://pi.test" + path);
+    assert.equal(await pending, cached);
+  }
+});
+
 test("a cache miss responds before the cache write finishes", async () => {
   let releaseWrite;
   let writeStarted = false;
@@ -350,7 +382,7 @@ test("a cache miss responds before the cache write finishes", async () => {
   globalThis.fetch = async () => {
     const response = new Response("chunk", {
       status: 200,
-      headers: { "Content-Type": "text/javascript" },
+      headers: { "Content-Type": "text/javascript", "Cache-Control": "public, max-age=31536000, immutable" },
     });
     Object.defineProperty(response, "type", { value: "basic" });
     return response;

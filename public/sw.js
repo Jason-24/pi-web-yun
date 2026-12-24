@@ -62,12 +62,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  const isStaticAsset =
-    url.pathname.startsWith("/_next/static/") ||
-    PRECACHE_URLS.includes(url.pathname);
-
-  if (isStaticAsset) {
-    event.respondWith(cacheFirst(request, event));
+  const isNextAsset = url.pathname.startsWith("/_next/static/");
+  if (isNextAsset || PRECACHE_URLS.includes(url.pathname)) {
+    event.respondWith(cacheFirst(request, event, isNextAsset));
   }
 });
 
@@ -180,12 +177,19 @@ async function fetchWithTimeout(request, timeoutMs) {
   }
 }
 
-async function cacheFirst(request, event) {
+// A production worker can still control next dev on the same origin. Turbopack
+// reuses chunk URLs, and Cache Storage ignores HTTP revalidation directives.
+// Check old entries as well as new responses so upgrades recover in place.
+function isImmutable(response) {
+  return /(?:^|,)\s*immutable\s*(?:,|$)/i.test(response.headers.get("Cache-Control") ?? "");
+}
+
+async function cacheFirst(request, event, isNextAsset) {
   const cached = await caches.match(request);
-  if (cached) return cached;
+  if (cached && (!isNextAsset || isImmutable(cached))) return cached;
 
   const response = await fetchWithTimeout(request, ASSET_TIMEOUT_MS);
-  if (response.ok && response.type === "basic") {
+  if (response.ok && response.type === "basic" && (!isNextAsset || isImmutable(response))) {
     // Deliberately NOT awaited before returning the response.
     //
     // The SW script URL is versioned (?v=<app version>), so every upgrade
