@@ -31,16 +31,17 @@ If macOS says PI-YUN **is damaged**, the download is incomplete. Download it aga
 ## Using It
 
 - PI-YUN opens in your default browser. The first start takes up to half a minute, the next ones about a second.
-- The app has no window and no Dock icon. It lives in the menu bar as **Y**: Open PI-YUN, Show Server Log, Port, Quit PI-YUN. If you installed PI-YUN as an app from the browser (PWA), that is the one PI-YUN icon in the Dock.
+- The app has no window and no Dock icon. It lives in the menu bar as **Y**: Open PI-YUN, Show Server Log, Port, Start at Login, the version, Check for Updates, Quit PI-YUN. If you installed PI-YUN as an app from the browser (PWA), that is the one PI-YUN icon in the Dock.
 - Open PI-YUN.app again while it runs and it opens the page. This also works when the menu bar hides the Y.
 - Quit from the Y menu stops the server.
 - If its port is already taken, most often by a PI-YUN started with `npx` or `pi-yun`, the app offers to open what runs there or to use another port.
 - **Port: 30141…** in the Y menu changes the port. PI-YUN restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for PI-YUN, such as the theme, stay with the old one.
+- **Start at Login** in the Y menu starts PI-YUN each time you log in, without opening the page: choose Open PI-YUN in the Y menu when you need it. macOS lists it under System Settings → General → Login Items, where you can turn it off too. After a restart, PI-YUN answers only once you have logged in.
 - Menus follow the macOS language: English, Simplified and Traditional Chinese, Korean and Russian.
 
 PI-YUN.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm version of PI-YUN: sessions, settings, models and plugins are shared.
 
-Commands the agent and the terminal run see the same environment as a shell in Terminal: the `PATH` and variables your `~/.zprofile` and `~/.zshrc` set, so tools from Homebrew, nvm or conda and API keys you export there work. The app reads them when the server starts: after editing those files, quit Pi Web from the π menu and open it again. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
+Commands the agent and the terminal run see the same environment as a shell in Terminal: the `PATH` and variables your `~/.zprofile` and `~/.zshrc` set, so tools from Homebrew, nvm or conda and API keys you export there work. The app reads them when the server starts: after editing those files, quit PI-YUN from the Y menu and open it again. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
 
 ## Access from Other Devices
 
@@ -50,7 +51,9 @@ Anyone on that network who has the password can run commands on this Mac, and th
 
 ## Updates
 
-When a new version is released, a red dot appears on the Y in the menu bar, and the Y menu shows **Update to <version>…**. The dot goes once you open the menu; the item stays until you update. Updating downloads the new app, checks it, restarts PI-YUN (running sessions stop) and keeps the pages you have open. The app must be in a folder you can write to, such as Applications: one opened straight from Downloads cannot replace itself, and says so.
+When a new version is released, a red dot appears on the Y in the menu bar, and **Check for Updates…** in the Y menu becomes **Update to <version>…**. The dot goes once you open the menu; the item stays until you update. Updating downloads the new app, checks it, restarts PI-YUN (running sessions stop) and keeps the pages you have open. The app must be in a folder you can write to, such as Applications: one opened straight from Downloads cannot replace itself, and says so.
+
+PI-YUN looks for a new version when it starts and once a day; **Check for Updates…** looks right away. The version above it opens the [releases page](https://github.com/Jason-24/pi-web-yun/releases), with what changed in each version.
 
 ## Files
 

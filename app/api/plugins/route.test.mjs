@@ -339,6 +339,9 @@ test("refuses to switch an extension the scope does not list", async () => {
   });
   assert.equal(unknown.status, 404);
   // A global extension named under the project scope is not that scope's.
+  // Keep this a scope check even when an ancestor of the temporary folder
+  // contains project resources. Untrusted requests stop at the 403 above.
+  trustProject(cwd, agentDir);
   const wrongScope = await postPlugins({
     action: "disable-extension",
     path: join(agentDir, "extensions", "rtk.ts"),

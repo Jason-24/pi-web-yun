@@ -64,6 +64,7 @@ import {
 } from "@/lib/browser-notifications";
 import { removePushSubscription, setupPushSubscription } from "@/lib/push-client";
 import { notificationAllowed, type NotificationKind } from "@/lib/notification-preferences";
+import { sessionNotificationTitle } from "@/lib/session-fork-name";
 import { getNotificationPreferences, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
@@ -73,7 +74,7 @@ import { forgetRequestedCwd } from "@/lib/forget-requested-cwd";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
 import type { SessionUiState } from "@/lib/session-ui-state-shared";
-import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
+import { clearDraft, getDraft, newSessionDraftKeyFor, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
 import {
   contextForCwd,
   type NewSessionContext,
@@ -115,21 +116,22 @@ import { getLastSettingsSection, type ModelsSettingsTarget, type SettingsSection
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { loadAgentStripLocked, saveAgentStripLocked } from "@/lib/agent-strip-lock";
 import { claimDoneChime } from "@/lib/done-chime";
+import { loadPagePart } from "@/lib/page-part";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
 
 // Lazy-load default-closed heavy panels (xterm, FileViewer, Settings, Debug, etc.)
 // so the initial `/` route avoids parsing and shipping their bundles until opened.
-const FileViewer = dynamic(() => import("./FileViewer").then((mod) => mod.FileViewer), { ssr: false });
-const SettingsPanel = dynamic(() => import("./SettingsPanel").then((mod) => mod.SettingsPanel), { ssr: false });
-const ProjectTrustDialog = dynamic(() => import("./ProjectTrustDialog").then((mod) => mod.ProjectTrustDialog), { ssr: false });
-const SystemPromptPanel = dynamic(() => import("./SystemPromptPanel").then((mod) => mod.SystemPromptPanel), { ssr: false });
-const ToolDefinitionsPanel = dynamic(() => import("./ToolDefinitionsPanel").then((mod) => mod.ToolDefinitionsPanel), { ssr: false });
-const DebugPanel = dynamic(() => import("./DebugPanel").then((mod) => mod.DebugPanel), { ssr: false });
-const TerminalPanel = dynamic(() => import("./TerminalPanel").then((mod) => mod.TerminalPanel), { ssr: false });
-const ArchiveView = dynamic(() => import("./ArchiveView").then((mod) => mod.ArchiveView), { ssr: false });
-const SessionHistoryViewer = dynamic(() => import("./SessionHistoryViewer").then((mod) => mod.SessionHistoryViewer), { ssr: false });
+const FileViewer = dynamic(() => loadPagePart(() => import("./FileViewer").then((mod) => mod.FileViewer)), { ssr: false });
+const SettingsPanel = dynamic(() => loadPagePart(() => import("./SettingsPanel").then((mod) => mod.SettingsPanel)), { ssr: false });
+const ProjectTrustDialog = dynamic(() => loadPagePart(() => import("./ProjectTrustDialog").then((mod) => mod.ProjectTrustDialog)), { ssr: false });
+const SystemPromptPanel = dynamic(() => loadPagePart(() => import("./SystemPromptPanel").then((mod) => mod.SystemPromptPanel)), { ssr: false });
+const ToolDefinitionsPanel = dynamic(() => loadPagePart(() => import("./ToolDefinitionsPanel").then((mod) => mod.ToolDefinitionsPanel)), { ssr: false });
+const DebugPanel = dynamic(() => loadPagePart(() => import("./DebugPanel").then((mod) => mod.DebugPanel)), { ssr: false });
+const TerminalPanel = dynamic(() => loadPagePart(() => import("./TerminalPanel").then((mod) => mod.TerminalPanel)), { ssr: false });
+const ArchiveView = dynamic(() => loadPagePart(() => import("./ArchiveView").then((mod) => mod.ArchiveView)), { ssr: false });
+const SessionHistoryViewer = dynamic(() => loadPagePart(() => import("./SessionHistoryViewer").then((mod) => mod.SessionHistoryViewer)), { ssr: false });
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 type AutoNameStatus =
@@ -940,7 +942,8 @@ export function AppShell() {
     // Terminal tabs span workspaces and keep control of the panel while active.
     if (!activeFileTabId || activeFileId || activeFileTabId === PANEL_LAUNCHER_ID || activeFileTabId.startsWith("agent:")) {
       setActiveFileTabId(next.activeTabId);
-      setRightPanelOpen(next.open);
+      // The page's first project parks nothing: a panel opened before it was known stays open.
+      if (currentKey) setRightPanelOpen(next.open);
     }
   }, [activeFileTabId, fileTabs, rememberSideTabs, rightPanelOpen]);
 
@@ -1001,8 +1004,10 @@ export function AppShell() {
       setAgentTabs((tabs) => [...tabs.filter((tab) => !tab.side), ...restored.tabs]);
       const nextId = restored.activeId === `agent:${selectedSession?.id}` ? null : restored.activeId;
       if (nextId || activeFileTabId?.startsWith("agent:") || !activeFileTabId) {
+        // With no session before (the page's load, a new chat) an empty panel lost no tab.
+        const staysOpen = !previous && !activeFileTabId && rightPanelOpen;
         setActiveFileTabId(nextId ?? fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? null);
-        setRightPanelOpen(nextId ? restored.open : Boolean(fileTabs.length || terminalTabs.length) && rightPanelOpen);
+        setRightPanelOpen(staysOpen || (nextId ? restored.open : Boolean(fileTabs.length || terminalTabs.length) && rightPanelOpen));
       }
       return;
     }
@@ -1084,8 +1089,11 @@ export function AppShell() {
         // the just-created empty chat during that initial synchronization.
         suppressCwdBumpRef.current = true;
         const draftId = `initial:${requestedCwd}`;
+        const draftKey = newSessionDraftKeyFor(draftId, data.cwd);
+        // The draft this cwd's fresh composer had before a reload comes back.
+        rekeyDraft(parkedNewSessionDraftKey(data.cwd), draftKey);
         setNewSessionDraftId(draftId);
-        activeNewSessionDraftKeyRef.current = `new:${draftId}:${data.cwd}`;
+        activeNewSessionDraftKeyRef.current = draftKey;
         setNewSessionCwd(data.cwd);
         setHomeOpen(false);
         setInitialCwdStatus("ready");
@@ -1203,7 +1211,7 @@ export function AppShell() {
     const draftId = typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    const draftKey = `new:${draftId}:${cwd}`;
+    const draftKey = newSessionDraftKeyFor(draftId, cwd);
     rekeyDraft(parkedNewSessionDraftKey(cwd), draftKey);
     setNewSessionDraftId(draftId);
     activeNewSessionDraftKeyRef.current = draftKey;
@@ -1296,7 +1304,7 @@ export function AppShell() {
     setSettingsSection(null);
     noteSessionNavigation();
     invalidateWorkspaceRestore();
-    const draftKey = `new:${sessionId}:${cwd}`;
+    const draftKey = newSessionDraftKeyFor(sessionId, cwd);
     // Leaving a fresh composer for another cwd parks its draft there, as a
     // workspace switch does; New in the same cwd still starts empty. The bar
     // above the composer moves the composer instead: its draft (the live
@@ -1433,7 +1441,7 @@ export function AppShell() {
     setRefreshKey((k) => k + 1);
     setExplorerRefreshKey((k) => k + 1);
 
-    if (end.aborted || end.failed || end.subagentsActive || isHiddenRelation(selectedSession?.relation)) return;
+    if (end.aborted || end.subagentsActive || isHiddenRelation(selectedSession?.relation)) return;
     if (!shouldShowBrowserNotification()) return;
     const targetSession = selectedSession;
     if (targetSession) {
@@ -1447,8 +1455,8 @@ export function AppShell() {
     deliverSessionNotification({
       kind: "turnComplete",
       targetSession,
-      title: targetSession?.name ?? translate("i18n.sessionComplete"),
-      body: translate("i18n.taskFinished"),
+      title: (targetSession && sessionNotificationTitle(targetSession)) || translate("i18n.sessionComplete"),
+      body: translate(end.failed ? "i18n.taskFailed" : "i18n.taskFinished"),
       tag: targetSession ? `pi-session-complete:${targetSession.id}` : "pi-session-complete",
     });
   }, [deliverSessionNotification, selectedSession, translate]);
@@ -1581,8 +1589,11 @@ export function AppShell() {
       const draftId = typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      const draftKey = cwd ? newSessionDraftKeyFor(draftId, cwd) : null;
+      // What was left unsent in this cwd, as for New.
+      if (cwd && draftKey) rekeyDraft(parkedNewSessionDraftKey(cwd), draftKey);
       setNewSessionDraftId(draftId);
-      activeNewSessionDraftKeyRef.current = cwd ? `new:${draftId}:${cwd}` : null;
+      activeNewSessionDraftKeyRef.current = draftKey;
       setSelectedSession(null);
       setNewSessionCwd(cwd ?? null);
       setSessionKey((k) => k + 1);
@@ -1853,7 +1864,15 @@ export function AppShell() {
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
   const handleSessionEnded = useCallback((sessionId: string) => {
+    const shown = selectedSessionRef.current?.id === sessionId;
     handleSessionDeleted(sessionId);
+    // Ended or deleted elsewhere: what was typed there goes to the fresh composer in its place.
+    const draftKey = activeNewSessionDraftKeyRef.current;
+    if (shown && draftKey) {
+      const input = chatInputRef.current;
+      if (input) input.rekeyDraft(sessionId, draftKey);
+      else rekeyDraft(sessionId, draftKey);
+    }
     handleCloseFileTab(`agent:${sessionId}`);
   }, [handleSessionDeleted, handleCloseFileTab]);
 
@@ -1892,7 +1911,7 @@ export function AppShell() {
   // Show chat area if a session is selected, or if we have a cwd to start a new session in
   const effectiveNewSessionCwd = newSessionCwd ?? (selectedSession === null && activeCwd ? activeCwd : null);
   const newSessionDraftKey = selectedSession === null && effectiveNewSessionCwd
-    ? `new:${newSessionDraftId}:${effectiveNewSessionCwd}`
+    ? newSessionDraftKeyFor(newSessionDraftId, effectiveNewSessionCwd)
     : null;
   useLayoutEffect(() => {
     activeNewSessionDraftKeyRef.current = homeOpen ? null : newSessionDraftKey;
@@ -2361,7 +2380,7 @@ export function AppShell() {
           <path d="M12 8v4" />
           <path d="M12 16h.01" />
         </svg>
-        <span>{translate("trust.resourcesNotLoaded")}</span>
+        <span className={mobileBanner ? undefined : "top-bar-label"}>{translate("trust.resourcesNotLoaded")}</span>
       </button>
     );
   };
@@ -3018,7 +3037,7 @@ export function AppShell() {
       {/* Center: chat */}
       <div className="workspace-conversation" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
         {/* Conversation title and mobile drawer toggle */}
-        <div ref={topBarRef} className="workspace-chat-header" style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
+        <div ref={topBarRef} className="workspace-chat-header top-bar-actions" style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
         <div style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(var(--top-bar-height) + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}>
           {!isMobile && !sidebarOpen && <button type="button" className="workspace-new-session" data-collapsed-new-chat=""
             title={`${translate("sidebar.newChat")} (${isMac ? "⌃⌥N" : "Ctrl+Alt+N"})`} aria-label={translate("sidebar.newChat")}

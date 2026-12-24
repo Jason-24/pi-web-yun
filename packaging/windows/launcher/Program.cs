@@ -30,12 +30,12 @@ namespace PiYun
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             var app = new TrayApp();
-            if (app.Start()) Application.Run(app);
+            if (app.Start(Array.IndexOf(args, LoginItem.Argument) >= 0)) Application.Run(app);
         }
     }
 
@@ -43,6 +43,7 @@ namespace PiYun
     {
         public const string AppName = "PI-YUN";
         const string DefaultPort = "30141";
+        const string ReleasesUrl = "https://github.com/Jason-24/pi-web-yun/releases";
 
         readonly string appDir = Path.GetDirectoryName(Application.ExecutablePath);
         string port = Port.Initial;
@@ -57,6 +58,7 @@ namespace PiYun
         NotifyIcon tray;
         ToolStripMenuItem remoteItem;
         ToolStripMenuItem portItem;
+        /// Check for Updates, or once one is found, Download PI-YUN <version>.
         ToolStripMenuItem updateItem;
         readonly List<ToolStripItem> remoteDetails = new List<ToolStripItem>();
         System.Windows.Forms.Timer updateTimer;
@@ -79,12 +81,12 @@ namespace PiYun
 
         /// False when there is nothing to run: another copy serves the page,
         /// or the port is taken and the user chose.
-        public bool Start()
+        public bool Start(bool atLogin)
         {
             ui.CreateControl();
 
             // An auto-reset event also queues a second launch during startup.
-            var silent = Regex.IsMatch((Environment.GetEnvironmentVariable("PI_WEB_NO_OPEN") ?? "").Trim(),
+            var silent = atLogin || Regex.IsMatch((Environment.GetEnvironmentVariable("PI_WEB_NO_OPEN") ?? "").Trim(),
                 "^(1|true|yes|on)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             bool first;
             openRequest = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\io.github.jason-24.pi-yun.open", out first);
@@ -94,6 +96,7 @@ namespace PiYun
                 openRequest.Dispose();
                 return false;
             }
+            LoginItem.Refresh();
 
             ushort number;
             if (!ushort.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out number) || number == 0)
@@ -131,7 +134,9 @@ namespace PiYun
                 Fail(error.Message, false);
                 return false;
             }
-            StartUpdateChecks();
+            // At login the network may not be up yet, and a failed check
+            // waits a day for the next one.
+            StartUpdateChecks(atLogin ? 5 * 60 * 1000 : 5000);
             openWait = ThreadPool.RegisterWaitForSingleObject(openRequest, (state, timedOut) =>
                 ui.BeginInvoke(new Action(OpenWindow)), null, Timeout.Infinite, false);
             if (!silent) ui.BeginInvoke(new Action(OpenWindow));
@@ -357,11 +362,22 @@ namespace PiYun
             menu.Items.Add(remoteItem);
             portItem = new ToolStripMenuItem("", null, (s, e) => ChangePort());
             menu.Items.Add(portItem);
+            var loginItem = new ToolStripMenuItem(L.T("login.menu"), null, (s, e) => ToggleLoginItem());
+            menu.Items.Add(loginItem);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(AppName + " " + UpdateCheck.Current, null, (s, e) => Open(ReleasesUrl));
+            updateItem = new ToolStripMenuItem(L.T("update.checkMenu"), null, (s, e) =>
+            {
+                if (updates.Available != null) OfferUpdate(updates.Available);
+                else CheckForUpdates();
+            });
+            menu.Items.Add(updateItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(L.T("menu.quit"), null, (s, e) => ExitThread());
             menu.Opening += (s, e) =>
             {
                 portItem.Text = L.T("port.menu", port);
+                loginItem.Checked = LoginItem.Enabled;
                 RefreshRemoteItems(menu);
                 UpdateSeen();
             };
@@ -496,6 +512,12 @@ namespace PiYun
             if (logPath != null) Process.Start("explorer.exe", "/select," + Quote(logPath));
         }
 
+        static void ToggleLoginItem()
+        {
+            try { LoginItem.Enabled = !LoginItem.Enabled; }
+            catch (Exception error) { Dialog.Show(L.T("login.failed"), error.Message, L.T("button.ok")); }
+        }
+
         // MARK: Remote access
 
         void ToggleRemoteAccess()
@@ -540,30 +562,48 @@ namespace PiYun
 
         // MARK: Updates
 
-        /// At start and once a day. The app does not replace itself (Windows
+        /// Soon after the start and once a day. The app does not replace itself (Windows
         /// keeps a running .exe locked): it downloads the new zip in the
         /// browser and says how to put it in place.
-        void StartUpdateChecks()
+        void StartUpdateChecks(int delay)
         {
-            updateTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+            updateTimer = new System.Windows.Forms.Timer { Interval = delay };
             updateTimer.Tick += async (s, e) =>
             {
                 updateTimer.Interval = 24 * 60 * 60 * 1000;
-                var update = await updates.Latest();
+                AvailableUpdate update;
+                try { update = await updates.Latest(); }
+                catch (Exception) { return; }  // Nobody asked: try again tomorrow.
                 if (update != null && !quitting) UpdateAvailable(update);
             };
             updateTimer.Start();
         }
 
+        /// The user asked, so this check answers in a dialog whatever it finds.
+        async void CheckForUpdates()
+        {
+            updateItem.Text = L.T("update.checking");
+            updateItem.Enabled = false;
+            var failed = false;
+            try { await updates.Latest(); }
+            catch (Exception) { failed = true; }
+            if (quitting) return;
+            updateItem.Enabled = true;
+            // The daily check may have found one meanwhile.
+            if (updates.Available != null)
+            {
+                UpdateAvailable(updates.Available);
+                UpdateSeen();
+                OfferUpdate(updates.Available);
+                return;
+            }
+            updateItem.Text = L.T("update.checkMenu");
+            if (failed) Dialog.Show(L.T("update.checkFailed"), L.T("update.tryLater"), L.T("button.ok"));
+            else Dialog.Show(L.T("update.upToDate", UpdateCheck.Current), "", L.T("button.ok"));
+        }
+
         void UpdateAvailable(AvailableUpdate update)
         {
-            var menu = tray.ContextMenuStrip;
-            if (updateItem == null)
-            {
-                updateItem = new ToolStripMenuItem("", null, (s, e) => OfferUpdate(updates.Available));
-                menu.Items.Insert(0, updateItem);
-                menu.Items.Insert(1, new ToolStripSeparator());
-            }
             updateItem.Text = L.T("update.downloadMenu", update.Version);
             WriteLog("[PI-YUN] PI-YUN " + update.Version + " is available");
             // A red dot on the tray icon, not a dialog: nothing interrupts.
@@ -627,7 +667,6 @@ namespace PiYun
 
         void OfferUpdate(AvailableUpdate update)
         {
-            if (update == null) return;
             var choice = Dialog.Show(L.T("update.title", update.Version), L.T("update.downloadDetail"),
                 L.T("update.download"), L.T("update.later"));
             if (choice == 0) Open(update.Url);
@@ -780,7 +819,7 @@ namespace PiYun
                 Font = new Font(form.Font.FontFamily, form.Font.Size * 1.2f, FontStyle.Bold),
                 Margin = new Padding(0, 0, 0, 8),
             });
-            layout.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) });
+            if (text != "") layout.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(440, 0) });
             form.Controls.Add(layout);
             return layout;
         }

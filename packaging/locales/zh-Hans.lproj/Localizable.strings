@@ -7,6 +7,9 @@
 "port.inUse.detail" = "PI-YUN 可能已在运行。";
 "port.inUse.open" = "在浏览器中打开";
 "port.menu" = "端口：%@…";
+"login.menu" = "登录时启动";
+"login.failed" = "PI-YUN 无法更改这项设置";
+"login.moveFirst" = "请先将 PI-YUN 移到“应用程序”文件夹，从那里打开它，再开启这一项。";
 "port.title" = "更改端口？";
 "port.detail" = "PI-YUN 会以新地址重启，正在运行的会话会停止。书签、已安装的网页应用，以及浏览器为 PI-YUN 保存的内容（例如主题）都属于旧地址，不会带过来。";
 "port.inUse.other" = "使用其他端口…";
@@ -19,6 +22,11 @@
 "error.showLog" = "显示日志";
 "error.serverStopped" = "服务器已停止（退出码 %@）。";
 "error.payloadMissing" = "App 文件不完整，请重新下载 PI-YUN。";
+"update.checkMenu" = "检查更新…";
+"update.checking" = "正在检查更新…";
+"update.upToDate" = "PI-YUN %@ 已是最新版本";
+"update.checkFailed" = "PI-YUN 无法检查更新";
+"update.tryLater" = "请稍后再试。";
 "update.menu" = "更新到 %@…";
 "update.title" = "PI-YUN %@ 已推出";
 "update.detail" = "更新会重启 PI-YUN，正在运行的会话将停止。";

@@ -168,6 +168,11 @@ interface Props {
    * waiting card sits in the transcript, so unlike `extensionUiOpen` it leaves the menus alone.
    */
   extensionUiWaiting?: boolean;
+  /**
+   * An extension asked something the person has not answered: a dialog, or what a run waits for.
+   * No message is steered or queued beside it. A panel a command opened (`/context`) asks nothing.
+   */
+  awaitsAnswer?: boolean;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
   onGetArgumentCompletions?: (name: string, prefix: string, signal: AbortSignal) => Promise<Array<{ value: string; label: string; description?: string }> | null>;
   onBuiltinCommand?: (message: string) => Promise<BuiltinSlashCommandResult>;
@@ -475,7 +480,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   slashCommands, slashCommandsLoading, onLoadSlashCommands, onGetArgumentCompletions,
-  extensionUiOpen = false, extensionUiWaiting = false,
+  extensionUiOpen = false, extensionUiWaiting = false, awaitsAnswer = false,
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
   onPromptWithStreamingBehavior,
@@ -1114,8 +1119,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     ? t(slashQuery ? "chat.match" : "chat.command")
     : t(slashQuery ? "chat.matches" : "chat.commands", { count: filteredSlashCommands.length });
   const hasInputText = Boolean(value.trim());
-  const canQueueStreamingMessage = hasInputText || attachedImages.length > 0 || attachedReferences.length > 0;
+  const holdsMessages = isStreaming && awaitsAnswer;
+  const canQueueStreamingMessage = !holdsMessages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
   const stackedComposer = stacksComposerLayout(compact, isMobile, isStreaming);
+  // The submit row stays visible when a phone folds its controls for the keyboard.
+  const stopInRunRow = isMobile && isStreaming && !compact;
   // Warn when images are attached but the selected model is known not to accept
   // image input (#584), including a resolved default. Unknown models stay silent.
   const showImageUnsupportedWarning = (
@@ -1535,7 +1543,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     onPromptWithStreamingBehavior,
     onSteer,
     onFollowUp,
-  }), [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
+    awaitsAnswer: holdsMessages,
+  }), [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, holdsMessages, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
 
   const getNextSlashIndex = useCallback((direction: "up" | "down" | "left" | "right") => {
     const lastIndex = displayedSlashCommands.length - 1;
@@ -1939,12 +1948,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       disabled={aborting}
       aria-busy={aborting || undefined}
       title={t("chat.stopAgent")}
-      aria-label={t("chat.stopAgent")}
+      aria-label={t(stopInRunRow ? "chat.stop" : "chat.stopAgent")}
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" />
       </svg>
-      {t("chat.stop")}
+      {!stopInRunRow && t("chat.stop")}
     </button>
   ) : null;
   const sendButton = (
@@ -1981,6 +1990,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const submissionControls = (
     isStreaming && !bashMode ? (
       <div className="chat-composer-run-actions">
+        {stopInRunRow && stopButton}
         {onSideChat && (
           <button type="button" className="chat-composer-run-button chat-composer-side-chat" onClick={sendToSideChat} disabled={!value.trim() || attachedImages.length > 0}
             title={t("chat.sideChatHint")} aria-label={t("chat.sideChat")}
@@ -1994,7 +2004,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             className="chat-composer-run-button"
             onClick={() => sendQueued("steer")}
             disabled={!canQueueStreamingMessage}
-            title={t("chat.steerHint")}
+            title={t(holdsMessages ? "chat.waitingForAnswer" : "chat.steerHint")}
             aria-label={t("chat.steer")}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2009,7 +2019,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             className="chat-composer-run-button"
             onClick={() => sendQueued("followup")}
             disabled={!canQueueStreamingMessage}
-            title={`${t("chat.followUpHint")} (${followUpNeedsModifier ? "Ctrl/Cmd+" : ""}Alt/Option+Enter)`}
+            title={holdsMessages ? t("chat.waitingForAnswer") : `${t("chat.followUpHint")} (${followUpNeedsModifier ? "Ctrl/Cmd+" : ""}Alt/Option+Enter)`}
             aria-label={t("chat.followUp")}
             aria-keyshortcuts={followUpNeedsModifier ? "Control+Alt+Enter Meta+Alt+Enter" : "Alt+Enter"}
           >
@@ -2020,12 +2030,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           </button>
         )}
         {stopCompactionButton}
-        {stopButton}
+        {!stopInRunRow && stopButton}
       </div>
     ) : (stopCompactionButton || stopButton) ? (
       <div className="chat-composer-run-actions">
+        {stopInRunRow && stopButton}
         {stopCompactionButton}
-        {stopButton}
+        {!stopInRunRow && stopButton}
         {sendButton}
       </div>
     ) : (
@@ -2833,6 +2844,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             placeholder={
               isCompacting
                 ? t("chat.compactingPlaceholder")
+                : holdsMessages ? t("chat.waitingForAnswer")
                 : isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
@@ -3212,7 +3224,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           </div>
 
         </div>
-        <div className="chat-composer-submit">{submissionControls}</div>
+        <div className="chat-composer-submit" data-run-row={stopInRunRow || undefined}>{submissionControls}</div>
         </div>}
         </div>
       </div>

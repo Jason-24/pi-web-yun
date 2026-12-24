@@ -24,10 +24,14 @@ import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkChatBidi } from "./chat-bidi.mjs";
 import { checkComposerFastTyping, checkComposerFocus } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
+import { checkFoldsFromAnywhere } from "./fold-in-place.mjs";
+import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
+import { checkLongCards, longCardsEntries } from "./long-cards.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
+import { checkProviderKey } from "./provider-key.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
 import { checkFilesPlacement, checkPanelSizes, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
@@ -70,6 +74,7 @@ const COMPACTED = "00000000-0000-4000-8000-000000000003";
 const APPEND = "00000000-0000-4000-8000-000000000004";
 const CODE_BACKGROUND = "00000000-0000-4000-8000-000000000002";
 const SHAPE = "00000000-0000-4000-8000-000000000007";
+const LONG_CARDS = "00000000-0000-4000-8000-000000000008";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
 const shapeAnswer = (i) => `E2E shape answer ${String(i).padStart(3, "0")}`;
 const ids = (start, end) => Array.from({ length: end - start }, (_, i) => `e${start + i}`);
@@ -141,6 +146,7 @@ try {
     shapeMessage("assistant", [{ type: "text", text: shapeAnswer(i) }]);
   }
   writeSession(SHAPE, shapeEntries);
+  writeSession(LONG_CARDS, longCardsEntries(timestamp));
   writeSession(BRANCH, [
     message("root", null, "user", "Branch root"),
     message("old", "root", "assistant", "Inactive branch answer"),
@@ -160,8 +166,8 @@ try {
     message("answer", "result", "assistant", [
       { type: "thinking", thinking: "" },
       { type: "thinking", thinking: "E2E follow-up reasoning\nFollow-up thinking details." },
-      { type: "text", text: "E2E process note" },
-      { type: "thinking", thinking: "E2E final reasoning\nFinal thinking details." },
+      { type: "text", text: "E2E process note\n\n```text\n" + "E2E long fence line\n".repeat(100) + "```" },
+      { type: "thinking", thinking: "E2E final reasoning\nFinal thinking details." + "\nOne more line of it.".repeat(100) },
       { type: "text", text:
         "E2E final answer\n```js\nconsole.log('E2E code');\n```\n\n"
         + "| Kind | " + "Long headings should wrap without stretching the table. ".repeat(8) + " |\n| --- | --- |\n"
@@ -272,7 +278,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, SHAPE, BRANCH, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, SHAPE, LONG_CARDS, BRANCH, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id, missingCwdFork.worktreeId, missingCwdFork.repoChatId, ...missingCwdNewSession.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -552,6 +558,10 @@ try {
     }
     await page.screenshot({ path: join(artifacts, `history-${viewport.width}.png`) });
 
+    if (viewport.width > 600) {
+      await checkMinimapPreviewOpensAtReadingTurn(page, { url: `${base}/?session=${SHAPE}`, lastAnswer: shapeAnswer(39) });
+    }
+
     // A landing in a window wider than the loaded messages, after a re-read,
     // on a session whose page starts inside a turn: the leading segment is a
     // Process details group that the landing rebuilds under its user anchor.
@@ -579,12 +589,31 @@ try {
         }
         assert.ok(await page.locator(".transcript-rows > *").count() > rowsBeforePaging * 2,
           "Two older pages must widen the rendered window");
-        // A `!` command ends a run and the history is read again: the loaded
-        // messages fall back to one page while the window keeps its wider size.
-        const reread = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${SHAPE}`);
-        await page.locator(".chat-input-textarea").fill("!echo e2e");
-        await page.locator(".chat-input-textarea").press("Control+Enter");
-        await reread;
+        // A `!` command ends a run and the history is read again. Under a reader
+        // who scrolled up the older pages stay, and their row with them.
+        const rereadAfter = async (command) => {
+          const reread = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${SHAPE}`);
+          await page.locator(".chat-input-textarea").fill(command);
+          await page.locator(".chat-input-textarea").press("Control+Enter");
+          await reread;
+        };
+        const place = () => page.locator(".transcript-rows").evaluate((rows) => {
+          const top = rows.closest(".scrollbar-subtle").getBoundingClientRect().top;
+          const row = Array.from(rows.children).find((child) => child.dataset.entryId && child.getBoundingClientRect().bottom > top + 1);
+          return { entry: row?.dataset.entryId, offset: row && Math.round(row.getBoundingClientRect().top - top) };
+        });
+        const placeBefore = await place();
+        await rereadAfter("!echo e2e");
+        await page.waitForTimeout(300);
+        assert.deepEqual(await place(), placeBefore, "A run's end must leave a reader who scrolled up where they are");
+        // At the end the loaded messages fall back to one page, while the window
+        // keeps its wider size.
+        await page.locator(".transcript-rows").evaluate((rows) => new Promise((resolve) => {
+          const container = rows.closest(".scrollbar-subtle");
+          container.addEventListener("scroll", resolve, { once: true });
+          container.scrollTop = container.scrollHeight;
+        }));
+        await rereadAfter("!echo e2e again");
         await page.waitForFunction((rows) => document.querySelectorAll(".transcript-rows > *").length <= rows + 2, rowsBeforePaging);
         // The loaded page starts with a Process details group (no entry id) and
         // then the turn's answer row.
@@ -715,6 +744,13 @@ try {
     assert.ok(processText.indexOf("E2E process note") < processText.indexOf("E2E final reasoning"));
     assert.equal(processText.split("E2E final reasoning").length - 1, 1);
     assert.ok(!(await finalMessage.last().innerText()).includes("E2E final reasoning"));
+    await checkFoldsFromAnywhere(page, thinking.last(), { block: "[data-thinking]", what: "long thinking" });
+    // The only fence in there; its text is gone once folded.
+    const longFence = page.locator("[data-process-details] .markdown-code-block");
+    await checkFoldsFromAnywhere(page, longFence.locator(".markdown-code-fold"), { block: ".markdown-code-block", what: "a long code block" });
+    await checkLongCards(page, { url: `${base}/?session=${LONG_CARDS}` });
+    await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /^Process details/ }).click();
     await page.getByText("echo E2E tool output", { exact: true }).waitFor();
     await page.getByRole("button", { name: /bash.*echo E2E tool output/ }).click();
     await page.getByText("E2E tool output", { exact: true }).waitFor();
@@ -848,6 +884,7 @@ try {
       await page.setViewportSize(viewport);
       console.log("PASS: inline file browser placement preserves the explorer and search");
       await checkModelDiscovery(page);
+      await checkProviderKey(page);
     }
     await checkModelContext(page);
     await checkModelOrder(page);
@@ -864,6 +901,8 @@ try {
     context = undefined;
     page = undefined;
   }
+  // One session more would push the ones below out of the sidebar's first rows.
+  await deleteSession(LONG_CARDS);
   // Last, in its own context and tabs, so the checks above run as before. It
   // restores the sidebar state (pins, archive) and deletes the fork it makes.
   await checkSessionNavigation({

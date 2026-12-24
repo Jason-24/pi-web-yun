@@ -283,7 +283,8 @@ export async function checkArchiveWorkspace({ browser, base, artifacts }) {
     holdDelete = false;
     releaseDelete();
     await clearConfirmation.waitFor({ state: "detached" });
-    await footer.getByText("1", { exact: true }).waitFor();
+    // The phone drawer is closed while the archive pane is in use.
+    await footer.getByText("1", { exact: true }).waitFor({ state: "attached" });
     assert.equal(sessions.some(session => [bulkA.id, bulkB.id, bulkChild.id].includes(session.id)), false);
     assert.ok(sessions.some(session => session.id === live.id), "unarchived conversations remain untouched");
     assert.ok(sessions.some(session => session.id === newlyArchived.id), "a new archive is outside the confirmed snapshot");
@@ -292,9 +293,10 @@ export async function checkArchiveWorkspace({ browser, base, artifacts }) {
     await clearButton.click();
     await clearConfirmation.getByText("永久删除全部 1 个归档会话？", { exact: true }).waitFor();
     await clearConfirmation.getByRole("button", { name: "清空归档", exact: true }).click();
-    await footer.getByText("0", { exact: true }).waitFor();
     await pane.getByText("没有已归档的会话", { exact: true }).waitFor();
     assert.equal(await clearButton.isDisabled(), true);
+    await page.locator(".workspace-sidebar-toggle").click();
+    await footer.getByText("0", { exact: true }).waitFor();
     assert.equal(commands.some(type => type === "prompt" || type === "abort"), false);
     assert.deepEqual(errors, []);
     console.log("PASS: archive navigation/search/restore, single and batch deletion, Cancel/Escape, failure/retry, running-family refusal, confirmed-id snapshot, family cleanup, unarchived protection, duplicate-submit guard, selected-session preservation, mobile/dark; no prompt/abort or browser errors.");

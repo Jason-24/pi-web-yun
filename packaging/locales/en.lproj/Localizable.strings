@@ -7,6 +7,9 @@
 "port.inUse.detail" = "PI-YUN may already be running.";
 "port.inUse.open" = "Open in Browser";
 "port.menu" = "Port: %@…";
+"login.menu" = "Start at Login";
+"login.failed" = "PI-YUN could not change this setting";
+"login.moveFirst" = "Move PI-YUN to the Applications folder and open it from there, then turn this on.";
 "port.title" = "Change the port?";
 "port.detail" = "PI-YUN restarts at the new address and running sessions stop. Bookmarks, an installed web app and what the browser keeps for PI-YUN, such as the theme, stay with the old address.";
 "port.inUse.other" = "Use Another Port…";
@@ -19,6 +22,11 @@
 "error.showLog" = "Show Log";
 "error.serverStopped" = "The server stopped (exit code %@).";
 "error.payloadMissing" = "The app's files are incomplete. Download PI-YUN again.";
+"update.checkMenu" = "Check for Updates…";
+"update.checking" = "Checking for Updates…";
+"update.upToDate" = "PI-YUN %@ is the latest version";
+"update.checkFailed" = "PI-YUN could not check for updates";
+"update.tryLater" = "Try again later.";
 "update.menu" = "Update to %@…";
 "update.title" = "PI-YUN %@ is available";
 "update.detail" = "Updating restarts PI-YUN. Running sessions stop.";

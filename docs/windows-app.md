@@ -31,6 +31,7 @@ pi runs commands through Bash, which Windows does not have. Either install [Git 
 - Set `PI_WEB_NO_OPEN=1` before starting PI-YUN to run the server with only the tray icon.
 - If its port is already taken, most often by a PI-YUN started with `npx` or `pi-yun`, the app offers to open what runs there or to use another port.
 - **Port: 30141…** in the tray icon's menu changes the port. PI-YUN restarts at the new address; bookmarks, an installed web app (PWA) and what the browser keeps for PI-YUN, such as the theme, stay with the old one.
+- **Start at Login** in the tray icon's menu starts PI-YUN each time you sign in to Windows, with the window hidden. Click the icon to open it. Task Manager lists it under Startup apps, where you can turn it off too. After a restart, PI-YUN answers only once you have signed in.
 - Menus follow the Windows display language: English, Simplified and Traditional Chinese, Korean and Russian.
 
 PI-YUN for Windows reads and writes the same `%USERPROFILE%\.pi\agent` as the `pi` CLI and the npm version of PI-YUN: sessions, settings, models and plugins are shared. The app's own Node.js comes last in the `PATH` its commands see: a Node.js you installed stays the one your projects use.
@@ -43,7 +44,9 @@ Anyone on that network who has the password can run commands on this PC, and the
 
 ## Updates
 
-When a new version is released, a red dot appears on the tray icon, and its menu shows **Download PI-YUN <version>…**. The dot goes once you open the menu; the item stays until you update. Downloading opens the new zip in your browser. Then quit PI-YUN and extract the zip over your PI-YUN folder: Windows keeps a running app's files locked, so the app does not replace itself.
+When a new version is released, a red dot appears on the tray icon, and **Check for Updates…** in its menu becomes **Download PI-YUN <version>…**. The dot goes once you open the menu; the item stays until you update. Downloading opens the new zip in your browser. Then quit PI-YUN and extract the zip over your PI-YUN folder: Windows keeps a running app's files locked, so the app does not replace itself.
+
+PI-YUN looks for a new version when it starts and once a day; **Check for Updates…** looks right away. The version above it opens the [releases page](https://github.com/Jason-24/pi-web-yun/releases), with what changed in each version.
 
 ## Files
 
@@ -56,7 +59,7 @@ When a new version is released, a red dot appears on the tray icon, and its menu
 | `%LOCALAPPDATA%\PI-YUN\Logs\server.log` | Server log (tray icon → Show Server Log). A custom port uses `server-<port>.log`. |
 | `%USERPROFILE%\.pi\agent\` | pi's data, shared with the CLI |
 
-To uninstall, quit PI-YUN and delete the `PI-YUN` folder (Shift+Delete skips the Recycle Bin and is much faster for its thousands of files), `%LOCALAPPDATA%\PI-YUN` and the registry key `HKEY_CURRENT_USER\Software\PI-YUN`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
+To uninstall, turn off **Start at Login** if you use it, then quit PI-YUN and delete the `PI-YUN` folder (Shift+Delete skips the Recycle Bin and is much faster for its thousands of files), `%LOCALAPPDATA%\PI-YUN` and the registry key `HKEY_CURRENT_USER\Software\PI-YUN`. Leave `%USERPROFILE%\.pi\agent` unless you want to remove pi's data too.
 
 ## Building It
 

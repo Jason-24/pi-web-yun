@@ -157,7 +157,9 @@
 }
 .workspace-shell .chat-composer-options > div { flex-wrap: wrap; }
 .workspace-shell .chat-composer-control { padding-left: 9px !important; padding-right: 9px !important; }
-.workspace-shell .chat-composer-submit { flex: 0 0 auto; margin-left: auto; }
+.workspace-shell .chat-composer-submit { flex: 0 0 auto; margin-left: auto; max-width: 100%; }
+.workspace-shell .chat-composer-submit[data-run-row] { flex-basis: 100%; container-type: inline-size; }
+.chat-composer-submit[data-run-row] .chat-composer-stop:first-child { width: 44px; margin-inline-end: auto; }
 .workspace-shell .chat-composer-send {
   width: 34px !important; height: 34px !important; padding: 0 !important;
   border-radius: 50% !important; box-shadow: none !important;
@@ -545,7 +547,7 @@
     gap: 8px;
   }
   .workspace-location[data-view="chat"] > strong { font-size: 14px; }
-  .workspace-shell .chat-transcript-scroll { padding-top: 28px; }
+  .workspace-shell .chat-transcript-scroll { --transcript-padding-top: 28px; padding-top: var(--transcript-padding-top); }
   .workspace-shell .chat-transcript-gutter { padding-inline: 24px !important; }
   .workspace-shell .chat-input-shell {
     padding-left: 60px !important; /* 24px reading gutter + 36px minimap */
@@ -563,7 +565,7 @@
   .workspace-shell .chat-input-controls { flex-basis: 0; }
 }
 @media (max-width: 640px) {
-  .workspace-shell .chat-transcript-scroll { padding-top: 20px; }
+  .workspace-shell .chat-transcript-scroll { --transcript-padding-top: 20px; padding-top: var(--transcript-padding-top); }
   .workspace-shell .user-message { margin-bottom: 24px !important; }
   .workspace-shell .chat-composer-card { border-radius: 20px; }
 }

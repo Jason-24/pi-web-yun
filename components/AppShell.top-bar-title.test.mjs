@@ -26,3 +26,16 @@ test("a long title is the row's own cut, and an emoji is never left in half", ()
   assert.equal(emojiTitle, `${"a".repeat(49)}\u{1F680}`);
   assert.equal(emojiTitle.isWellFormed(), true);
 });
+
+test("a narrow workspace keeps the desktop actions and usage outside the shrinking title", async () => {
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.top-bar-actions \{\s*container-type: inline-size;/);
+  assert.match(css, /@container \(max-width: 879px\) \{\s*\.top-bar-label \{\s*display: none;/);
+  assert.match(source, /className="workspace-chat-header top-bar-actions"/);
+  assert.match(source, /className=\{mobileBanner \? undefined : "top-bar-label"\}/);
+  const header = source.slice(source.indexOf("ref={topBarRef}"), source.indexOf("ref={workspaceContentRef}"));
+  assert.match(header, /renderMainFileToggle\(false\)/);
+  assert.doesNotMatch(header, /<BranchNavigator|renderSessionStatsButton\(false\)/);
+  assert.match(source, /<BranchNavigator embedded/);
+  assert.match(source, /sessionStatsControl=\{!isMobile \? renderSessionStatsButton\(false\)/);
+});

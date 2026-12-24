@@ -51,6 +51,56 @@ namespace PiYun
         }
     }
 
+    /// Start at Login: this app in the user's Run key. Task Manager and
+    /// Settings list it, and turn it off in a key of their own
+    /// (StartupApproved, an odd first byte), so the menu reads both.
+    static class LoginItem
+    {
+        /// How Windows starts the app then: it opens no page.
+        public const string Argument = "--login";
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+        static string Command { get { return "\"" + Application.ExecutablePath + "\" " + Argument; } }
+
+        public static bool Enabled
+        {
+            get
+            {
+                var approved = Read(ApprovedKey) as byte[];
+                return Read(RunKey) != null && (approved == null || approved.Length == 0 || approved[0] % 2 == 0);
+            }
+            set
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(ApprovedKey)) key.DeleteValue(TrayApp.AppName, false);
+                using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (value) key.SetValue(TrayApp.AppName, Command);
+                    else key.DeleteValue(TrayApp.AppName, false);
+                }
+            }
+        }
+
+        /// The folder may have moved, or a new version run from another one:
+        /// the copy the user opened last is the one that starts.
+        public static void Refresh()
+        {
+            try
+            {
+                var current = Read(RunKey);
+                if (current == null || Equals(current, Command)) return;
+                using (var key = Registry.CurrentUser.CreateSubKey(RunKey)) key.SetValue(TrayApp.AppName, Command);
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { }
+        }
+
+        static object Read(string path)
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(path))
+                return key == null ? null : key.GetValue(TrayApp.AppName);
+        }
+    }
+
     /// The port the server listens on: the one chosen in the tray menu, else
     /// PORT from the app's environment, else 30141.
     static class Port
@@ -204,8 +254,7 @@ namespace PiYun
     }
 
     /// The latest published release (a draft is not one) of the repository,
-    /// when it is newer than this app and has this app's zip:
-    /// PI-YUN-windows-<arch>.zip.
+    /// and this app's zip in it: PI-YUN-windows-<arch>.zip.
     sealed class UpdateCheck
     {
         /// Set PI_WEB_UPDATE_URL to try it against a local copy of the feed.
@@ -248,28 +297,23 @@ namespace PiYun
             }
         }
 
-        /// Null when there is none, or the feed cannot be read now.
+        /// Null when the latest release is not newer than this app. Throws
+        /// when that cannot be told: offline, rate-limited, a feed in another
+        /// shape, or a newer release without this app's zip.
         public async Task<AvailableUpdate> Latest()
         {
-            try
-            {
-                var json = await Http.GetStringAsync(feed);
-                Release release;
-                using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
-                    release = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(stream);
-                var version = (release.Tag ?? "").TrimStart('v');
-                if (!IsNewer(version, Current)) return null;
-                var name = "PI-YUN-windows-" + Arch + ".zip";
-                var asset = (release.Assets ?? new Asset[0]).FirstOrDefault(a => a.Name == name);
-                if (asset == null || asset.Url == null) return null;
-                Available = new AvailableUpdate { Version = version, Url = asset.Url };
-                return Available;
-            }
-            catch (Exception)
-            {
-                // Offline, rate-limited, or a feed in another shape: try again tomorrow.
-                return null;
-            }
+            var json = await Http.GetStringAsync(feed);
+            Release release;
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(json)))
+                release = (Release)new DataContractJsonSerializer(typeof(Release)).ReadObject(stream);
+            if (release.Tag == null) throw new InvalidDataException("no tag_name in the feed");
+            var version = release.Tag.TrimStart('v');
+            if (!IsNewer(version, Current)) return null;
+            var name = "PI-YUN-windows-" + Arch + ".zip";
+            var asset = (release.Assets ?? new Asset[0]).FirstOrDefault(a => a.Name == name);
+            if (asset == null || asset.Url == null) throw new InvalidDataException("no " + name + " in " + release.Tag);
+            Available = new AvailableUpdate { Version = version, Url = asset.Url };
+            return Available;
         }
 
         public static bool IsNewer(string candidate, string current)

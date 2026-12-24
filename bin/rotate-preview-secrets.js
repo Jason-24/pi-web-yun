@@ -1,21 +1,10 @@
 "use strict";
 
-// The published npm tarball ships the build's preview-mode secrets in
-// `.next/server/preview-props.json` (Next 16.4+) and/or the `preview` block
-// of `.next/prerender-manifest.json`. One of them,
-// `previewModeId`, is the value Next compares against the `x-prerender-revalidate`
-// request header: when they match, Next treats the request as an on-demand
-// revalidation and skips middleware/proxy entirely (see next-server.js
-// `runMiddleware`). Because the value is baked into every published version, an
-// attacker who reads the tarball can send that header and bypass `proxy.ts` —
-// the central password gate and the Host/Origin/Fetch-Metadata checks.
-//
-// `next start` reads these secrets from these files (there is no runtime env
-// override) and never regenerates them, so we rewrite the three preview secrets
-// with fresh random values before launching Next. That makes the published
-// values useless and unique per launch. Done at startup rather than in a
-// postinstall hook so it runs on the guaranteed launch path and cannot be
-// skipped with `--ignore-scripts`.
+// Next skips proxy for on-demand revalidation. A published previewModeId
+// would therefore defeat PI-YUN's password and request-origin checks.
+// Since Next 16.4, NextServer.getPreviewProps() loads the server copy.
+// Replace both copies with the same secrets before spawning Next on every
+// launch, including installs that skipped npm lifecycle scripts.
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const crypto = require("crypto");
@@ -36,86 +25,85 @@ function freshPreviewSecrets() {
   };
 }
 
-/**
- * Rewrite the preview-mode secrets in either Next.js manifest layout with the
- * same fresh random values. Never throws: returns a status the caller can surface so a
- * read-only install (where the rewrite cannot happen) is visible rather than a
- * silent bypass.
- *
- * @param {string} nextDir absolute path to the package's `.next` directory
- * @returns {{ ok: boolean, reason?: string, error?: Error }}
- */
-function rotatePreviewSecrets(nextDir) {
-  const targets = [];
-  for (const file of [PREVIEW_PROPS, PRERENDER_MANIFEST]) {
-    let manifest;
-    try {
-      manifest = JSON.parse(fs.readFileSync(path.join(nextDir, file), "utf8"));
-    } catch (error) {
-      if (error && error.code === "ENOENT") continue;
-      return { ok: false, reason: "unreadable", error };
-    }
-    const isSeparate = file === PREVIEW_PROPS;
-    // Newer prerender manifests can omit preview entirely; the separate file
-    // remains authoritative. Never fall back from a malformed separate file.
-    if (!isSeparate && manifest && typeof manifest === "object"
-      && !Array.isArray(manifest) && !("preview" in manifest) && targets.length) continue;
-    const preview = isSeparate ? manifest : manifest?.preview;
-    if (!preview || typeof preview !== "object" || Array.isArray(preview)
-      || !["previewModeId", "previewModeSigningKey", "previewModeEncryptionKey"]
-        .every((key) => typeof preview[key] === "string")) {
-      return { ok: false, reason: "unexpected-shape" };
-    }
-    targets.push({ file, manifest, isSeparate });
-  }
-  if (!targets.length) return { ok: false, reason: "missing" };
-  const secrets = freshPreviewSecrets();
+function hasPreviewSecrets(value) {
+  return ["previewModeId", "previewModeSigningKey", "previewModeEncryptionKey"]
+    .every((key) => typeof value?.[key] === "string" && value[key].length > 0);
+}
 
-  // Write to a sibling temp file and rename so a concurrent `next start` never
-  // reads a half-written manifest.
-  for (const { file, manifest, isSeparate } of targets) {
-    const updated = isSeparate
-      ? { ...manifest, ...secrets }
-      : { ...manifest, preview: { ...manifest.preview, ...secrets } };
-    const manifestPath = path.join(nextDir, file);
-    const tempPath = `${manifestPath}.${process.pid}.tmp`;
-    try {
-      fs.writeFileSync(tempPath, JSON.stringify(updated));
-      fs.renameSync(tempPath, manifestPath);
-    } catch (error) {
+// Next must never see a partially written file. Keep the new secrets private
+// even when the original build files were world-readable.
+function replaceJson(file, value) {
+  const temp = `${file}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(value), { flag: "wx", mode: 0o600 });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    if (error.code !== "EEXIST") {
       try {
-        fs.rmSync(tempPath, { force: true });
+        fs.rmSync(temp, { force: true });
       } catch {
-        // Best effort: leaving a stray temp file is harmless.
+        // Best effort after a failed write.
       }
-      return { ok: false, reason: "unwritable", error };
     }
+    throw error;
+  }
+}
+
+function rotatePreviewSecrets(nextDir) {
+  let file;
+  let manifest;
+  let props;
+  try {
+    file = PRERENDER_MANIFEST;
+    manifest = JSON.parse(fs.readFileSync(path.join(nextDir, file), "utf8"));
+    if (!hasPreviewSecrets(manifest?.preview)) return { ok: false, reason: "unexpected-shape", file };
+    file = PREVIEW_PROPS;
+    props = JSON.parse(fs.readFileSync(path.join(nextDir, file), "utf8"));
+    if (!hasPreviewSecrets(props)) return { ok: false, reason: "unexpected-shape", file };
+  } catch (error) {
+    return { ok: false, reason: error.code === "ENOENT" ? "missing" : "unreadable", file };
   }
 
+  const secrets = freshPreviewSecrets();
+  try {
+    // Replace the runtime copy first. A failure on either file stops this
+    // launch. The next attempt replaces both copies again.
+    file = PREVIEW_PROPS;
+    replaceJson(path.join(nextDir, file), { ...props, ...secrets });
+    file = PRERENDER_MANIFEST;
+    manifest.preview = { ...manifest.preview, ...secrets };
+    replaceJson(path.join(nextDir, file), manifest);
+  } catch {
+    return { ok: false, reason: "unwritable", file };
+  }
   return { ok: true };
 }
 
-function getRotationWarning(reason) {
-  const detail =
-    reason === "unwritable"
-      ? "the install directory is not writable"
-      : reason === "missing"
-        ? "its preview manifests are missing"
-        : reason === "unreadable"
-          ? "a preview manifest could not be read"
-          : "a preview manifest has an unexpected format";
-  return [
-    `Warning: could not rotate pi-yun's preview-mode secrets because ${detail}.`,
-    "This instance may keep the published preview id, so a client that knows it can",
-    "bypass the proxy's authentication and Host/Origin checks via the",
-    "x-prerender-revalidate header. Run from a writable install, or restrict",
-    "network access to this instance.",
-  ].join("\n");
+function preparePreviewSecrets(nextDir) {
+  const { ok, reason, file } = rotatePreviewSecrets(nextDir);
+  if (ok) return true;
+
+  const detail = {
+    missing: "is missing",
+    unreadable: "could not be read",
+    "unexpected-shape": "has an unexpected format",
+    unwritable: "could not be replaced",
+  }[reason];
+  console.error(
+    `Cannot start pi-yun safely. ${path.join(".next", file)} ${detail}. ` +
+    "Run from a complete installation in a writable directory.",
+  );
+  process.exitCode = 1;
+  return false;
 }
+
+// npm start and start:lan run this directly before invoking Next. An npm
+// prestart hook would be skipped with --ignore-scripts.
+if (require.main === module) preparePreviewSecrets(path.join(__dirname, "..", ".next"));
 
 module.exports = {
   PRERENDER_MANIFEST,
   PREVIEW_PROPS,
   rotatePreviewSecrets,
-  getRotationWarning,
+  preparePreviewSecrets,
 };

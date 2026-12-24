@@ -7,6 +7,9 @@
 "port.inUse.detail" = "PI-YUN 可能已在執行。";
 "port.inUse.open" = "在瀏覽器中打開";
 "port.menu" = "連接埠：%@…";
+"login.menu" = "登入時啟動";
+"login.failed" = "PI-YUN 無法更改這項設定";
+"login.moveFirst" = "請先將 PI-YUN 移到「應用程式」檔案夾，從那裡打開它，再開啟這一項。";
 "port.title" = "更改連接埠？";
 "port.detail" = "PI-YUN 會以新位址重新啟動，正在執行的工作階段會停止。書籤、已安裝的網頁應用程式，以及瀏覽器為 PI-YUN 儲存的內容（例如主題）都屬於舊位址，不會帶過來。";
 "port.inUse.other" = "使用其他連接埠…";
@@ -19,6 +22,11 @@
 "error.showLog" = "顯示記錄";
 "error.serverStopped" = "伺服器已停止（結束代碼 %@）。";
 "error.payloadMissing" = "App 檔案不完整，請重新下載 PI-YUN。";
+"update.checkMenu" = "檢查更新…";
+"update.checking" = "正在檢查更新…";
+"update.upToDate" = "PI-YUN %@ 已是最新版本";
+"update.checkFailed" = "PI-YUN 無法檢查更新";
+"update.tryLater" = "請稍後再試。";
 "update.menu" = "更新到 %@…";
 "update.title" = "PI-YUN %@ 已推出";
 "update.detail" = "更新會重新啟動 PI-YUN，執行中的工作階段將停止。";

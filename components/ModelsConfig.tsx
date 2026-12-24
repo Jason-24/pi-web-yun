@@ -1851,7 +1851,6 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings }: {
       setApiKey("");
       if (llama) {
         setServerUrl("");
-        enabledModels.refresh();
         if (!d.catalog?.completed) setError(t(d.catalog?.reason === "offline" ? "models.catalogOffline" : "models.catalogUnreachable"));
       }
       setSavedOk(true);
@@ -2353,6 +2352,14 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   }, []);
   useEffect(() => () => { authRequest.current?.abort(); authRequest.current = null; }, []);
 
+  // A key or a sign-in decides which providers have models, so the switches are read again too.
+  const { refresh: refreshEnabledModels } = enabledModels;
+  const refreshAfterAuthChange = useCallback(() => {
+    void refreshAuthProviders();
+    refreshEnabledModels();
+    setDefaultModelRevision((value) => value + 1);
+  }, [refreshAuthProviders, refreshEnabledModels]);
+
   useEffect(() => {
     fetch("/api/models-config")
       .then((r) => readJsonOrThrow<ModelsJson>(r))
@@ -2779,12 +2786,6 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     const label = providerBadgeLabel(enabledModels.view, providerId);
     return label ? <span className="models-sidebar-badge">{label}</span> : null;
   };
-  const refreshEnabledModels = enabledModels.refresh;
-  const handleAuthChanged = useCallback(() => {
-    void refreshAuthProviders();
-    refreshEnabledModels();
-    setDefaultModelRevision((value) => value + 1);
-  }, [refreshAuthProviders, refreshEnabledModels]);
 
   const activeOAuth = oauthProviders.filter((p) => p.loggedIn);
   // An unresolved stored key still owns its provider, so it is listed with the configured ones.
@@ -2797,12 +2798,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (selection.type === "oauth") {
       const p = oauthProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <OAuthDetail key={p.id} provider={p} onRefresh={handleAuthChanged} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <OAuthDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "apikey") {
       const p = apiKeyProviders.find((p) => p.id === selection.providerId);
       if (!p) return null;
-      return <ApiKeyDetail key={p.id} provider={p} onRefresh={handleAuthChanged} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
+      return <ApiKeyDetail key={p.id} provider={p} onRefresh={refreshAfterAuthChange} enabledModels={enabledModels} contextSettings={contextSettings(p.id)} />;
     }
     if (selection.type === "provider") {
       const provider = config.providers?.[selection.name];
@@ -3102,7 +3103,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
           <ConfigButton
             variant="primary"
             onClick={handleSave}
-            disabled={saving || (showSaved && !dirty) || loadError !== null}
+            disabled={saving || !dirty || loadError !== null}
             className={showSaved ? "is-success" : undefined}
           >
             {showSaved && (

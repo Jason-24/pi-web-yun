@@ -509,7 +509,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     const observer = new ResizeObserver(() => setPreviewHeight(previewBox.offsetHeight));
     observer.observe(previewBox);
     return () => observer.disconnect();
-  }, [allNodes, minimapHovered, nearestNodeIndex]);
+  }, [minimapHovered, previewNode?.index]);
 
   if (!visible) return null;
 
@@ -608,7 +608,7 @@ export const ChatMinimap = memo(function ChatMinimap({
           <ChatMinimapTurnsList
             nodes={previewNode ? [previewNode] : []}
             turnsBefore={turnsBefore}
-            activeIndex={nearestNodeIndex}
+            activeIndex={nearestNodeIndex ?? activeIndex}
             // The chat's top sentinel pages the older history in.
             onEarlier={() => scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" })}
             onSelectTurn={(node) => scrollToNode(node, "smooth")}

@@ -12,7 +12,7 @@ test("AppShell also lazy-loads PI-YUN archive and history panels", async () => {
     );
     assert.match(
       source,
-      new RegExp(`const ${name} = dynamic\\(\\(\\) => import\\("\\./${name}"\\)`),
+      new RegExp(`const ${name} = dynamic\\(\\(\\) => loadPagePart\\(\\(\\) => import\\("\\./${name}"\\)`),
       `${name} should be dynamically imported in AppShell`,
     );
   }

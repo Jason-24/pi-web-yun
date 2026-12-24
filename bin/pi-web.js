@@ -22,7 +22,7 @@ const { getNextNodeArgs } = require("./pi-web-node-args");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { ignoreClosedOutput, wireChildProcessLifecycle } = require("./process-lifecycle");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { rotatePreviewSecrets, getRotationWarning } = require("./rotate-preview-secrets");
+const { preparePreviewSecrets } = require("./rotate-preview-secrets");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { verifyNextBuild } = require("./verify-next-build");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -30,7 +30,7 @@ const { openWhenServing } = require("./browser-opener");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createRunRecordTracker, getOpenUrl, getRunDir } = require("./run-records");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { getPackageVersion, runCommand } = require("./pi-web-commands");
+const { checkStartPort, getPackageVersion, runCommand } = require("./pi-web-commands");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { formatReachableAddresses } = require("./network-addresses");
 
@@ -51,7 +51,12 @@ if (launchOptions.help) {
 }
 
 if (launchOptions.command === "start") {
-  startServer(launchOptions);
+  ignoreClosedOutput();
+  // A check that fails leaves the port to Next.js, as before it existed.
+  checkStartPort(launchOptions).catch(() => null).then((code) => {
+    if (code === null) startServer(launchOptions);
+    else exitWhenIdle(code);
+  });
 } else {
   runCommand(launchOptions).then(
     exitWhenIdle,
@@ -73,8 +78,6 @@ function exitWhenIdle(code) {
 }
 
 function startServer({ port, hostname, openBrowser }) {
-  ignoreClosedOutput();
-
   const pkgDir = path.join(__dirname, "..");
   const nextDir = path.join(pkgDir, ".next");
 
@@ -108,13 +111,8 @@ function startServer({ port, hostname, openBrowser }) {
     process.exit(1);
   }
 
-  // Replace the published preview-mode secrets in either Next.js manifest
-  // layout so the previewModeId baked into the tarball cannot skip the proxy
-  // (via the x-prerender-revalidate header). Must happen before `next start`.
-  const rotation = rotatePreviewSecrets(nextDir);
-  if (!rotation.ok) {
-    console.warn(getRotationWarning(rotation.reason));
-  }
+  // Fail closed even on loopback. Next caches these files at startup.
+  if (!preparePreviewSecrets(nextDir)) return;
 
   if (!loopbackHostnames.has(hostname)) {
     if (passwordEnabled) {
