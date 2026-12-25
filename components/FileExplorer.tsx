@@ -549,7 +549,7 @@ export function TreeNode({
     if (!loaded) return;
     if (open && !pendingLinkTarget) loadChildren(true);
     else setLoaded(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- react only to showHidden; the ref guard makes other deps a wrong re-run
   }, [showHidden]);
 
   // A folder opened from anywhere lists itself: mounted open (a restored set,
@@ -557,7 +557,7 @@ export function TreeNode({
   // menu's New folder.
   useEffect(() => {
     if (node.isDir && open && !loaded && !loading && !pendingLinkTarget) loadChildren();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- list only when open flips; the inner guards read the rest live
   }, [open]);
 
   // Re-fetch children when the tree refreshes (see listingOnRefresh).
@@ -566,7 +566,7 @@ export function TreeNode({
     const action = listingOnRefresh({ open, loaded, loading, failed: loadError !== null });
     if (action === "list") loadChildren(true);
     else if (action === "forget") setLoaded(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- react only to a new refreshToken; listingOnRefresh reads the rest live
   }, [refreshToken]);
 
   const handleClick = useCallback(() => {

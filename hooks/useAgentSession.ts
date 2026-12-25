@@ -2691,7 +2691,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setEarlierTurnCount(cached.turnsBefore);
     setError(null);
     setLoading(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restore runs once; it reads only stable setters and refs
   }, []);
 
   // Load session on mount
@@ -2752,7 +2752,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       cancelEventStreamGrace();
       closeEvents();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount/unmount only; reads refs live and must not re-run on their change
   }, []);
 
   useEffect(() => {
