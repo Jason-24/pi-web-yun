@@ -5,10 +5,6 @@ export const koLocale: LocalePlugin = {
   id: "ko",
   label: "한국어",
   messages: {
-    "subagent.refresh": "새로고침",
-    "subagent.viewer.starting": "시작하는 중…",
-    "subagent.viewer.error": "이 서브 에이전트를 불러올 수 없습니다",
-    "subagent.viewer.empty": "아직 메시지가 없습니다",
     "common.ok": "확인",
     "common.language": "언어",
     "common.models": "모델",
@@ -2198,7 +2194,6 @@ export const koLocale: LocalePlugin = {
     "settings.backToConversation": "대화로 돌아가기",
     "navigation.exportHistory": "HTML 내보내기",
     "history.unavailable": "이 대화의 기록을 불러올 수 없습니다.",
-    "history.empty": "이 대화에는 아직 메시지가 없습니다.",
     "history.loading": "대화 기록 불러오는 중…",
     "home.description": "새 작업을 시작하거나 이전 작업을 이어서 진행하세요.",
     "home.newTask": "새 작업",

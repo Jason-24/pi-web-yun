@@ -160,7 +160,7 @@ export function prepareUploadDestination(directory: string, uploadPath: string):
   return path.join(current, segments[segments.length - 1]);
 }
 
-function replaceableMode(destination: string, stat: fs.Stats): number {
+function replaceableMode(stat: fs.Stats): number {
   if (!stat.isFile() || stat.isSymbolicLink()) {
     throw new Error("Cannot replace a directory or symbolic link");
   }
@@ -175,7 +175,7 @@ function stagingDirectoryPrefix(destination: string): string {
 
 /** Keep the old entry intact until its complete replacement can be renamed over it. */
 export async function replaceFileContents(destination: string, bytes: Buffer): Promise<void> {
-  const mode = replaceableMode(destination, await fs.promises.lstat(destination));
+  const mode = replaceableMode(await fs.promises.lstat(destination));
   const stagingDirectory = await fs.promises.mkdtemp(stagingDirectoryPrefix(destination));
   const stagingFile = path.join(stagingDirectory, "upload");
   try {
@@ -183,7 +183,7 @@ export async function replaceFileContents(destination: string, bytes: Buffer): P
     await fs.promises.chmod(stagingFile, mode);
     // The destination may have changed since the multipart upload was inspected.
     // Check and rename synchronously so nothing runs between the two.
-    replaceableMode(destination, fs.lstatSync(destination));
+    replaceableMode(fs.lstatSync(destination));
     fs.renameSync(stagingFile, destination);
   } finally {
     await fs.promises.rm(stagingDirectory, { recursive: true, force: true });
@@ -199,13 +199,13 @@ export async function replaceFileContents(destination: string, bytes: Buffer): P
  * the server, while a save is at most a few MB.
  */
 export function replaceFileContentsSync(destination: string, bytes: Buffer, beforeRename?: () => void): void {
-  const mode = replaceableMode(destination, fs.lstatSync(destination));
+  const mode = replaceableMode(fs.lstatSync(destination));
   const stagingDirectory = fs.mkdtempSync(stagingDirectoryPrefix(destination));
   const stagingFile = path.join(stagingDirectory, "upload");
   try {
     fs.writeFileSync(stagingFile, bytes, { flag: "wx", mode });
     fs.chmodSync(stagingFile, mode);
-    replaceableMode(destination, fs.lstatSync(destination));
+    replaceableMode(fs.lstatSync(destination));
     beforeRename?.();
     fs.renameSync(stagingFile, destination);
   } finally {

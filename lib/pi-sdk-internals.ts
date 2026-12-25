@@ -66,9 +66,6 @@ export type McpOAuthCredentialStore = NonNullable<McpExtensionOptions["credentia
 /** One server's slice of the credential store. */
 export type McpOAuthServerStore = ReturnType<McpOAuthCredentialStore["forServer"]>;
 
-/** The sign-in store, including the refresh lock required since pi 1.5.1. */
-export type McpOAuthStateStore = Pick<McpOAuthServerStore, "load" | "save" | "withRefreshLock">;
-
 /** pi-mcp's `StdioTransportOptions`. */
 export interface StdioTransportOptions {
   command: string;

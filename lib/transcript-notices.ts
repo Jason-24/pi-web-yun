@@ -48,8 +48,6 @@ export function isNoticeSettingKey(value: unknown): value is NoticeSettingKey {
 /** The property a chat message carries its notices in; never part of pi's message. */
 export const TRANSCRIPT_NOTICES_KEY = "transcriptNotices";
 
-export type WithTranscriptNotices<T> = T & { [TRANSCRIPT_NOTICES_KEY]?: TranscriptNotice[] };
-
 /** The notices a chat message carries; empty for one without. */
 export function getTranscriptNotices(message: unknown): TranscriptNotice[] {
   if (typeof message !== "object" || message === null) return [];

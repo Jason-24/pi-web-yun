@@ -2,10 +2,6 @@ import type { LocalePlugin } from "../types";
 
 /** PI-YUN English messages; these keys define MessageKey. */
 export const enMessages = {
-    "subagent.refresh": "Refresh",
-    "subagent.viewer.starting": "Starting…",
-    "subagent.viewer.error": "Could not load this sub-agent",
-    "subagent.viewer.empty": "No messages yet",
   "common.ok": "OK",
   "common.language": "Language",
   "common.models": "Models",
@@ -2195,7 +2191,6 @@ export const enMessages = {
   "settings.backToConversation": "Back to conversation",
   "navigation.exportHistory": "Export HTML",
   "history.unavailable": "Unable to load this conversation's history.",
-  "history.empty": "There are no messages in this conversation yet.",
   "history.loading": "Loading conversation history…",
   "home.description": "Start a new task, or pick up where you left off.",
   "home.newTask": "New task",

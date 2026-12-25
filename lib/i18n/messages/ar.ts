@@ -5,10 +5,6 @@ export const arLocale: LocalePlugin = {
   id: "ar",
   label: "العربية",
   messages: {
-    "subagent.refresh": "تحديث",
-    "subagent.viewer.starting": "جارٍ البدء…",
-    "subagent.viewer.error": "تعذّر تحميل الوكيل الفرعي",
-    "subagent.viewer.empty": "لا توجد رسائل بعد",
     "panel.tools": "الأدوات",
     "panel.newTab": "تبويب جديد",
     "panel.openTabs": "التبويبات المفتوحة",
@@ -278,7 +274,6 @@ export const arLocale: LocalePlugin = {
     "settings.backToConversation": "العودة إلى المحادثة",
     "navigation.exportHistory": "تصدير HTML",
     "history.unavailable": "تعذّر تحميل سجل المحادثة.",
-    "history.empty": "لا رسائل في هذه المحادثة بعد.",
     "history.loading": "جارٍ تحميل سجل المحادثة…",
     "home.description": "ابدأ مهمة جديدة أو تابع من حيث توقفت.",
     "home.newTask": "مهمة جديدة",

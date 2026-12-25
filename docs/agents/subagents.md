@@ -64,6 +64,5 @@ The panel edits a profile in a draft and writes it on Save. The draft is dirty o
 - One session has one chat: opening a child in the main chat closes its tab, and its row's tab button is then greyed (`AppShell`).
 - A tab is a real view of the session, so opening one on a finished child starts a wrapper through the events route, as opening it in the main chat does; the idle timer releases it. While a child just dispatched has no session to read yet, the panel retries. Only the active tab is mounted. Subagent tabs are not persisted and are dropped on every project switch (`changeFileWorkspace()`), while the file tabs are parked; an active subagent tab hands the panel to the restored project's file tabs.
 
-
 ## History viewer
-- The main session history page uses `SubagentViewer` with `variant="history"` for a read-only paged transcript.
+- The main session's full history uses `SessionHistoryViewer` to display the SDK's read-only HTML export. See [Embedded session history](sessions.md#embedded-session-history).

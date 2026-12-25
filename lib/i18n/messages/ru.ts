@@ -5,10 +5,6 @@ export const ruLocale: LocalePlugin = {
   id: "ru",
   label: "Русский",
   messages: {
-    "subagent.refresh": "Обновить",
-    "subagent.viewer.starting": "Запуск…",
-    "subagent.viewer.error": "Не удалось загрузить этого субагента",
-    "subagent.viewer.empty": "Сообщений пока нет",
     "common.ok": "ОК",
     "common.language": "Язык",
     "common.models": "Модели",
@@ -2198,7 +2194,6 @@ export const ruLocale: LocalePlugin = {
     "settings.backToConversation": "Назад к диалогу",
     "navigation.exportHistory": "Экспорт HTML",
     "history.unavailable": "Не удалось загрузить историю этого диалога.",
-    "history.empty": "В этом диалоге пока нет сообщений.",
     "history.loading": "Загрузка истории диалога…",
     "home.description": "Начните новую задачу или продолжите с того места, на котором остановились.",
     "home.newTask": "Новая задача",

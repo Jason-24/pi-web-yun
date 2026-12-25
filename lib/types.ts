@@ -19,9 +19,8 @@ export type {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
-/** pi's package root does not export these two entry types; the union holds them. */
+/** pi's package root exposes label entries through the session entry union. */
 export type LabelEntry = Extract<SessionEntry, { type: "label" }>;
-export type UsageEntry = Extract<SessionEntry, { type: "usage" }>;
 
 export interface TextContent {
   type: "text";
