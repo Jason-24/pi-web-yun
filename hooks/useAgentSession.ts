@@ -75,6 +75,7 @@ import type {
 export type {
   AgentEndInfo,
   AgentPhase,
+  AttachedImage,
   BuiltinSlashCommandResult,
   ChatInputHandle,
   CompactResultInfo,
