@@ -151,7 +151,7 @@ function deriveName(config: McpServerConfig): string {
  */
 function withFilledPlaceholders(server: McpImportServer): McpServerConfig {
   const paths = fieldPaths(server);
-  const config = JSON.parse(JSON.stringify(server.config)) as Record<string, unknown>;
+  const config = structuredClone(server.config) as Record<string, unknown>;
   if (paths.has(pathKey(["url"]))) config.url = "https://placeholder.invalid/";
   const oauth = config.oauth as Record<string, unknown> | undefined;
   if (oauth && paths.has(pathKey(["oauth", "callbackUrl"]))) delete oauth.callbackUrl;
@@ -348,7 +348,7 @@ export function fillMcpImportFields(
   values: Readonly<Record<string, McpImportFieldValue | undefined>>,
   secretReferences: Readonly<Record<string, string>> = {},
 ): McpImportFillResult {
-  const config = JSON.parse(JSON.stringify(server.config)) as Record<string, unknown>;
+  const config = structuredClone(server.config) as Record<string, unknown>;
   const filled = new Map<string, FilledValue | undefined>();
   const notes: McpImportNote[] = [];
   const referenceable = new Map(referenceableSecretPaths(server).map((path) => [pathLabel(path), path]));
