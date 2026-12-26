@@ -1,6 +1,5 @@
 "use client";
 
-import type { MessageKey } from "@/lib/i18n/types";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -36,7 +35,9 @@ import type { ProjectTrustFailure } from "./ProjectTrustDialog";
 import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
 import { AgentMiniStrip } from "./AgentMiniStrip";
 import { SubagentList } from "./SubagentList";
-import { AgentSessionPanel, sessionTitle } from "./AgentSessionPanel";
+import { AgentSessionPanel } from "./AgentSessionPanel";
+import { SessionInfoPanel, type SessionCopyField } from "./SessionInfoPanel";
+import { AgentsButton, ProjectTrustWarningButton } from "./TopBarButtons";
 import { DebugPanelBoundary } from "./DebugPanelBoundary";
 import { SessionOverview } from "./SessionOverview";
 import { PanelChanges, PanelTabSwitcher, PanelToolLauncher } from "./PanelTools";
@@ -105,7 +106,7 @@ import type { BlockingExtensionUiRequest, SessionInfo } from "@/lib/types";
 import type { McpErrorResponse, ProjectTrustStatus } from "@/lib/api-types";
 import type { ChatInputHandle } from "./ChatInput";
 import type { AgentEndInfo, NewSessionChoices } from "@/hooks/useAgentSession";
-import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
+import { formatCostShort } from "@/lib/session-stats-format";
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { PRESET_READ_ONLY } from "@/lib/tool-presets";
@@ -133,7 +134,6 @@ const TerminalPanel = dynamic(() => loadPagePart(() => import("./TerminalPanel")
 const ArchiveView = dynamic(() => loadPagePart(() => import("./ArchiveView").then((mod) => mod.ArchiveView)), { ssr: false });
 const SessionHistoryViewer = dynamic(() => loadPagePart(() => import("./SessionHistoryViewer").then((mod) => mod.SessionHistoryViewer)), { ssr: false });
 
-type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 type AutoNameStatus =
   | { kind: "idle" }
   | { kind: "naming" }
@@ -184,7 +184,7 @@ export function AppShell() {
   // Once the user has granted notification permission, register a Web Push
   // subscription so the server can notify backgrounded PWAs (notably iOS,
   // which suspends page JS and never receives the SSE completion event). The
-  // notification switches (Settings › General, any tab) re-send it with the
+  // notification switches (Settings �?General, any tab) re-send it with the
   // kinds they want, and the master switch off removes it (#2165).
   const notificationPreferences = useNotificationPreferences();
   useEffect(() => {
@@ -223,7 +223,7 @@ export function AppShell() {
   const notifiedAttentionRequestIdsRef = useRef(new Set<string>());
   // Sessions that finished while the tab was out of sight (#1484): the browser
   // Notification fires for the selected session, which the sidebar's unread
-  // markers exclude ("already looking" — false while hidden). The favicon keeps
+  // markers exclude ("already looking" �?false while hidden). The favicon keeps
   // their badge until the tab is opened again; never persisted, never dotted.
   const [hiddenFinishedSessionIds, setHiddenFinishedSessionIds] = useState<Set<string>>(new Set());
   // The page showing that session, or another page's sidebar, may have chimed
@@ -374,7 +374,7 @@ export function AppShell() {
   // True once a closing sidebar has finished its slide: CSS stops rendering the
   // panel's contents from then on (`sidebar-settled`), which takes the tree, the
   // file explorer and the toolbar out of style, layout and paint. It is state, so
-  // it must be cleared before the panel is drawn again — in the same commit, or
+  // it must be cleared before the panel is drawn again �?in the same commit, or
   // the reopening frame shows an empty panel.
   const [sidebarSettled, setSidebarSettled] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
@@ -509,7 +509,7 @@ export function AppShell() {
     setMobileSidebarReady(true);
   }, []);
   // A closing sidebar keeps drawing until its slide is over (200 ms on a desktop,
-  // 250 ms on a phone), then CSS stops rendering its contents — the tree, the file
+  // 250 ms on a phone), then CSS stops rendering its contents �?the tree, the file
   // explorer and the toolbar leave style, layout and paint until it is opened
   // again, while their state and scroll positions stay. Cleared in a layout effect
   // so the reopening commit already paints the panel.
@@ -524,7 +524,7 @@ export function AppShell() {
   // The address carries this tab's choice (`?sidebar=collapsed`), which is what a
   // reload reads (`getInitialNavigation()`): one tab's toggle never reaches
   // another's, and nothing has to be restored after the first paint. Keyed on the
-  // query too — a session pick rebuilds it and would otherwise drop the parameter —
+  // query too �?a session pick rebuilds it and would otherwise drop the parameter �?
   // and the desktop only: a phone's drawer closes on every pick, and that is not a
   // choice to write into its address.
   useEffect(() => {
@@ -679,8 +679,8 @@ export function AppShell() {
     setActiveTopPanel("session");
   }, [isMobile]);
 
-  // The composer opens Settings too: a bare /mcp opens Settings › MCP (useAgentSession), and the
-  // empty new-session page a provider's pane in Settings › Models.
+  // The composer opens Settings too: a bare /mcp opens Settings �?MCP (useAgentSession), and the
+  // empty new-session page a provider's pane in Settings �?Models.
   const openSettingsSection = useCallback((section: SettingsSection, modelsTarget?: ModelsSettingsTarget) => {
     if (isMobile) setMobileMinimapOpen(false);
     setExpandedPane("conversation");
@@ -1123,7 +1123,7 @@ export function AppShell() {
       if (token !== workspaceRestoreTokenRef.current) return; // stale switch
       const s = d?.sessions.find((x) => x.id === lastOpenSessionId);
       if (!s) {
-        // The list loaded but the remembered session is gone — forget it.
+        // The list loaded but the remembered session is gone �?forget it.
         // When the list itself failed (d === null) keep the memory so a
         // later switch retries the restore.
         if (d) clearLastOpen(projectKey);
@@ -1151,7 +1151,7 @@ export function AppShell() {
         router.replace(`?session=${encodeURIComponent(s.id)}`, { scroll: false });
       }
     };
-    // Fast path: the sidebar already delivered the catalogue — restore
+    // Fast path: the sidebar already delivered the catalogue �?restore
     // without waiting on a fresh /api/sessions round trip.
     if (sessionCatalog.length > 0) {
       adopt({ sessions: sessionCatalog });
@@ -1202,7 +1202,7 @@ export function AppShell() {
     ) {
       return;
     }
-    // Close any session that belongs to a different project — it no longer
+    // Close any session that belongs to a different project �?it no longer
     // matches the selected project directory.
     const previousDraftKey = activeNewSessionDraftKeyRef.current;
     if (previousDraftKey && currentFreshCwd) {
@@ -1266,7 +1266,7 @@ export function AppShell() {
     activeProjectKeyRef.current = projectKey;
     // Re-clicking the already-open session must not remount the chat and
     // re-run the full load/positioning cycle. Only skip when the effective
-    // cwd context already matches — otherwise a pending cwd move still needs
+    // cwd context already matches �?otherwise a pending cwd move still needs
     // the full re-select flow.
     if (!isRestore && !homeOpen && selectedSession) {
       const sameProject =
@@ -1288,7 +1288,7 @@ export function AppShell() {
       // onCwdChange effect firing after setSelectedCwd in the sidebar
       suppressCwdBumpRef.current = true;
     }
-    // Skip router.replace when the URL already has this session — calling
+    // Skip router.replace when the URL already has this session �?calling
     // replace in production Next.js triggers a Suspense remount loop.
     // Tab-memory restore lands on `/` and must write `?session=` so reload
     // and copy-link keep this session.
@@ -2107,7 +2107,7 @@ export function AppShell() {
     }
   }, [projectTrustCwd]);
 
-  // The restricted-mode banner and Settings › MCP's trust notice open the same dialog.
+  // The restricted-mode banner and Settings �?MCP's trust notice open the same dialog.
   const openProjectTrustDialog = useCallback(() => {
     setProjectTrustError(null);
     setProjectTrustDialogOpen(true);
@@ -2120,7 +2120,7 @@ export function AppShell() {
     setProjectTrust(status);
   }, [projectTrustCwd]);
 
-  // Settings › MCP added a project server: `.pi/mcp.json` alone makes a folder require trust, and a
+  // Settings �?MCP added a project server: `.pi/mcp.json` alone makes a folder require trust, and a
   // fresh folder was trusted in the same step. Every mounted section reloads in place on the new
   // status (projectTrustReloadKey); nothing was rebuilt, so the chat needs no new session key.
   const handleProjectTrustChanged = useCallback((cwd: string, status: ProjectTrustStatus) => {
@@ -2336,118 +2336,24 @@ export function AppShell() {
 
   const renderProjectTrustWarning = (mobileBanner: boolean) => {
     if (!showChat || !projectTrust?.requiresTrust || projectTrust.trusted) return null;
-    return (
-      <button
-        type="button"
-        onClick={openProjectTrustDialog}
-        title={translate("trust.resourcesNotLoaded")}
-        aria-label={translate("trust.resourcesNotLoaded")}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: mobileBanner ? "flex-start" : "center",
-          gap: 6,
-          width: mobileBanner ? "100%" : undefined,
-          minHeight: mobileBanner ? 32 : undefined,
-          height: mobileBanner ? undefined : "100%",
-          padding: mobileBanner ? "6px 12px" : "0 12px",
-          background: mobileBanner ? "color-mix(in srgb, #d97706 8%, var(--bg-panel))" : "none",
-          border: "none",
-          borderRight: mobileBanner ? "none" : "1px solid var(--border)",
-          borderBottom: mobileBanner ? "1px solid var(--border)" : "none",
-          color: "var(--warning)",
-          cursor: "pointer",
-          flexShrink: 0,
-          fontSize: 11,
-          lineHeight: 1.35,
-          textAlign: "left",
-        }}
-        data-mobile-trust-banner={mobileBanner ? "true" : undefined}
-      >
-        <svg
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          style={{ flexShrink: 0 }}
-        >
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-          <path d="M12 8v4" />
-          <path d="M12 16h.01" />
-        </svg>
-        <span className={mobileBanner ? undefined : "top-bar-label"}>{translate("trust.resourcesNotLoaded")}</span>
-      </button>
-    );
+    return <ProjectTrustWarningButton mobileBanner={mobileBanner} onOpen={openProjectTrustDialog} translate={translate} />;
   };
-
-  // While subagents run: their count, ringed by a spinner; otherwise all of them.
-  const renderAgentsBadge = (badge: { count: number; running: boolean }, mobile: boolean) => (
-    <span
-      aria-hidden="true"
-      style={{
-        position: "relative",
-        minWidth: 15, height: 15, padding: "0 4px", display: "grid", placeItems: "center",
-        borderRadius: 7,
-        background: badge.running ? "color-mix(in srgb, var(--accent) 22%, var(--bg-panel))" : "var(--bg-selected)",
-        color: "var(--accent)",
-        fontSize: 10, lineHeight: 1, fontVariantNumeric: "tabular-nums",
-        fontWeight: badge.running ? 600 : undefined,
-        ...(mobile ? { position: "absolute", top: 3, right: 3, minWidth: 13, height: 13, padding: "0 3px", fontSize: 9 } : {}),
-      }}
-    >
-      {badge.running && (
-        <svg
-          className="animate-spin motion-reduce:animate-none"
-          viewBox="0 0 24 24" fill="none" aria-hidden="true"
-          style={{ position: "absolute", top: -3, left: -3, width: "calc(100% + 6px)", height: "calc(100% + 6px)", pointerEvents: "none" }}
-        >
-          <circle cx="12" cy="12" r="11" stroke="currentColor" strokeWidth="2" opacity="0.2" />
-          <path d="M23 12a11 11 0 0 0-11-11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      )}
-      {badge.count}
-    </span>
-  );
 
   // The Agents switcher's button. A narrow phone shows it left of the More button instead of
   // folding it into that menu: the bar has the room, and the badge stays in sight.
   const renderAgentsButton = (mobile: boolean, rail = false) => (
-    <button
-      ref={agentsButtonRef}
-      data-top-panel-button="agents"
-      type="button"
+    <AgentsButton
+      mobile={mobile}
+      rail={rail}
+      buttonRef={agentsButtonRef}
       // On a narrow phone it sits outside the More menu, so it leaves that menu as it is.
       onClick={() => toggleTopPanel("agents", mobile && !isNarrowMobile)}
       disabled={!activeSessionFamily}
-      title={agentsButtonLabel}
-      aria-label={agentsButtonLabel}
-      aria-pressed={activeTopPanel === "agents"}
-      style={{
-        position: "relative",
-        display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-        width: (mobile || rail) ? TOP_BAR_ICON_BUTTON_SIZE : undefined,
-        height: "100%", padding: (mobile || rail) ? 0 : "0 12px",
-        background: activeTopPanel === "agents" ? "var(--bg-selected)" : "none",
-        border: "none",
-        borderTop: activeTopPanel === "agents" ? "2px solid var(--accent)" : "2px solid transparent",
-        borderRight: "1px solid var(--border)",
-        color: activeTopPanel === "agents" ? "var(--text)" : activeSessionFamily ? "var(--text-muted)" : "var(--text-dim)",
-        cursor: activeSessionFamily ? "pointer" : "not-allowed", opacity: activeSessionFamily ? 1 : 0.45,
-        flexShrink: 0, fontSize: 11, whiteSpace: "nowrap",
-      }}
-      data-mobile-toolbar-action={mobile ? "agents" : undefined}
-    >
-      <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" />
-      </svg>
-      {!mobile && !rail && <span>{translate("agentSwitcher.title")}</span>}
-      {agentsBadge && agentsBadge.count > 0 && renderAgentsBadge(agentsBadge, mobile)}
-    </button>
+      label={agentsButtonLabel}
+      active={activeTopPanel === "agents"}
+      badge={agentsBadge}
+      translate={translate}
+    />
   );
 
   function renderChatToolbarActions(mobile: boolean, rail = false) {
@@ -2520,7 +2426,7 @@ export function AppShell() {
           {!iconOnly && <span>{translate("history.label")}</span>}
         </button>
         {(() => {
-          // 上下文压缩后当前消息可能不再包含 user 消息，需同时参考会话文件的消息总数。
+          // 上下文压缩后当前消息可能不再包含 user 消息，需同时参考会话文件的消息总数�?
           const hasMessages = Boolean(
             selectedSession
             && ((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0),
@@ -3293,208 +3199,18 @@ export function AppShell() {
                 />
               )}
               {activeTopPanel === "session" && (
-                <div className="session-info-page" style={{
-                  background: "var(--bg-panel)",
-                  borderBottom: "1px solid var(--border)",
-                  boxShadow: "0 10px 28px rgba(0,0,0,0.10)",
-                  padding: "12px 16px",
-                }}>
-                  {sessionStats ? (() => {
-                    const totalActiveMs = sessionStats.totalActiveMs ?? 0;
-                    const ws = selectedSession;
-                    // A fork links back to its origin while that session still exists.
-                    const forkOriginId = ws?.relation?.kind === "fork" ? ws.relation.originSessionId : undefined;
-                    const forkParent = forkOriginId ? sessionCatalog.find((s) => s.id === forkOriginId) : undefined;
-                    const sessionRows: { label: string; value: string; copyField: SessionCopyField | null; onOpen?: () => void }[] = [
-                       ...(sessionStats.sessionName ? [{ label: translate("session.name"), value: sessionStats.sessionName, copyField: null }] : []),
-                       { label: translate("session.file"), value: sessionStats.sessionFile ?? translate("session.inMemory"), copyField: "file" as const },
-                       { label: translate("session.id"), value: sessionStats.sessionId, copyField: "id" as const },
-                       ...(totalActiveMs > 0 ? [{ label: translate("session.totalActive"), value: formatActiveDuration(totalActiveMs), copyField: null }] : []),
-                       ...(forkParent ? [{ label: translate("session.forkedFrom"), value: sessionTitle(forkParent), copyField: null, onOpen: () => handleSelectSession(forkParent) }] : []),
-                    ];
-                    const projectRows = [
-                      ...(ws ? [{ label: translate("session.projectDir"), value: ws.projectRoot ?? ws.cwd, copyField: "projectDir" as const }] : []),
-                      ...(ws?.branch ? [{ label: translate("session.gitBranch"), value: ws.branch, copyField: "gitBranch" as const }] : []),
-                      ...(ws?.isWorktree ? [{ label: translate("session.gitWorktree"), value: ws.cwd, copyField: "gitWorktree" as const }] : []),
-                    ];
-                    const messageRows = [
-                       [translate("session.user"), sessionStats.userMessages.toLocaleString(locale)],
-                       [translate("session.assistant"), sessionStats.assistantMessages.toLocaleString(locale)],
-                       [translate("session.toolCalls"), sessionStats.toolCalls.toLocaleString(locale)],
-                       [translate("session.toolResults"), sessionStats.toolResults.toLocaleString(locale)],
-                       [translate("session.total"), sessionStats.totalMessages.toLocaleString(locale)],
-                    ];
-                    const tokenRows = [
-                       [translate("session.input"), sessionStats.tokens.input.toLocaleString(locale)],
-                       [translate("session.output"), sessionStats.tokens.output.toLocaleString(locale)],
-                       ...(sessionStats.tokens.cacheRead > 0 ? [[translate("session.cacheRead"), sessionStats.tokens.cacheRead.toLocaleString(locale)]] : []),
-                       ...(sessionStats.tokens.cacheWrite > 0 ? [[translate("session.cacheWrite"), sessionStats.tokens.cacheWrite.toLocaleString(locale)]] : []),
-                       [translate("session.total"), sessionStats.tokens.total.toLocaleString(locale)],
-                    ];
-                    const ctx = contextUsage ?? sessionStats.contextUsage;
-                    const extraTokenRows = [
-                       ...(sessionStats.cost > 0 ? [[translate("session.cost"), `${sessionStats.cost.toFixed(4)}`]] : []),
-                       ...(ctx?.contextWindow ? [[translate("session.context"), `${ctx.percent !== null ? `${ctx.percent.toFixed(1)}%` : "?"} / ${formatCompactCount(ctx.contextWindow)}`]] : []),
-                       // Cache hit rate = cache reads / (input + cache writes + cache reads) — the denominator covers all input-class tokens.
-                       ...(sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite > 0 && sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite + sessionStats.tokens.input > 0
-                         ? [[translate("session.cacheHitRate"), `${(sessionStats.tokens.cacheRead / (sessionStats.tokens.cacheRead + sessionStats.tokens.cacheWrite + sessionStats.tokens.input) * 100).toFixed(1)}%`]]
-                         : []),
-                    ];
-                    const section = (
-                      title: string,
-                      sectionRows: string[][],
-                      valueAlign: "left" | "right" = "left",
-                      compact = false,
-                    ) => (
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>{title}</div>
-                          <div style={{
-                            display: "grid",
-                            gridTemplateColumns: compact ? "max-content max-content" : "auto minmax(0, 1fr)",
-                            columnGap: compact ? 14 : 12,
-                            rowGap: 4,
-                            justifyContent: compact ? "start" : undefined,
-                          }}>
-                            {sectionRows.map(([label, value]) => (
-                              <div key={`${title}:${label}`} style={{ display: "contents" }}>
-                                <div style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{label}</div>
-                                <div style={{
-                                  color: "var(--text-muted)",
-                                  minWidth: 0,
-                                  overflowWrap: compact ? "normal" : "anywhere",
-                                  textAlign: valueAlign,
-                                  whiteSpace: valueAlign === "right" ? "nowrap" : "normal",
-                                }}>{value}</div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    const copyTitleKey: Record<SessionCopyField, MessageKey> = {
-                      file: "session.copyFile",
-                      id: "session.copyId",
-                      projectDir: "session.copyProjectDir",
-                      gitBranch: "session.copyGitBranch",
-                      gitWorktree: "session.copyGitWorktree",
-                    };
-                    const copyButton = (field: SessionCopyField, value: string) => {
-                      const copied = copiedSessionField === field;
-                      return (
-                        <button
-                          type="button"
-                          title={copied ? translate("session.copied") : translate(copyTitleKey[field])}
-                          onClick={() => handleCopySessionField(field, value)}
-                          style={{
-                            alignSelf: "start",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            width: 22,
-                            height: 22,
-                            marginTop: -2,
-                            color: copied ? "var(--accent)" : "var(--text-dim)",
-                            background: "transparent",
-                            border: "1px solid var(--border)",
-                            borderRadius: 4,
-                            cursor: "pointer",
-                            flex: "0 0 auto",
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.color = "var(--accent)";
-                            e.currentTarget.style.borderColor = "var(--accent)";
-                            e.currentTarget.style.background = "var(--bg-hover)";
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.color = copied ? "var(--accent)" : "var(--text-dim)";
-                            e.currentTarget.style.borderColor = "var(--border)";
-                            e.currentTarget.style.background = "transparent";
-                          }}
-                        >
-                          {copied ? (
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                          ) : (
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                            </svg>
-                          )}
-                        </button>
-                      );
-                    };
-                    const sessionInfoSection = (
-                      <div style={{ minWidth: 0 }}>
-                         <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>{translate("session.infoSection")}</div>
-                        <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", columnGap: 12, rowGap: 8, alignItems: "start" }}>
-                          {sessionRows.map((row) => (
-                            <div key={`session-info:${row.label}`} style={{ display: "contents" }}>
-                              <div style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{row.label}</div>
-                              {row.onOpen ? (
-                                <button type="button" className="session-info-link" onClick={row.onOpen}>
-                                  {row.value}
-                                </button>
-                              ) : (
-                                <div style={{
-                                  color: "var(--text-muted)",
-                                  minWidth: 0,
-                                  overflowWrap: "anywhere",
-                                  wordBreak: "break-word",
-                                  whiteSpace: "normal",
-                                }}>{row.value}</div>
-                              )}
-                              <div>{row.copyField ? copyButton(row.copyField, row.value) : null}</div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                    const projectInfoSection = projectRows.length > 0 ? (
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>{translate("session.projectSection")}</div>
-                        <div style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", columnGap: 12, rowGap: 8, alignItems: "start" }}>
-                          {projectRows.map((row) => (
-                            <div key={`project-info:${row.label}`} style={{ display: "contents" }}>
-                              <div style={{ color: "var(--text-dim)", whiteSpace: "nowrap" }}>{row.label}</div>
-                              <div style={{
-                                color: "var(--text-muted)",
-                                minWidth: 0,
-                                overflowWrap: "anywhere",
-                                wordBreak: "break-word",
-                                whiteSpace: "normal",
-                              }}>{row.value}</div>
-                              <div>{row.copyField ? copyButton(row.copyField, row.value) : null}</div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null;
-
-                    return (
-                      <div className="session-stats-details" style={{
-                        display: "grid",
-                        gridTemplateColumns: isMobile
-                          ? "1fr"
-                          : "minmax(360px, 1.7fr) minmax(140px, 0.55fr) minmax(190px, 0.75fr)",
-                        gap: isMobile ? 16 : 24,
-                        fontSize: 12,
-                        lineHeight: 1.5,
-                        fontFamily: "var(--font-mono)",
-                      }}>
-                        <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? 16 : 20 }}>
-                          {sessionInfoSection}
-                          {projectInfoSection}
-                        </div>
-                         {section(translate("session.messages"), messageRows)}
-                         {section(translate("session.tokens"), [...tokenRows, ...extraTokenRows], "right", true)}
-                      </div>
-                    );
-                  })() : (
-                    <div style={{ fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
-                       {translate("session.load")}
-                    </div>
-                  )}
-                </div>
+                <SessionInfoPanel
+                  sessionStats={sessionStats}
+                  contextUsage={contextUsage}
+                  selectedSession={selectedSession}
+                  sessionCatalog={sessionCatalog}
+                  locale={locale}
+                  translate={translate}
+                  isMobile={isMobile}
+                  copiedSessionField={copiedSessionField}
+                  onCopySessionField={handleCopySessionField}
+                  onSelectSession={handleSelectSession}
+                />
               )}
               {activeTopPanel === "debug" && (
                 <DebugPanelBoundary fallback={translate("debug.failed")}>
@@ -3654,7 +3370,7 @@ export function AppShell() {
         />
       )}
 
-      {/* Right panel: file viewer — always mounted, width animated via CSS */}
+      {/* Right panel: file viewer �?always mounted, width animated via CSS */}
       <div
         ref={attachFilePanel}
         id="file-panel"
@@ -3853,7 +3569,7 @@ export function AppShell() {
       </div>
     </div>
 
-    {/* After Settings, so it opens above it (z-index 1100 over 1000) when Settings › MCP asks for it. */}
+    {/* After Settings, so it opens above it (z-index 1100 over 1000) when Settings �?MCP asks for it. */}
     {projectTrustDialogOpen && projectTrustCwd && (
       <ProjectTrustDialog
         cwd={projectTrustCwd}
