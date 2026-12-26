@@ -50,7 +50,7 @@ import { FolderIcon, getFileIcon } from "./FileIcons";
 import { ImagePreview } from "./ImagePreview";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { useEnterSendMode, type EnterSendMode } from "@/hooks/useEnterSendMode";
+import { useEnterSendMode } from "@/hooks/useEnterSendMode";
 import { useI18n } from "@/hooks/useI18n";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
@@ -94,6 +94,23 @@ import {
 import type { AttachedImage } from "@/lib/composer-images";
 export type { AttachedImage };
 export { filterModelOptions } from "./ModelSelector";
+import {
+  RUN_END_CLICK_GUARD_MS,
+  isRunEndStrayClick,
+  stacksComposerLayout,
+  followUpShortcutNeedsModifier,
+  modelSupportsImageInput,
+} from "@/lib/composer-behavior";
+export { RUN_END_CLICK_GUARD_MS, isRunEndStrayClick, stacksComposerLayout, followUpShortcutNeedsModifier, modelSupportsImageInput };
+import {
+  QueuedMessageRow,
+  ModelNoticeBanner,
+  MissingCwdBanner,
+  ModelErrorBanner,
+  ModelScopeWarningBanner,
+} from "./ComposerBanners";
+export { MissingCwdBanner, ModelErrorBanner, ModelScopeWarningBanner };
+import { paletteShellStyle, paletteHeaderStyle, paletteCardStyle } from "./composer-palette-styles";
 
 interface Props {
   onSend: (message: string, images?: AttachedImage[]) => void;
@@ -223,252 +240,6 @@ const TOOL_PRESET_LABEL_KEYS: Record<ToolPresetLabel, MessageKey> = {
   configured: "chat.toolsConfigured", "chat-only": "chat.chatOnly", "read-only": "chat.toolsReadOnly",
   default: "chat.toolsStandard", full: "chat.toolsFull",
 };
-
-export const RUN_END_CLICK_GUARD_MS = 600;
-
-/**
- * When a run ends, Compact (and the tools button) take the place Stop held in
- * the controls row, so the second click of a double click on Stop, or a click
- * aimed at Stop just as the run ends, lands on them. Such a pointer click is
- * ignored; a keyboard one (Enter/Space, `detail` 0) never is.
- */
-export function isRunEndStrayClick(detail: number, msSinceRunEnd: number): boolean {
-  return detail > 0 && msSinceRunEnd < RUN_END_CLICK_GUARD_MS;
-}
-
-/**
- * Whether the composer box stacks its draft above its buttons instead of sitting
- * them side by side. A phone has no room for the steer and follow-up buttons next
- * to the draft: in one row the two of them take more than half the width and the
- * placeholder is cut to "立即引导 / 排队后...". So while a run streams they move to
- * their own right-aligned row below the draft. Quote mode (`compact`) stacks for
- * its own reason: it is a short excerpt, not a full composer.
- */
-export function stacksComposerLayout(compact: boolean, isMobile: boolean, isStreaming: boolean): boolean {
-  return compact || (isMobile && isStreaming);
-}
-
-/** Follow-up needs Ctrl/Cmd+Alt+Enter on phones and whenever Ctrl/Cmd+Enter sends. */
-export function followUpShortcutNeedsModifier(isMobile: boolean, enterSendMode: EnterSendMode): boolean {
-  return isMobile || enterSendMode === "ctrlEnter";
-}
-
-function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: string }) {
-  const { t } = useI18n();
-  return (
-    <div
-      title={text}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "3px 10px",
-        fontSize: 12,
-        color: "var(--text-muted)",
-        minWidth: 0,
-      }}
-    >
-      <span
-        style={{
-          flexShrink: 0,
-          fontSize: 10,
-          fontFamily: "var(--font-mono)",
-          padding: "1px 7px",
-          borderRadius: 999,
-          border: `1px solid ${kind === "steer" ? "color-mix(in srgb, var(--accent) 45%, transparent)" : "var(--border)"}`,
-          color: kind === "steer" ? "var(--accent)" : "var(--text-dim)",
-        }}
-      >
-        {kind === "steer" ? t("chat.steer") : t("chat.followUp")}
-      </span>
-      <span dir="auto" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
-    </div>
-  );
-}
-
-function ModelNoticeBanner({ tone, title, body, onClose, children }: { tone: "error" | "warning"; title: string; body: string; onClose?: () => void; children?: React.ReactNode }) {
-  const { t } = useI18n();
-  const color = tone === "error" ? "239,68,68" : "234,179,8";
-  const textColor = tone === "error" ? "var(--danger)" : "var(--warning)";
-  return (
-    <div
-      role="alert"
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: 8,
-        maxHeight: 120,
-        marginBottom: 8,
-        padding: "7px 10px",
-        overflowY: "auto",
-        border: `1px solid rgba(${color},0.3)`,
-        borderRadius: 6,
-        background: `rgba(${color},0.07)`,
-        color: textColor,
-        fontSize: 11,
-        lineHeight: 1.45,
-      }}
-    >
-      <svg
-        width="13"
-        height="13"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={{ flexShrink: 0, marginTop: 1 }}
-        aria-hidden="true"
-      >
-        <path d="M10.3 2.9 1.8 17a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 2.9a2 2 0 0 0-3.4 0Z" />
-        <line x1="12" y1="9" x2="12" y2="13" />
-        <line x1="12" y1="17" x2="12.01" y2="17" />
-      </svg>
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontWeight: 600 }}>{title}</div>
-        <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{body}</div>
-        {children}
-      </div>
-      {onClose && (
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t("sidebar.dismiss")}
-          style={{
-            flexShrink: 0,
-            background: "none",
-            border: "none",
-            padding: "0 2px",
-            cursor: "pointer",
-            color: "inherit",
-            opacity: 0.7,
-            fontSize: 13,
-            lineHeight: 1,
-          }}
-        >
-          ×
-        </button>
-      )}
-    </div>
-  );
-}
-
-/**
- * The session's folder no longer exists: nothing was sent, and no model was asked (#1422).
- * `onFork` offers pi's Fork (pi 1.5.2): the session copied into a folder that exists.
- */
-export function MissingCwdBanner({ cwd, onFork }: { cwd?: string | null; onFork?: () => void }) {
-  const { t } = useI18n();
-  if (!cwd) return null;
-  return (
-    <ModelNoticeBanner tone="error" title={t("chat.cwdMissingTitle")} body={t("chat.cwdMissingBody", { cwd })}>
-      {onFork && (
-        <button
-          type="button"
-          onClick={onFork}
-          style={{
-            display: "block",
-            marginTop: 6,
-            padding: "2px 8px",
-            border: "1px solid currentColor",
-            borderRadius: 5,
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          {t("chat.cwdMissingFork")}
-        </button>
-      )}
-    </ModelNoticeBanner>
-  );
-}
-
-export function ModelErrorBanner({ error }: { error?: string | null }) {
-  const { t } = useI18n();
-  if (!error) return null;
-  return <ModelNoticeBanner tone="error" title={t("chat.modelError")} body={error} />;
-}
-
-/** True when the selected model is known to accept image input (#584). Unknown modality info never blocks the user. */
-export function modelSupportsImageInput(
-  model: { provider: string; modelId: string } | null | undefined,
-  modelList: { id: string; name: string; provider: string; providerName?: string; input?: string[] }[] | undefined
-): boolean {
-  if (!model) return true;
-  const entry = modelList?.find((m) => m.provider === model.provider && m.id === model.modelId);
-  if (!entry || !entry.input) return true;
-  return entry.input.includes("image");
-}
-
-/** Surfaces `enabledModels` patterns that matched nothing, so a typo is visible (#307). */
-export function ModelScopeWarningBanner({ warnings }: { warnings?: string[] }) {
-  const { t } = useI18n();
-  if (!warnings || warnings.length === 0) return null;
-  return (
-    <ModelNoticeBanner
-      tone="warning"
-      title={warnings.length > 1 ? t("chat.modelScopeWarnings") : t("chat.modelScopeWarning")}
-      body={warnings.join("\n")}
-    />
-  );
-}
-
-// Keep the slash and argument-completion palettes visually consistent.
-function paletteShellStyle(maxHeight: string): React.CSSProperties {
-  return {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: "calc(100% + 8px)",
-    zIndex: 120,
-    background: "var(--bg)",
-    border: "1px solid var(--border)",
-    borderRadius: 8,
-    boxShadow: "0 -6px 20px rgba(0,0,0,0.12)",
-    overflow: "hidden",
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "column",
-    maxHeight,
-  };
-}
-
-function paletteHeaderStyle(): React.CSSProperties {
-  return {
-    padding: "8px 10px",
-    borderBottom: "1px solid var(--border)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    fontSize: 11,
-    color: "var(--text-dim)",
-    flexShrink: 0,
-  };
-}
-
-function paletteCardStyle(active: boolean): React.CSSProperties {
-  return {
-    width: "100%",
-    minWidth: 0,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: 4,
-    justifyContent: "center",
-    padding: "8px 10px",
-    border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
-    borderRadius: 7,
-    background: active ? "var(--bg-selected)" : "var(--bg-panel)",
-    color: "var(--text)",
-    cursor: "pointer",
-    textAlign: "left",
-    boxShadow: active ? "0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent)" : "none",
-  };
-}
 
 // Memoized: its props hold still while a reply streams or a tool runs, and the
 // chat around it re-renders through both.
