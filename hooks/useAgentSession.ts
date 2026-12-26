@@ -4,17 +4,13 @@ import type { AgentWireEvent } from "@/lib/agent-events";
 import { useExtensionUi, type ExtensionUiDialogRequest } from "./useExtensionUi";
 import { useNoticeQueue } from "./useNoticeQueue";
 import { useSessionEventStream, type EventStreamGraceCheck } from "./useSessionEventStream";
-import { useSessionModels, type NewSessionChoices, type SelectedModel, type ThinkingLevelOption } from "./useSessionModels";
+import { useSessionModels, type SelectedModel, type ThinkingLevelOption } from "./useSessionModels";
 export type { NewSessionChoices, ThinkingLevelOption } from "./useSessionModels";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { stripAnsi } from "@/lib/ansi";
 import type {
   AgentMessage,
-  BlockingExtensionUiRequest,
-  ExtensionStatusItem,
-  ExtensionWidgetItem,
   SessionInfo,
-  SessionTreeNode,
   ToolResultMessage,
   UserMessage,
 } from "@/lib/types";
@@ -31,19 +27,17 @@ import {
 } from "@/lib/session-view-cache";
 import { sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-prefetch";
 import { fromLoadedStart, VISIBLE_PAGE_SIZE } from "@/lib/chat-lazy-load";
-import type { EntryLabels } from "@/lib/entry-labels";
-import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
+import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { workspaceKeyOf } from "@/lib/workspace-memory";
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
-import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
+import { mergeSessionStats } from "@/lib/session-stats";
 import { formatSessionSummary } from "@/lib/session-stats-format";
 import { userMessageKey } from "@/lib/prompt-recovery";
 import { carryMessageKeys, messageRenderKeys, withLiveUserEntryId, type DeliveredUserMessage } from "@/lib/message-keys";
 import { createIdleMessageReads, entriesAfter } from "@/lib/idle-message-read";
 import { isBlankUserMessage, isHiddenCustomMessage, isSubagentToolDetails } from "@/lib/message-display";
-import type { DebugClientSession } from "@/lib/debug-types";
 import { peekPageId } from "@/lib/page-debug";
 import type { Translate } from "@/lib/i18n/types";
 import { isNestedToolExecutionEvent, isSystemMessageEvent, toolResultFromExecutionEnd } from "@/lib/agent-event-wire";
@@ -53,298 +47,61 @@ import { CODEMODE_TOOL_NAME, getCodemodeProgress } from "@/lib/codemode-view";
 import { extensionErrorMessage } from "@/lib/startup-issues";
 import { bareMcpOpensSettings } from "@/lib/mcp-command";
 import { copyText } from "@/lib/clipboard";
-import type { SettingsSection } from "@/lib/settings-navigation";
 import { withTranscriptNotices } from "@/lib/transcript-notices";
 import { applyToolClockEvent, endedToolClocks, NO_TOOL_CLOCKS, withoutToolClock, type ToolClocks } from "@/lib/tool-clock";
 import {
   createStreamingStore,
 } from "@/lib/streaming-message";
+import type {
+  AgentEndInfo,
+  AgentPhase,
+  AgentStateResponse,
+  AttachedImage,
+  BuiltinSlashCommandResult,
+  CompactCommandResult,
+  CompactResultInfo,
+  LastAssistantTextResponse,
+  LoadedAgentState,
+  PendingBash,
+  QueuedMessages,
+  RecalledPrompts,
+  SessionData,
+  SessionLoad,
+  SlashCommandInfo,
+  SlashCommandsResponse,
+  UnconfirmedSend,
+  UseAgentSessionOptions,
+} from "./useAgentSession.types";
+export type {
+  AgentEndInfo,
+  AgentPhase,
+  BuiltinSlashCommandResult,
+  ChatInputHandle,
+  CompactResultInfo,
+  PendingBash,
+  QueuedMessages,
+  SessionData,
+  SlashCommandInfo,
+  UseAgentSessionOptions,
+} from "./useAgentSession.types";
+import {
+  AGENT_STATE_RECONCILE_MS,
+  agentEndInfo,
+  BASH_STATE_RECONCILE_MS,
+  countUserMessages,
+  delay,
+  getPendingHistoryEdit,
+  normalizeQueuedMessages,
+  PROMPT_SETTLE_INITIAL_DELAY_MS,
+  PROMPT_SETTLE_MAX_MS,
+  PROMPT_SETTLE_POLL_MS,
+  readCompactResult,
+  setPendingHistoryEdit,
+  withoutMessage,
+} from "./useAgentSession.helpers";
 
-export interface SessionData {
-  sessionId: string;
-  filePath: string;
-  totalActiveMs: number;
-  tree: SessionTreeNode[];
-  leafId: string | null;
-  toolNames?: string[];
-  /** Opaque freshness token for the session view cache (summary tree reads). */
-  snapshotRevision?: string | null;
-  /** "summary" when `tree` carries the body-free navigation format. */
-  treeFormat?: "summary";
-  /** pi's entry labels, by the id of the entry each marks; absent when the session has none. */
-  labels?: EntryLabels;
-  context: {
-    messages: AgentMessage[];
-    entryIds: string[];
-    oldestEntryId: string | null;
-    hasMore: boolean;
-    turnsBefore: number;
-    thinkingLevel: string;
-    model: { provider: string; modelId: string } | null;
-  };
-  /** Cumulative usage over ALL session-file entries (incl. compacted history). */
-  stats?: SessionFileStats;
-  /** True when GET ?force=1 dropped a stale live wrapper and rebuilt from disk. */
-  wrapperRebuilt?: boolean;
-}
-
-interface CompactCommandResult {
-  tokensBefore?: number;
-  estimatedTokensAfter?: number;
-}
-
-interface LastAssistantTextResponse {
-  text?: string;
-}
-
-type AgentStateResponse = {
-  model?: { provider: string; id: string };
-  contextUsage?: { percent: number | null; contextWindow: number; tokens: number | null } | null;
-  /** Active time over the live wrapper's entries (the snapshot carries the same field). */
-  totalActiveMs?: number;
-  systemPrompt?: string;
-  thinkingLevel?: string;
-  isStreaming?: boolean;
-  isPromptRunning?: boolean;
-  isBashRunning?: boolean;
-  isCompacting?: boolean;
-  autoCompactionEnabled?: boolean;
-  extensionStatuses?: ExtensionStatusItem[];
-  extensionWidgets?: ExtensionWidgetItem[];
-  extensionFooter?: string[] | null;
-  extensionHeader?: string[] | null;
-  queuedMessages?: { steering?: string[]; followUp?: string[] } | null;
-};
-
-export interface QueuedMessages {
-  steering: string[];
-  followUp: string[];
-}
-
-/** The messages without that one (by identity, its last occurrence); the same array when it is absent. */
-function withoutMessage(messages: AgentMessage[], message: AgentMessage): AgentMessage[] {
-  const index = messages.lastIndexOf(message);
-  return index === -1 ? messages : [...messages.slice(0, index), ...messages.slice(index + 1)];
-}
-
-function countUserMessages(messages: readonly AgentMessage[], key: string): number {
-  return messages.reduce((count, message) => (
-    message.role === "user" && userMessageKey(message) === key ? count + 1 : count
-  ), 0);
-}
-
-function normalizeQueuedMessages(q?: { steering?: string[]; followUp?: string[] } | null): QueuedMessages {
-  return { steering: q?.steering ?? [], followUp: q?.followUp ?? [] };
-}
-
-export type AgentPhase =
-  | { kind: "waiting_model" }
-  | { kind: "running_command" }
-  | { kind: "running_tools"; tools: { id: string; name: string; progress?: string }[] }
-  | null;
-
-export interface CompactResultInfo {
-  reason: "manual" | "threshold" | "overflow" | "auto" | string;
-  tokensBefore: number;
-  estimatedTokensAfter: number;
-}
-
-export interface SlashCommandInfo {
-  name: string;
-  description?: string;
-  source: "extension" | "prompt" | "skill";
-  sourceInfo?: {
-    path: string;
-    source: string;
-    scope: "user" | "project" | "temporary";
-    origin: "package" | "top-level";
-    baseDir?: string;
-  };
-}
-
-export type BuiltinSlashCommandResult =
-  | { handled: false }
-  | { handled: true; message?: string; error?: string; action?: "openSessionStats" | "openSettings" | "compact" | "openSideChat" };
-
-/**
- * A `!` command on its way into the transcript: running, or finished during a run, whose
- * result pi holds until the run ends (`recordBashResult`) and writes before `agent_settled`.
- * The first session read after the run's end has it, and the card goes then.
- */
-export interface PendingBash {
-  command: string;
-  excludeFromContext: boolean;
-  /** When it started, the card's identity (its expanded state is per card). */
-  startedAt: number;
-  /** What the command printed so far, the tail of the wrapper's `bash_output` snapshots; the result replaces it. */
-  liveOutput?: string;
-  result?: { output: string; exitCode?: number; cancelled?: boolean; truncated?: boolean; fullOutputPath?: string };
-}
-
-/** How a run ended, for the completion sound and notifications. */
-export interface AgentEndInfo {
-  /** The run was stopped (Esc, Stop, another client's abort), not finished: nothing to announce. */
-  aborted: boolean;
-  /** The final attempt or extension prompt failed; consumers must not celebrate success. */
-  failed?: boolean;
-  /**
-   * Subagents of this session are still at work and will report back with a run of their own:
-   * the task is not done yet, so nothing to announce either (#1434).
-   */
-  subagentsActive?: boolean;
-}
-
-export interface UseAgentSessionOptions {
-  session: SessionInfo | null;
-  sessionRunning?: boolean;
-  newSessionCwd: string | null;
-  newSessionDraftKey: string | null;
-  /** A run ended; `aborted` when it was stopped rather than finished (pi's `agent_settled.aborted`), `failed` when it ended on an error. */
-  onAgentEnd?: (end: AgentEndInfo) => void;
-  /** An extension's `ctx.shutdown()` ended this session's runtime, as pi quits. Its file may remain. */
-  onSessionEnded?: (sessionId: string) => void;
-  /** A top-level tool call finished; the files it touched may have changed. */
-  onToolEnd?: (toolName: string) => void;
-  onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
-  onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
-  /** A fork to open. `session` is its row when it may belong to another project (a fork into another folder). */
-  onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
-  /** `/side`: a side chat was forked from this session; open its tab. The
-   *  prompt argument, if any, seeds the new chat's composer. */
-  onSideSession?: (session: SessionInfo, prompt: string | null) => void;
-  modelsRefreshKey?: number;
-  chatInputRef?: React.RefObject<ChatInputHandle | null>;
-  onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean, labels: EntryLabels | undefined) => void;
-  onSystemPromptChange?: (prompt: string | null) => void;
-  onSystemToolsChange?: (tools: ToolEntry[] | null) => void;
-  /** Registers an action that lazily starts the session and loads its prompt and tools. */
-  onSystemInfoLoaderChange?: (loader: (() => Promise<void>) | null) => void;
-  /** Registers the debug panel's reader of this page's stream and lease: it reads refs only, never a request. */
-  onDebugSnapshotReaderChange?: (reader: (() => DebugClientSession) | null) => void;
-  onSessionStatsPanelOpen?: () => void;
-  /** Opens Settings on a section; a bare `/mcp` the built-in MCP extension owns opens Settings › MCP. */
-  onOpenSettings?: (section: SettingsSection) => void;
-  setToolPreset?: (preset: ToolPreset) => void;
-  /** The project a tool preset pick is remembered for (`workspaceKeyOf`); may still be the raw cwd for the first renders. */
-  projectKey?: string | null;
-  /** A prompt was sent: the transcript anchors its message (useTranscriptScroll's `anchorPrompt`). */
-  onPromptSent?: () => void;
-  /** Streamed output arrived: the transcript follows it at the tail (`followLiveOutput`). */
-  onStreamOutput?: () => void;
-  /** Whether the reader has scrolled up from the tail (useTranscriptScroll's): a read then leaves the history above it loaded. */
-  isReadingHistory?: () => boolean;
-  /** A fresh composer's model and reasoning picks to start with: the composer it replaces had them. */
-  initialNewSessionChoices?: NewSessionChoices | null;
-  /** A fresh composer reports its own model and reasoning picks, on mount and as they change. */
-  onNewSessionChoicesChange?: (choices: NewSessionChoices) => void;
-  /** The page's translator, for the notices the hook writes itself. */
-  t: Translate;
-}
-
-// Session id -> user entry being edited. ChatWindow remounts per session, so a
-// pending edit lives here as long as that session's in-memory draft does.
-const pendingHistoryEdits = new Map<string, string>();
-// The target lives only in this page, so its draft text is never stored: after
-// a reload the rewritten message would join the branch instead of forking it.
-const historyEditDraftHolds = new Map<string, () => void>();
-
-function setPendingHistoryEdit(sessionId: string, entryId: string | null): void {
-  if (entryId) {
-    pendingHistoryEdits.set(sessionId, entryId);
-    if (!historyEditDraftHolds.has(sessionId)) historyEditDraftHolds.set(sessionId, holdStoredDraft(sessionId));
-    return;
-  }
-  pendingHistoryEdits.delete(sessionId);
-  historyEditDraftHolds.get(sessionId)?.();
-  historyEditDraftHolds.delete(sessionId);
-}
-
-const PROMPT_SETTLE_INITIAL_DELAY_MS = 800;
-const PROMPT_SETTLE_POLL_MS = 600;
-const PROMPT_SETTLE_MAX_MS = 20_000;
-const AGENT_STATE_RECONCILE_MS = 15_000;
-const BASH_STATE_RECONCILE_MS = 1_000;
 // This page's id, the `?holder=` of its event streams: lib/page-debug.ts.
 export { peekPageId };
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/** How the run behind a `prompt_done` or `agent_settled` ended, as the wrapper marked it. */
-function agentEndInfo(event: { aborted?: boolean; failed?: true; subagentsActive?: true }, failed = false): AgentEndInfo {
-  return {
-    aborted: event.aborted === true,
-    ...(!event.aborted && (failed || event.failed === true) ? { failed: true } : {}),
-    ...(event.subagentsActive === true ? { subagentsActive: true } : {}),
-  };
-}
-
-function readCompactResult(result: unknown, reason: string): CompactResultInfo | null {
-  if (!result || typeof result !== "object") return null;
-  const r = result as CompactCommandResult;
-  if (typeof r.tokensBefore !== "number" || typeof r.estimatedTokensAfter !== "number") return null;
-  return { reason, tokensBefore: r.tokensBefore, estimatedTokensAfter: r.estimatedTokensAfter };
-}
-
-export interface ChatInputHandle {
-  insertText: (text: string) => void;
-  setText: (text: string) => void;
-  pasteText: (text: string) => void;
-  insertIfEmpty: (content: string) => void;
-  replaceMessage: (message: UserMessage) => boolean | void;
-  prependText: (text: string) => void;
-  addImages: (files: File[]) => void;
-  rekeyDraft: (previousKey: string, nextKey: string) => void;
-  restoreSubmission: (text: string, images?: Array<{ data: string; mimeType: string }>, targetDraftKey?: string) => void;
-}
-
-export interface AttachedImage {
-  data: string;
-  mimeType: string;
-  previewUrl: string;
-}
-
-/**
- * A normal send whose prompt request failed without the server's refusal (#1432):
- * what to give back should the server turn out never to have got it.
- */
-type UnconfirmedSend = {
-  runId: number;
-  sid: string;
-  message: string;
-  images?: AttachedImage[];
-  draftKey: string | undefined;
-  /** A fresh composer's: the cwd's parked draft, which the next fresh composer there takes back. */
-  parkedDraftKey: string | null;
-  /** The view's last saved entry when the prompt was sent: the prompt can only show up after it. */
-  lastEntryIdAtSend: string | null;
-  /** User messages with the same text the view already had after that entry (sent before, not saved yet when read). */
-  sameTextAfterSend: number;
-  /** The optimistic bubble, dropped with its text's return once a read shows the prompt is not there. */
-  bubble: AgentMessage;
-  /** userMessageKey() of the optimistic bubble: the user message the prompt becomes. */
-  key: string;
-  /** A slash command: an extension command or template need not become that user message. */
-  command: boolean;
-};
-/** `clear_queue` and `abort`: queued texts and images. */
-type RecalledPrompts = { steering?: string[]; followUp?: string[]; images?: Array<{ data: string; mimeType: string }> };
-
-type SlashCommandsResponse = {
-  commands?: SlashCommandInfo[];
-};
-
-/** A session's state read with its history (`loadSession(…, includeState)`). */
-type LoadedAgentState = { running: boolean; state?: AgentStateResponse };
-
-/**
- * What a session read came to: its history `loaded` (with the state read, when asked for and
- * answered), the session `missing` (404), `stale` (the hook moved to another session while it
- * ran), or an `error`. A caller that acts on a read having happened checks `loaded`.
- */
-type SessionLoad =
-  | { status: "loaded"; agentState: LoadedAgentState | null }
-  | { status: "missing" | "stale" | "error" };
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
   const {
@@ -634,7 +391,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [editEntryId, setEditEntryId] = useState(() => {
     const sid = session?.id;
     if (sid && !getDraft(sid)) setPendingHistoryEdit(sid, null);
-    return (sid && pendingHistoryEdits.get(sid)) || null;
+    return (sid && getPendingHistoryEdit(sid)) || null;
   });
   const [aborting, setAborting] = useState(false);
   const abortingRef = useRef(false);
