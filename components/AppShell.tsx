@@ -184,7 +184,7 @@ export function AppShell() {
   // Once the user has granted notification permission, register a Web Push
   // subscription so the server can notify backgrounded PWAs (notably iOS,
   // which suspends page JS and never receives the SSE completion event). The
-  // notification switches (Settings �?General, any tab) re-send it with the
+  // notification switches (Settings › General, any tab) re-send it with the
   // kinds they want, and the master switch off removes it (#2165).
   const notificationPreferences = useNotificationPreferences();
   useEffect(() => {
@@ -223,7 +223,7 @@ export function AppShell() {
   const notifiedAttentionRequestIdsRef = useRef(new Set<string>());
   // Sessions that finished while the tab was out of sight (#1484): the browser
   // Notification fires for the selected session, which the sidebar's unread
-  // markers exclude ("already looking" �?false while hidden). The favicon keeps
+  // markers exclude ("already looking" — false while hidden). The favicon keeps
   // their badge until the tab is opened again; never persisted, never dotted.
   const [hiddenFinishedSessionIds, setHiddenFinishedSessionIds] = useState<Set<string>>(new Set());
   // The page showing that session, or another page's sidebar, may have chimed
@@ -374,7 +374,7 @@ export function AppShell() {
   // True once a closing sidebar has finished its slide: CSS stops rendering the
   // panel's contents from then on (`sidebar-settled`), which takes the tree, the
   // file explorer and the toolbar out of style, layout and paint. It is state, so
-  // it must be cleared before the panel is drawn again �?in the same commit, or
+  // it must be cleared before the panel is drawn again — in the same commit, or
   // the reopening frame shows an empty panel.
   const [sidebarSettled, setSidebarSettled] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
@@ -509,7 +509,7 @@ export function AppShell() {
     setMobileSidebarReady(true);
   }, []);
   // A closing sidebar keeps drawing until its slide is over (200 ms on a desktop,
-  // 250 ms on a phone), then CSS stops rendering its contents �?the tree, the file
+  // 250 ms on a phone), then CSS stops rendering its contents — the tree, the file
   // explorer and the toolbar leave style, layout and paint until it is opened
   // again, while their state and scroll positions stay. Cleared in a layout effect
   // so the reopening commit already paints the panel.
@@ -524,7 +524,7 @@ export function AppShell() {
   // The address carries this tab's choice (`?sidebar=collapsed`), which is what a
   // reload reads (`getInitialNavigation()`): one tab's toggle never reaches
   // another's, and nothing has to be restored after the first paint. Keyed on the
-  // query too �?a session pick rebuilds it and would otherwise drop the parameter �?
+  // query too — a session pick rebuilds it and would otherwise drop the parameter —
   // and the desktop only: a phone's drawer closes on every pick, and that is not a
   // choice to write into its address.
   useEffect(() => {
@@ -679,8 +679,8 @@ export function AppShell() {
     setActiveTopPanel("session");
   }, [isMobile]);
 
-  // The composer opens Settings too: a bare /mcp opens Settings �?MCP (useAgentSession), and the
-  // empty new-session page a provider's pane in Settings �?Models.
+  // The composer opens Settings too: a bare /mcp opens Settings › MCP (useAgentSession), and the
+  // empty new-session page a provider's pane in Settings › Models.
   const openSettingsSection = useCallback((section: SettingsSection, modelsTarget?: ModelsSettingsTarget) => {
     if (isMobile) setMobileMinimapOpen(false);
     setExpandedPane("conversation");
@@ -1123,7 +1123,7 @@ export function AppShell() {
       if (token !== workspaceRestoreTokenRef.current) return; // stale switch
       const s = d?.sessions.find((x) => x.id === lastOpenSessionId);
       if (!s) {
-        // The list loaded but the remembered session is gone �?forget it.
+        // The list loaded but the remembered session is gone — forget it.
         // When the list itself failed (d === null) keep the memory so a
         // later switch retries the restore.
         if (d) clearLastOpen(projectKey);
@@ -1151,7 +1151,7 @@ export function AppShell() {
         router.replace(`?session=${encodeURIComponent(s.id)}`, { scroll: false });
       }
     };
-    // Fast path: the sidebar already delivered the catalogue �?restore
+    // Fast path: the sidebar already delivered the catalogue — restore
     // without waiting on a fresh /api/sessions round trip.
     if (sessionCatalog.length > 0) {
       adopt({ sessions: sessionCatalog });
@@ -1202,7 +1202,7 @@ export function AppShell() {
     ) {
       return;
     }
-    // Close any session that belongs to a different project �?it no longer
+    // Close any session that belongs to a different project — it no longer
     // matches the selected project directory.
     const previousDraftKey = activeNewSessionDraftKeyRef.current;
     if (previousDraftKey && currentFreshCwd) {
@@ -1266,7 +1266,7 @@ export function AppShell() {
     activeProjectKeyRef.current = projectKey;
     // Re-clicking the already-open session must not remount the chat and
     // re-run the full load/positioning cycle. Only skip when the effective
-    // cwd context already matches �?otherwise a pending cwd move still needs
+    // cwd context already matches — otherwise a pending cwd move still needs
     // the full re-select flow.
     if (!isRestore && !homeOpen && selectedSession) {
       const sameProject =
@@ -1288,7 +1288,7 @@ export function AppShell() {
       // onCwdChange effect firing after setSelectedCwd in the sidebar
       suppressCwdBumpRef.current = true;
     }
-    // Skip router.replace when the URL already has this session �?calling
+    // Skip router.replace when the URL already has this session — calling
     // replace in production Next.js triggers a Suspense remount loop.
     // Tab-memory restore lands on `/` and must write `?session=` so reload
     // and copy-link keep this session.
@@ -2107,7 +2107,7 @@ export function AppShell() {
     }
   }, [projectTrustCwd]);
 
-  // The restricted-mode banner and Settings �?MCP's trust notice open the same dialog.
+  // The restricted-mode banner and Settings › MCP's trust notice open the same dialog.
   const openProjectTrustDialog = useCallback(() => {
     setProjectTrustError(null);
     setProjectTrustDialogOpen(true);
@@ -2120,7 +2120,7 @@ export function AppShell() {
     setProjectTrust(status);
   }, [projectTrustCwd]);
 
-  // Settings �?MCP added a project server: `.pi/mcp.json` alone makes a folder require trust, and a
+  // Settings › MCP added a project server: `.pi/mcp.json` alone makes a folder require trust, and a
   // fresh folder was trusted in the same step. Every mounted section reloads in place on the new
   // status (projectTrustReloadKey); nothing was rebuilt, so the chat needs no new session key.
   const handleProjectTrustChanged = useCallback((cwd: string, status: ProjectTrustStatus) => {
@@ -2426,7 +2426,7 @@ export function AppShell() {
           {!iconOnly && <span>{translate("history.label")}</span>}
         </button>
         {(() => {
-          // 上下文压缩后当前消息可能不再包含 user 消息，需同时参考会话文件的消息总数�?
+          // 上下文压缩后当前消息可能不再包含 user 消息，需同时参考会话文件的消息总数。
           const hasMessages = Boolean(
             selectedSession
             && ((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0),
@@ -3370,7 +3370,7 @@ export function AppShell() {
         />
       )}
 
-      {/* Right panel: file viewer �?always mounted, width animated via CSS */}
+      {/* Right panel: file viewer — always mounted, width animated via CSS */}
       <div
         ref={attachFilePanel}
         id="file-panel"
@@ -3569,7 +3569,7 @@ export function AppShell() {
       </div>
     </div>
 
-    {/* After Settings, so it opens above it (z-index 1100 over 1000) when Settings �?MCP asks for it. */}
+    {/* After Settings, so it opens above it (z-index 1100 over 1000) when Settings › MCP asks for it. */}
     {projectTrustDialogOpen && projectTrustCwd && (
       <ProjectTrustDialog
         cwd={projectTrustCwd}
