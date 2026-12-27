@@ -19,7 +19,7 @@ after(() => {
 
 const main = `
 import Foundation
-let appName = "Pi Web"
+let appName = "PI-YUN"
 func show(_ label: String) { print(label, RemoteAccess.enabled, PhoneAccess.enabled) }
 switch CommandLine.arguments[1] {
 case "switches":
@@ -65,7 +65,7 @@ test("the Mac launcher", { skip }, async (t) => {
       await new Promise((resolve, reject) => child.stdout.once("data", resolve).once("end", () => reject(new Error("it did not start"))));
       return { child, ended: new Promise((resolve) => child.once("exit", (_, signal) => resolve(signal))) };
     };
-    const ours = await place(join(home, "Library/Caches/Pi Web/runtime/0.0.0-1/easytier/easytier-core"));
+    const ours = await place(join(home, "Library/Caches/PI-YUN/runtime/0.0.0-1/easytier/easytier-core"));
     const other = await place(join(home, "elsewhere/easytier/easytier-core"));
     assert.deepEqual(run("sweep"), [String(ours.child.pid), "left 0"]);
     assert.equal(await ours.ended, "SIGKILL");

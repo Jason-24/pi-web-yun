@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted. Implemented in `packaging/phone-access` and both launchers.
+Accepted. Implemented in `packaging/phone-access` and both launchers. The Android client lives in `packaging/android`.
 
 ## Context
 
-Reaching Pi Web at home from a phone took two things beginners do not have: a
+Reaching PI-YUN at home from a phone took two things beginners do not have: a
 private network between the two, and HTTPS, since a browser installs a web app
 and runs its service worker only on a secure origin. `http://<address>` is not
 one; `http://127.0.0.1` is, without a certificate.
@@ -15,28 +15,27 @@ one; `http://127.0.0.1` is, without a certificate.
 
 The desktop apps bundle EasyTier's `easytier-core` and run it, when the user
 turns phone access on, next to the server. The phone runs EasyTier too, inside
-the Pi Web app for Android or as its official app, whose port forward puts Pi
-Web at the phone's own `127.0.0.1`.
+the PI-YUN app for Android or as its official app, whose port forward puts PI-YUN at the phone's own `127.0.0.1`.
 
 - **No network interface on either side** (`no_tun`): no administrator rights
-  on the computer, no VPN slot on the phone, and Pi Web keeps listening on
+  on the computer, no VPN slot on the phone, and PI-YUN keeps listening on
   `127.0.0.1`.
 - **Never without the password.** A request over the tunnel arrives from
   `127.0.0.1`, so the server cannot tell it from a local one. The launchers
   start phone access only next to a server that asks for the password.
-- **A scan signs in.** The Pi Web app has a code of its own on the setup
+- **A scan signs in.** The PI-YUN app has a code of its own on the setup
   page: how to reach the computer, its name, and a login code. The app trades it
   through the tunnel for a session, which the helper gets with the password. It
   works once and for ten minutes, a few wrong ones void it, and the exported
   file has none: neither the password nor anything lasting is in a photo of the
   page beyond the network's key.
-- **The Pi Web app checks which computer answers.** EasyTier lets any device
+- **The PI-YUN app checks which computer answers.** EasyTier lets any device
   with the network's key claim the computer's address, and a phone then talks
   to that device: it would get the session, or show a sign-in page of its own.
   So the app enters through a TLS port of the helper (`gate.mjs`), whose key its
   code names, and talks to nobody else. The EasyTier app cannot check this, so
   there **the network's key is worth as much as the password**.
-- **Only Pi Web's port and the gate's** pass (`tcp_whitelist`); strangers
+- **Only PI-YUN's port and the gate's** pass (`tcp_whitelist`); strangers
   get neither in nor through (`private_mode`, an empty relay list); the
   management port stays on `127.0.0.1`, where EasyTier's default is every
   interface.
@@ -50,13 +49,12 @@ Web at the phone's own `127.0.0.1`.
   lacks UPnP and TCP hole punching.
 - **One implementation for both apps**: Node scripts that keep the key, run
   `easytier-core` and serve the setup page. The launchers hold the switch, the
-  password and the process. A page, not a native window, because the apps have
-  none and the page is one to write and test.
+  password and the process. A page, not a native window, so the same setup works from the Windows tray and the macOS menu bar.
 - **The default nodes introduce, and relay nothing.** Both sides connect to
   each, so one may be down. Every phone's configuration holds them, so they
   are names, behind which a server can move without a phone being set up again.
 - **Npcap's `Packet.dll` stays out.** `easytier-core.exe` links to it for a
-  transport not used here, and its license does not let Pi Web pass it on, so
+  transport not used here, and its license does not let PI-YUN pass it on, so
   `packaging/easytier/packet-stub` stands in.
 
 ## Consequences

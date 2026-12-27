@@ -1,4 +1,4 @@
-// The page that sets a phone up: a code for the Pi Web app to scan. The
+// The page that sets a phone up: a code for the PI-YUN app to scan. The
 // EasyTier app works too, by hand: it has no scanner, so any camera app reads
 // a code of its configuration and the user pastes it. Not on an iPhone, whose camera
 // offers to search the web for such a text, the key in it included: there the
@@ -52,7 +52,7 @@ export function renderPage({ strings, lang, nonce, port, code, config, nodes, de
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>${T("phone.page.title")} · Pi Web</title>
+<title>${T("phone.page.title")} · PI-YUN</title>
 <style nonce="${nonce}">
 :root { color-scheme: light dark; --bg: light-dark(#fff, #1a1a1a); --panel: light-dark(#f5f5f5, #242424); --hover: light-dark(#eee, #2e2e2e); --border: light-dark(#e0e0e0, #454545); --text: light-dark(#1a1a1a, #e8e8e8); --muted: light-dark(#515c6b, #b7b7b7); --accent: light-dark(#245bce, #a4c2f4); }
 * { box-sizing: border-box; }
@@ -93,7 +93,7 @@ li { padding: 0 0 6px 4px; }
 <summary>${T("phone.page.app")}</summary>
 <div>
 <ol>
-<li>${T("phone.page.appInstall", "%@").replace("%@", `<a href="https://github.com/agegr/pi-web-android/releases/latest" target="_blank" rel="noreferrer">Pi Web</a>`)}</li>
+<li>${T("phone.page.appInstall", "%@").replace("%@", `<a href="https://github.com/Jason-24/pi-web-yun/releases/latest/download/PI-YUN-android-arm64.apk" target="_blank" rel="noreferrer">PI-YUN</a>`)}</li>
 <li>${T("phone.page.scan")}</li>
 </ol>
 ${qrSvg(code)}
@@ -108,7 +108,7 @@ ${qrSvg(code)}
 <li>${T("phone.page.open", "%@").replace("%@", `<code>${escape(address)}</code>`)}</li>
 </ol>
 ${qrSvg(config)}
-<button class="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
+<button class="copy">${T("phone.page.copy")}</button><a class="button" href="pi-yun-phone.toml" download>${T("phone.page.file")}</a>
 </div>
 </details>
 <details class="way" name="way">
@@ -120,7 +120,7 @@ ${qrSvg(config)}
 <li>${T("phone.page.open", "%@").replace("%@", `<code>${escape(address)}</code>`)}</li>
 </ol>
 <p class="soft note">${T("phone.page.iphoneVpn")}</p>
-<button class="copy">${T("phone.page.copy")}</button><a class="button" href="pi-web-phone.toml" download>${T("phone.page.file")}</a>
+<button class="copy">${T("phone.page.copy")}</button><a class="button" href="pi-yun-phone.toml" download>${T("phone.page.file")}</a>
 </div>
 </details>
 <p class="soft">${T("phone.page.secret")}</p>

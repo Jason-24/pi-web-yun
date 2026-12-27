@@ -36,6 +36,10 @@ pi 通过 Bash 执行命令，而 Windows 自带的系统里没有 Bash。可以
 
 Windows 版 PI-YUN 读写的 `%USERPROFILE%\.pi\agent` 和 `pi` 命令行、npm 版 PI-YUN 是同一个：会话、设置、模型和插件都是共用的。应用自带的 Node.js 排在命令所用 `PATH` 的最后：你自己装的 Node.js 仍然是你的项目使用的那个。
 
+## 连接安卓手机
+
+右键点击托盘图标，开启**手机远程访问（测试版）**并设置密码。服务重启后，用 [PI-YUN 安卓版](../packaging/android/README.md) 扫描配对页的二维码。仅使用此功能时，无需开启局域网访问。以后可以选择**连接手机…**重新打开配对页。
+
 ## 从其他设备访问
 
 想在同一 Wi-Fi 下用手机或平板使用 PI-YUN，就在托盘图标的菜单中选择**允许其他设备访问**，并设置一个至少 8 个字符的密码。PI-YUN 会重启并开始在网络上监听；之后可以在菜单里复制访问地址（`http://<这台电脑的地址>:<端口>`），或者更改密码。独立窗口和每个浏览器都需要分别用这个密码登录一次。再次选择该项即可关闭。第一次开启时，Windows Defender 防火墙会询问是否允许 node.exe 接受连接：在专用网络上允许即可。
@@ -63,4 +67,4 @@ PI-YUN 启动时会检查一次新版本，之后每天检查一次；想马上�
 
 ## 构建
 
-`packaging/windows/build-app.sh` 构建 zip（启动器需要 .NET SDK）；`.github/workflows/windows-app.yml` 在每次发布时运行它，并把结果实际启动一次。可用选项见脚本开头的说明。
+`packaging/windows/build-app.sh` 构建 zip。启动器需要 .NET SDK，手机远程访问所需的 `packet.dll` 需要 Visual Studio C++ 工具。`.github/workflows/windows-app.yml` 在每次发布时运行脚本并测试启动和手机连接。可用选项见脚本开头的说明。

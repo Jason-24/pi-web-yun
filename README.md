@@ -50,6 +50,10 @@
 
 Windows 版完整解压 ZIP 后，运行 `PI-YUN.exe` 即可打开独立窗口。若系统缺少 WebView2 运行时或初始化失败，PI-YUN 会改用默认浏览器。关闭窗口会隐藏到系统托盘，单击托盘图标即可恢复。要停止服务，请在托盘菜单中选择 **退出 PI-YUN**。
 
+### 安卓客户端
+
+PI-YUN 安卓版支持 Android 10 及以上的 ARM64 手机。请从[本项目的正式发布页](https://github.com/Jason-24/pi-web-yun/releases)选择带有 `PI-YUN-android-arm64.apk` 的版本。在 Windows 托盘或 macOS 的 **Y** 菜单中开启**手机远程访问（测试版）**，用手机上的 PI-YUN 扫描配对码。电脑需要保持运行。详见[安卓安装与构建说明](./packaging/android/README.md)。
+
 ### 环境要求
 
 - **通过 npm 运行时**需要 Node.js `22.19.0` 或更高版本（可通过 `node --version` 检查）

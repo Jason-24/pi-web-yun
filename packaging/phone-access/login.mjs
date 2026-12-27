@@ -1,5 +1,5 @@
 // Signs in a phone that has just scanned the setup page's code, so that nobody
-// types the password on it. The code carries a login code; the Pi Web app hands
+// types the password on it. The code carries a login code; the PI-YUN app hands
 // it in through the gate (gate.mjs) and gets a session, which this process
 // obtains with the password as a browser would.
 //
@@ -79,14 +79,14 @@ export function loginServer({ code, webPort, password, log }) {
         body: JSON.stringify({ password }),
       });
       let signedIn = await signIn();
-      // Someone just mistyped the password: Pi Web makes everyone wait a little.
+      // Someone just mistyped the password: PI-YUN makes everyone wait a little.
       const wait = Number(signedIn.headers.get("retry-after"));
       if (signedIn.status === 429 && wait <= 5) {
         await new Promise((resolve) => setTimeout(resolve, wait * 1000));
         signedIn = await signIn();
       }
       const cookies = signedIn.headers.getSetCookie();
-      if (!signedIn.ok || !cookies.length) throw new Error(`Pi Web answered ${signedIn.status}`);
+      if (!signedIn.ok || !cookies.length) throw new Error(`PI-YUN answered ${signedIn.status}`);
       log("phone signed in");
       return answer(200, { cookies });
     } catch (error) {

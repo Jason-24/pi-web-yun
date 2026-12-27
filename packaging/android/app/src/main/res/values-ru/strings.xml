@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">PI-YUN</string>
+    <string name="setup">В меню PI-YUN на компьютере включите «Доступ с телефона отовсюду» и отсканируйте QR-код.</string>
+    <string name="scan">Сканировать QR-код</string>
+    <string name="scan_prompt">Отсканируйте код на экране компьютера</string>
+    <string name="bad_code">Отсканируйте код подключения PI-YUN.</string>
+    <string name="step_node">Подключение к узлу…</string>
+    <string name="step_computer">Поиск компьютера…</string>
+    <string name="step_answer">Компьютер найден. Повторное подключение…</string>
+    <string name="step_page">Открытие PI-YUN…</string>
+    <string name="no_node">Нет связи с интернетом или узлами.</string>
+    <string name="no_computer">Компьютер не отвечает. Убедитесь, что он включён и в меню PI-YUN включён «Доступ с телефона отовсюду».</string>
+    <string name="stranger">Ответило другое устройство. Подключение отклонено. Создайте новый ключ на компьютере и снова отсканируйте код.</string>
+    <string name="retry">Повторить</string>
+    <string name="saved">Сохранено в «Загрузки»: %s</string>
+    <string name="save_failed">Не удалось скачать файл</string>
+    <string name="reconnecting">Связь прервана. Повторное подключение…</string>
+    <string name="reconnected">✓ Связь восстановлена</string>
+    <string name="computers">Мои компьютеры</string>
+    <string name="current">Текущий</string>
+    <string name="remove">Удалить</string>
+    <string name="remove_name">Удалить «%s»?</string>
+    <string name="remove_text">Для повторного подключения отсканируйте код ещё раз.</string>
+    <string name="stop">Остановить</string>
+    <string name="keep">Сохранять соединение в фоне</string>
+    <string name="keep_connected">Подключено к «%s»</string>
+    <string name="keep_lost">Связь с «%s» потеряна</string>
+    <string name="keep_stop">Отключить</string>
+</resources>

@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">PI-YUN</string>
+    <string name="setup">Turn on Phone Access in the PI-YUN desktop menu, then scan the code.</string>
+    <string name="scan">Scan Code</string>
+    <string name="scan_prompt">Scan the code on your computer</string>
+    <string name="bad_code">Scan a PI-YUN pairing code.</string>
+    <string name="step_node">Connecting to a node…</string>
+    <string name="step_computer">Looking for the computer…</string>
+    <string name="step_answer">Computer found, reconnecting…</string>
+    <string name="step_page">Opening PI-YUN…</string>
+    <string name="no_node">No connection to the internet or the nodes.</string>
+    <string name="no_computer">No answer. Is it on, with Phone Access in PI-YUN\'s menu checked?</string>
+    <string name="stranger">Another device answered in its place, and was refused. Create a new key on the computer, then scan its code.</string>
+    <string name="retry">Retry</string>
+    <string name="saved">Saved to Downloads: %s</string>
+    <string name="save_failed">The download failed</string>
+    <string name="reconnecting">Connection lost. Reconnecting…</string>
+    <string name="reconnected">✓ Reconnected</string>
+    <string name="computers">Your Computers</string>
+    <string name="current">Current</string>
+    <string name="remove">Remove</string>
+    <string name="remove_name">Remove %s?</string>
+    <string name="remove_text">To connect to it again, scan its code.</string>
+    <string name="stop">Stop</string>
+    <string name="keep">Stay Connected in the Background</string>
+    <string name="keep_connected">Connected to %s</string>
+    <string name="keep_lost">Connection to %s lost</string>
+    <string name="keep_stop">Disconnect</string>
+</resources>

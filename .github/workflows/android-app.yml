@@ -1,0 +1,117 @@
+name: Android App
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "packaging/android/**"
+      - "packaging/phone-access/**"
+      - "public/icons/yun-mark-512.png"
+      - ".github/workflows/android-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: github.repository == 'Jason-24/pi-web-yun'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK: 26.0.10792818
+      RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    defaults:
+      run:
+        working-directory: packaging/android
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Check version and icon
+        run: |
+          version=$(node -p "require('../../package.json').version")
+          if [[ "$RELEASE" == true && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag does not match package.json ($version)"
+            exit 1
+          fi
+          cmp ../../public/icons/yun-mark-512.png app/src/main/res/drawable-nodpi/logo.png
+      - uses: actions/cache@v6
+        id: native
+        with:
+          path: packaging/android/app/src/main/jniLibs
+          key: android-arm64-${{ env.NDK }}-${{ hashFiles('packaging/android/scripts/**', 'packaging/android/app/src/main/java/com/easytier/**') }}
+      - name: Build EasyTier
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK"
+          cargo install cargo-ndk --version 4.1.2 --locked
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK" bash scripts/build-native.sh
+      - name: Test pairing and build APK
+        run: |
+          if [[ "$RELEASE" == true ]]; then
+            bash gradlew --no-daemon testDebugUnitTest assembleRelease
+            apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          else
+            bash gradlew --no-daemon testDebugUnitTest assembleDebug
+            apk=app/build/outputs/apk/debug/app-debug.apk
+          fi
+          unzip -t "$apk" lib/arm64-v8a/libeasytier_android_jni.so
+          echo "APK=$apk" >> "$GITHUB_ENV"
+      - name: Sign tagged releases
+        if: env.RELEASE == 'true'
+        env:
+          KEY_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEY_BASE64" || -z "$KEY_PASSWORD" ]]; then
+            echo "::error::Missing Android signing secrets. See docs/release.md"
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/pi-yun.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY_BASE64" | base64 --decode > "$key"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-type PKCS12 \
+            --ks-key-alias pi-yun --ks-pass env:KEY_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out PI-YUN-android-arm64.apk "$APK"
+      - name: Verify APK
+        run: |
+          if [[ "$RELEASE" != true ]]; then cp "$APK" PI-YUN-android-arm64-debug.apk; fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs PI-YUN-android-arm64*.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-yun-android-arm64
+          path: packaging/android/PI-YUN-android-arm64*.apk
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pi-yun-android-arm64
+      - name: Attach to the shared GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "" \
+            || gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" PI-YUN-android-arm64.apk --clobber

@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">PI-YUN</string>
+    <string name="setup">컴퓨터의 PI-YUN 메뉴에서 ‘어디서나 휴대폰으로 접속’을 켠 다음 QR 코드를 스캔하세요.</string>
+    <string name="scan">QR 코드 스캔</string>
+    <string name="scan_prompt">컴퓨터 화면의 QR 코드를 스캔하세요</string>
+    <string name="bad_code">PI-YUN 연결 코드를 스캔하세요.</string>
+    <string name="step_node">노드에 연결하는 중…</string>
+    <string name="step_computer">컴퓨터를 찾는 중…</string>
+    <string name="step_answer">컴퓨터를 찾았습니다. 다시 연결하는 중…</string>
+    <string name="step_page">PI-YUN을 여는 중…</string>
+    <string name="no_node">인터넷이나 노드에 연결할 수 없습니다.</string>
+    <string name="no_computer">응답이 없습니다. 컴퓨터가 켜져 있고 PI-YUN 메뉴에서 ‘어디서나 휴대폰으로 접속’이 활성화되어 있는지 확인하세요.</string>
+    <string name="stranger">다른 기기가 응답하여 연결을 거부했습니다. 컴퓨터에서 새 키를 만든 다음 코드를 다시 스캔하세요.</string>
+    <string name="retry">다시 시도</string>
+    <string name="saved">다운로드 폴더에 저장됨: %s</string>
+    <string name="save_failed">다운로드 실패</string>
+    <string name="reconnecting">연결이 끊겼습니다. 다시 연결하는 중…</string>
+    <string name="reconnected">✓ 다시 연결됨</string>
+    <string name="computers">내 컴퓨터</string>
+    <string name="current">현재</string>
+    <string name="remove">삭제</string>
+    <string name="remove_name">%s을(를) 삭제할까요?</string>
+    <string name="remove_text">다시 연결하려면 코드를 다시 스캔하세요.</string>
+    <string name="stop">중지</string>
+    <string name="keep">백그라운드에서 연결 유지</string>
+    <string name="keep_connected">%s에 연결됨</string>
+    <string name="keep_lost">%s 연결이 끊어짐</string>
+    <string name="keep_stop">연결 해제</string>
+</resources>

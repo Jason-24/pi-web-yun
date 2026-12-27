@@ -73,12 +73,12 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   assert.equal(first.et, null, "no ET_* variable overrides the configuration");
   const secret = JSON.parse(readFileSync(file("kept/network.json"), "utf8")).networkSecret;
   assert.ok(first.config.includes(secret));
-  const phone = await (await fetch(`${url}pi-web-phone.toml`)).text();
+  const phone = await (await fetch(`${url}pi-yun-phone.toml`)).text();
   assert.ok(phone.includes(secret));
 
   // Without the token, from another name for this address, or from another page.
   assert.equal((await fetch(`${origin}/`)).status, 404);
-  assert.equal((await fetch(`${origin}/${"a".repeat(32)}/pi-web-phone.toml`)).status, 404);
+  assert.equal((await fetch(`${origin}/${"a".repeat(32)}/pi-yun-phone.toml`)).status, 404);
   const rebound = await new Promise((resolve) => request(url, { headers: { Host: `evil.example:${port}` } }, (r) => { r.resume(); resolve(r.statusCode); }).end());
   assert.equal(rebound, 404);
   const post = (action, body, from = origin) => fetch(url + action, { method: "POST", headers: { Origin: from }, body: JSON.stringify(body) });
@@ -90,7 +90,7 @@ test("the page sets a phone up, its token guards it, and easytier-core ends with
   chmodSync(file("kept"), 0o500);
   assert.equal((await post("key", {})).status, 500);
   chmodSync(file("kept"), 0o700);
-  assert.equal(await (await fetch(`${url}pi-web-phone.toml`)).text(), phone);
+  assert.equal(await (await fetch(`${url}pi-yun-phone.toml`)).text(), phone);
   assert.equal(starts().length, 1);
 
   // Two changes at once: one new process, with the last network.

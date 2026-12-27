@@ -1,11 +1,11 @@
 // Phone access of the desktop apps: runs EasyTier's easytier-core, which
-// carries a phone's connection to Pi Web on 127.0.0.1, and serves the page
+// carries a phone's connection to PI-YUN on 127.0.0.1, and serves the page
 // that sets a phone up. Both launchers (macOS, Windows) start it with the
 // bundled Node.js next to the server and end it with it; they turn the
 // server's password on first, which this never does.
 //
-//   PI_WEB_PHONE_PORT     Pi Web's port
-//   PI_WEB_PHONE_PASSWORD Pi Web's password, to sign in a phone that scans the code
+//   PI_WEB_PHONE_PORT     PI-YUN's port
+//   PI_WEB_PHONE_PASSWORD PI-YUN's password, to sign in a phone that scans the code
 //   PI_WEB_PHONE_NETWORK  the file that keeps the network's key
 //   PI_WEB_PHONE_LOG      the log to write
 //   PI_WEB_PHONE_STRINGS  the Localizable.strings of the app's language
@@ -200,8 +200,8 @@ async function answer(request, response) {
       return send(200, "text/html", page, { "Content-Security-Policy": contentSecurityPolicy(nonce) });
     }
     if (action === "status") return send(200, "application/json", JSON.stringify({ ...status(), login: loginCode.current }));
-    if (action === "pi-web-phone.toml") {
-      return send(200, "application/toml", phoneConfig(network, port), { "Content-Disposition": 'attachment; filename="pi-web-phone.toml"' });
+    if (action === "pi-yun-phone.toml") {
+      return send(200, "application/toml", phoneConfig(network, port), { "Content-Disposition": 'attachment; filename="pi-yun-phone.toml"' });
     }
   }
   if (request.method === "POST" && request.headers.origin === origin) {

@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">PI-YUN</string>
+    <string name="setup">在电脑的 PI-YUN 菜单中开启“手机远程访问”，然后扫描二维码。</string>
+    <string name="scan">扫描二维码</string>
+    <string name="scan_prompt">扫描电脑上的二维码</string>
+    <string name="bad_code">这不是 PI-YUN 的二维码。</string>
+    <string name="step_node">正在连接节点…</string>
+    <string name="step_computer">正在寻找电脑…</string>
+    <string name="step_answer">已找到电脑，正在重连…</string>
+    <string name="step_page">正在打开 PI-YUN…</string>
+    <string name="no_node">无法连接网络或节点。</string>
+    <string name="no_computer">没有响应。请确认电脑已开机，并在 PI-YUN 菜单中开启了“手机远程访问”。</string>
+    <string name="stranger">有其他设备冒充这台电脑，已拒绝连接。请在电脑上生成新密钥，再重新扫码。</string>
+    <string name="retry">重试</string>
+    <string name="saved">已保存到“下载”：%s</string>
+    <string name="save_failed">下载失败</string>
+    <string name="reconnecting">连接已断开，正在重连…</string>
+    <string name="reconnected">✓ 已重新连接</string>
+    <string name="computers">我的电脑</string>
+    <string name="current">当前</string>
+    <string name="remove">删除</string>
+    <string name="remove_name">删除“%s”？</string>
+    <string name="remove_text">要再次连接，需要重新扫描它的二维码。</string>
+    <string name="stop">停止</string>
+    <string name="keep">后台保持连接</string>
+    <string name="keep_connected">已连接“%s”</string>
+    <string name="keep_lost">与“%s”的连接已断开</string>
+    <string name="keep_stop">断开</string>
+</resources>

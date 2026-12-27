@@ -1,9 +1,9 @@
-// Opens a running desktop app's Pi Web as a phone does, over EasyTier: a node
+// Opens a running desktop app's PI-YUN as a phone does, over EasyTier: a node
 // and a "phone", both easytier-core on this computer, and the configuration
 // from the app's setup page. Needs phone access on in the app, and replaces its
 // network's nodes: run it against a scratch copy, as the Windows workflow does.
 //
-//   node packaging/phone-access/e2e.mjs <easytier-core> <phone-access.log> <Pi Web port> <password>
+//   node packaging/phone-access/e2e.mjs <easytier-core> <phone-access.log> <PI-YUN port> <password>
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -82,11 +82,11 @@ no_tun = true
   await until("the computer at the node", async () => (await state()).state === "waiting");
   console.log("computer: at the node, no phone yet");
 
-  // Pi Web has the phone's port on this computer. The second forward tries
-  // for a port of this computer that is not Pi Web's.
+  // PI-YUN has the phone's port on this computer. The second forward tries
+  // for a port of this computer that is not PI-YUN's.
   const [phonePort, otherPort, gatePort] = [await freePort(), await freePort(), await freePort()];
   const code = JSON.parse(JSON.parse(/^const code = (".*");$/m.exec(await (await fetch(setup)).text())[1]));
-  const config = (await (await fetch(`${setup}pi-web-phone.toml`)).text()).replace(`bind_addr = "127.0.0.1:${port}"`, `bind_addr = "127.0.0.1:${phonePort}"`);
+  const config = (await (await fetch(`${setup}pi-yun-phone.toml`)).text()).replace(`bind_addr = "127.0.0.1:${port}"`, `bind_addr = "127.0.0.1:${phonePort}"`);
   assert.ok(config.includes(`"127.0.0.1:${phonePort}"`));
   await easytier("phone", config.replace("[[port_forward]]", `[[port_forward]]
 proto = "tcp"
@@ -101,9 +101,9 @@ dst_addr = "${COMPUTER_ADDRESS}:${code.gate}"
 [[port_forward]]`));
 
   const phone = `http://127.0.0.1:${phonePort}`;
-  await until("Pi Web on the phone", async () => (await fetch(`${phone}/login`, { signal: AbortSignal.timeout(5_000) })).ok);
+  await until("PI-YUN on the phone", async () => (await fetch(`${phone}/login`, { signal: AbortSignal.timeout(5_000) })).ok);
   assert.equal((await until("the phone in the status", async () => { const s = await state(); return s.state === "connected" && s; })).phones, 1);
-  console.log("phone: Pi Web answers, connected directly");
+  console.log("phone: PI-YUN answers, connected directly");
 
   const get = async (path, secret) => (await fetch(phone + path, { redirect: "manual", headers: secret ? { Authorization: `Basic ${Buffer.from(`pi:${secret}`).toString("base64")}` } : {} })).status;
   // The right one first: a wrong one makes the next attempt wait.
@@ -112,7 +112,7 @@ dst_addr = "${COMPUTER_ADDRESS}:${code.gate}"
   assert.ok(answers.page >= 300 && answers.page < 400, "the page asks to sign in");
   assert.deepEqual([answers.right, answers.none, answers.wrong], [200, 401, 401]);
 
-  // The Pi Web app's way: the gate, once it has shown the key the code names.
+  // The PI-YUN app's way: the gate, once it has shown the key the code names.
   const gate = { host: "127.0.0.1", port: gatePort, rejectUnauthorized: false };
   const check = (socket) => assert.equal(gatePin(socket.getPeerX509Certificate().publicKey.export({ type: "spki", format: "pem" })), code.pin);
   const redeem = () => new Promise((resolve, reject) => {

@@ -1,0 +1,14 @@
+libeasytier_android_jni.so in this app is built from EasyTier's own source,
+licensed under the GNU Lesser General Public License v3 (EasyTier-LICENSE.txt,
+which builds on GPL-3.0.txt), with one change of December 2026: a new
+connection looks for other devices more often in its first 30 seconds, and
+repeats its first questions sooner when they get no answer. The change is
+scripts/easytier.patch in https://github.com/Jason-24/pi-web-yun/tree/main/packaging/android, under the
+same license. EasyTierJNI.kt, which calls the library, is EasyTier's too. You
+may build the app with another version of EasyTier: scripts/build-native.sh
+there makes the library.
+
+Source code: https://github.com/EasyTier/EasyTier, tag v2.7.2
+
+The scanner is ZXing Android Embedded (Apache License 2.0):
+https://github.com/journeyapps/zxing-android-embedded

@@ -43,6 +43,10 @@ PI-YUN.app reads and writes the same `~/.pi/agent` as the `pi` CLI and the npm v
 
 Commands the agent and the terminal run see the same environment as a shell in Terminal: the `PATH` and variables your `~/.zprofile` and `~/.zshrc` set, so tools from Homebrew, nvm or conda and API keys you export there work. The app reads them when the server starts: after editing those files, quit PI-YUN from the Y menu and open it again. The app's own Node.js comes last in that `PATH`: a Node.js you installed stays the one your projects use.
 
+## Connect an Android Phone
+
+In the **Y** menu, turn on **Phone Access from Anywhere (Beta)** and set a password. After PI-YUN restarts, scan the pairing code with PI-YUN for Android. You can reopen the page with **Connect a Phone…**. You can leave LAN access off.
+
 ## Access from Other Devices
 
 To use PI-YUN from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the Y menu and set a password of at least 8 characters. PI-YUN restarts listening on the network; the Y menu then copies its address (`http://<this Mac's address>:<port>`) and changes the password. Every browser signs in once with it, this Mac's included. Choose the item again to turn it off.

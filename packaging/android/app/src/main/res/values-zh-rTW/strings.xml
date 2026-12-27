@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">PI-YUN</string>
+    <string name="setup">在電腦的 PI-YUN 選單中開啟「手機遠端存取」，然後掃描 QR 碼。</string>
+    <string name="scan">掃描 QR 碼</string>
+    <string name="scan_prompt">掃描電腦上的 QR 碼</string>
+    <string name="bad_code">請掃描 PI-YUN 的配對碼。</string>
+    <string name="step_node">正在連線至節點…</string>
+    <string name="step_computer">正在尋找電腦…</string>
+    <string name="step_answer">已找到電腦，正在重新連線…</string>
+    <string name="step_page">正在開啟 PI-YUN…</string>
+    <string name="no_node">無法連上網際網路或節點。</string>
+    <string name="no_computer">電腦沒有回應。請確認電腦已開機，且已在 PI-YUN 選單中開啟「手機遠端存取」。</string>
+    <string name="stranger">回應來自其他裝置，已拒絕連線。請在電腦上產生新金鑰，再重新掃碼。</string>
+    <string name="retry">重試</string>
+    <string name="saved">已儲存至「下載」資料夾：%s</string>
+    <string name="save_failed">下載失敗</string>
+    <string name="reconnecting">連線中斷，正在重新連線…</string>
+    <string name="reconnected">✓ 已重新連線</string>
+    <string name="computers">我的電腦</string>
+    <string name="current">目前</string>
+    <string name="remove">移除</string>
+    <string name="remove_name">移除「%s」？</string>
+    <string name="remove_text">如需再次連線，請重新掃描配對碼。</string>
+    <string name="stop">停止</string>
+    <string name="keep">在背景保持連線</string>
+    <string name="keep_connected">已連線至「%s」</string>
+    <string name="keep_lost">與「%s」的連線已中斷</string>
+    <string name="keep_stop">中斷連線</string>
+</resources>

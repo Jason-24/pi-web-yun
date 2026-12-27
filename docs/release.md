@@ -1,10 +1,10 @@
 # PI-YUN 发布指南
 
-本指南针对 `Jason-24/pi-web-yun` 和 npm 包 `pi-yun`。推送与包版本匹配的 `v*` 标签会触发 Windows 和 macOS 桌面构建。桌面工作流会将 ZIP 上传到对应的 GitHub Release，如果不存在就创建草稿。`publish.yml` 仍限定在上游执行，PI-YUN 的 npm 包和容器镜像需要另行发布。
+本指南针对 `Jason-24/pi-web-yun` 和 npm 包 `pi-yun`。推送与包版本匹配的 `v*` 标签会触发 Windows、macOS 和 Android 构建。三个工作流会将产物上传到同一个 GitHub Release，如果不存在就创建草稿。`publish.yml` 仍限定在上游执行，PI-YUN 的 npm 包和容器镜像需要另行发布。
 
 ## 本地验证桌面版
 
-在没有开发服务器的独立干净检出目录中运行以下命令。Windows 使用 Git Bash 和 .NET SDK，macOS 使用 Xcode 命令行工具。两者都需要 Node.js 和 npm。指定本地 tarball 可将尚未发布的改动打进桌面版。
+在没有开发服务器的独立干净检出目录中运行以下命令。Windows 使用 Git Bash、.NET SDK 和 Visual Studio C++ 工具（含目标架构），macOS 使用 Xcode 命令行工具。两者都需要 Node.js 和 npm。指定本地 tarball 可将尚未发布的改动打进桌面版。
 
 ```bash
 npm ci
@@ -19,6 +19,18 @@ ARCH=x64 REQUIRE_LAUNCHER=1 bash packaging/windows/build-app.sh
 产物位于 `packaging/<平台>/out/`。两种平台都可指定 `ARCH=x64` 或 `ARCH=arm64`。解压后检查页面、托盘或菜单栏、退出后端口释放情况。手动运行桌面工作流只生成 Actions 构建产物。
 
 在 Windows 上运行 `PI-YUN.exe`，检查 WebView2 独立窗口、关闭后隐藏到托盘、单击托盘图标及再次启动时恢复窗口。缺少 WebView2 运行时或初始化失败时应打开默认浏览器。设置 `PI_WEB_NO_OPEN=1` 只能验证托盘服务，测试窗口前请先取消该设置。
+
+## 安卓签名
+
+[安卓工程](../packaging/android/README.md) 从根目录的 `package.json` 读取版本号。手动触发 Android App 或提交 PR 只生成调试包。推送版本标签时，工作流构建未签名的 APK，使用 `apksigner` 签名并验证，再上传 `PI-YUN-android-arm64.apk`。缺少签名信息时会中止发布。
+
+首次发布前，在仓库外准备 PKCS#12 密钥库，别名为 `pi-yun`，密钥和密钥库使用同一个密码。若已有发布密钥，请继续使用原密钥。新建时可在安全的目录中运行以下命令，按提示输入密码。
+
+```bash
+keytool -genkeypair -storetype PKCS12 -keystore pi-yun.p12 -alias pi-yun -keyalg RSA -keysize 3072 -validity 10000
+```
+
+将密钥库文件的 Base64 内容存为仓库 Actions Secret `ANDROID_KEYSTORE_BASE64`，密码存为 `ANDROID_KEYSTORE_PASSWORD`。请离线备份密钥和密码，切勿提交到仓库。后续更新需要同一签名。
 
 ## 发布前检查
 
@@ -62,6 +74,6 @@ git push origin main v<version>
 
 不要使用 `git push --tags`：本地可能存在从上游或其他来源获取的标签。如果版本尚未改变，也可给已有目标提交打与其版本一致的标签；确保需要发布的全部修改都已提交并包含在标签内。
 
-等待 Windows App 和 macOS App 两个工作流完成。在 GitHub Release 草稿中核对两个平台各自的 x64 和 arm64 ZIP，填写发布说明后再发布。桌面更新检查只读取已公开的最新正式版。
+等待 Windows App、macOS App 和 Android App 全部完成。在同一个 GitHub Release 草稿中核对两个桌面平台各自的 x64 和 arm64 ZIP，以及已签名的 `PI-YUN-android-arm64.apk`。填写发布说明后再发布。桌面更新检查和配对页的 APK 下载链接都使用最新正式版。
 
 最后核对远端标签、GitHub Release 页面和 npm 版本。标签、GitHub Release 和 npm 发布是独立动作；未执行的步骤不会自动完成。Docker 使用本仓库的 [Docker 指南](./docker.md)自行构建，现有工作流不会为此 fork 自动发布镜像。

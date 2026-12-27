@@ -54,12 +54,12 @@ const comparable = (url) => (URL.canParse(url) ? new URL(url).href.replace(/\/$/
 
 /** The name is what tells one network from another at the node; the secret is what lets a device in. */
 export function newKey() {
-  return { networkName: `pi-web-${randomBytes(8).toString("hex")}`, networkSecret: randomBytes(24).toString("base64url") };
+  return { networkName: `pi-yun-${randomBytes(8).toString("hex")}`, networkSecret: randomBytes(24).toString("base64url") };
 }
 
 /**
  * The stored network, or a new one. The id tells a phone with several computers
- * which one this is, and stays when the key changes. The gate is the Pi Web
+ * which one this is, and stays when the key changes. The gate is the PI-YUN
  * app's way in (gate.mjs): its port, null before the first start, and its key.
  * `nodes` is null while they are the default.
  */
@@ -108,13 +108,13 @@ uri = ${quote(node)}
 /**
  * No network interface (no_tun), so no administrator rights: EasyTier hands
  * connections to COMPUTER_ADDRESS to this computer's 127.0.0.1. Of those,
- * only Pi Web's port and the gate's pass. The listeners take any free port, and
+ * only PI-YUN's port and the gate's pass. The listeners take any free port, and
  * strangers who find them get neither in (private_mode) nor through (the relay
  * list).
  */
 export function computerConfig(network, port) {
-  return `instance_name = "pi-web"
-hostname = "pi-web"
+  return `instance_name = "pi-yun"
+hostname = "pi-yun"
 ipv4 = "${COMPUTER_ADDRESS}/24"
 dhcp = false
 listeners = ["tcp://0.0.0.0:0", "udp://0.0.0.0:0"]
@@ -130,7 +130,7 @@ relay_network_whitelist = ""
 }
 
 /**
- * What the Pi Web app scans, read by Pairing.parse() in pi-web-android. Short,
+ * What the PI-YUN app scans, read by Pairing.parse() in packaging/android. Short,
  * since a dense code is hard to scan: how to connect is the app's to know.
  * `pin` is how it knows this computer from another device with the network's
  * key, and `login` signs the phone in (login.mjs).
@@ -141,16 +141,16 @@ export function phoneCode(network, { port, computer, login }) {
 }
 
 /**
- * The phone opens Pi Web at its own 127.0.0.1, which browsers treat as secure
- * without a certificate: that is what lets it install Pi Web as an app. The
- * port is the same on both sides, as Pi Web's Host check and the page expect.
+ * The phone opens PI-YUN at its own 127.0.0.1, which browsers treat as secure
+ * without a certificate: that is what lets it install PI-YUN as an app. The
+ * port is the same on both sides, as PI-YUN's Host check and the page expect.
  * Nothing comes in the other way: the whitelists keep other devices of the
  * network from what listens on the phone.
  *
- * This is for the EasyTier app; the Pi Web app makes its own from phoneCode().
+ * This is for the EasyTier app; the PI-YUN app makes its own from phoneCode().
  */
 export function phoneConfig(network, port) {
-  return `instance_name = "pi-web"
+  return `instance_name = "pi-yun"
 hostname = "phone"
 dhcp = true
 listeners = []

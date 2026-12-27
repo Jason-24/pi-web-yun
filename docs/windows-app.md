@@ -36,6 +36,10 @@ pi runs commands through Bash, which Windows does not have. Either install [Git 
 
 PI-YUN for Windows reads and writes the same `%USERPROFILE%\.pi\agent` as the `pi` CLI and the npm version of PI-YUN: sessions, settings, models and plugins are shared. The app's own Node.js comes last in the `PATH` its commands see: a Node.js you installed stays the one your projects use.
 
+## Connect an Android Phone
+
+Right-click the tray icon, turn on **Phone Access from Anywhere (Beta)** and set a password. After PI-YUN restarts, scan the pairing code with PI-YUN for Android. You can reopen the page with **Connect a Phone…**. You can leave LAN access off.
+
 ## Access from Other Devices
 
 To use PI-YUN from a phone or tablet on the same Wi-Fi, choose **Allow Access from Other Devices** in the tray icon's menu and set a password of at least 8 characters. PI-YUN restarts listening on the network; the menu then copies its address (`http://<this PC's address>:<port>`) and changes the password. Sign in once in the desktop window and separately in each browser. Choose the item again to turn it off. The first time, Windows Defender Firewall asks whether node.exe may accept connections: allow it on private networks.
@@ -63,4 +67,4 @@ To uninstall, turn off **Start at Login** if you use it, then quit PI-YUN and de
 
 ## Building It
 
-`packaging/windows/build-app.sh` builds the zip (the launcher needs the .NET SDK); `.github/workflows/windows-app.yml` runs it for each release and starts the result once. See the script's header for its options.
+`packaging/windows/build-app.sh` builds the zip. The launcher requires the .NET SDK and the phone access library requires the Visual Studio C++ tools. The Windows App workflow tests startup and phone access on each release. See the script's header for its options.

@@ -56,6 +56,11 @@
 "update.download" = "下載";
 "remote.unavailableTitle" = "其他裝置存取已關閉";
 "remote.unavailableDetail" = "PI-YUN 無法寫入自己的檔案，而從其他裝置存取需要寫入這些檔案才能確保安全，所以暫時只為這台電腦提供服務。請確保 PI-YUN 所在的檔案夾可以寫入（Windows 上不要放在 Program Files 下），然後重新開啟。";
+"phone.menu" = "手機遠端存取（測試版）";
+"phone.setup" = "連接手機…";
+"phone.failed" = "手機遠端存取無法啟動";
+"phone.title" = "允許手機遠端存取？";
+"phone.detail" = "手機在任何網路下都能開啟 PI-YUN，並在這台電腦上執行指令。連線經過加密，只有你設定過的手機能連上。\n\nPI-YUN 會重新啟動，執行中的工作階段會停止。";
 "phone.page.app" = "方法一：PI-YUN Android 應用程式（推薦）";
 "phone.page.appInstall" = "在 Android 手機上下載並安裝 %@。";
 "phone.page.badNode" = "請輸入類似 tcp://example.com:11010 的位址。";

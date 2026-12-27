@@ -5,6 +5,7 @@ demo
 e2e
 .next
 node_modules
+packaging/android
 coverage
 test-results
 .env

@@ -1,2 +1,6 @@
 .githooks/* text eol=lf
 packaging/*/build-app.sh text eol=lf
+packaging/**/*.sh text eol=lf
+packaging/android/gradlew text eol=lf
+packaging/android/scripts/*.patch text eol=lf
+packaging/android/**/*.kt text eol=lf

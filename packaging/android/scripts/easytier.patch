@@ -1,0 +1,127 @@
+diff --git a/easytier-core/src/connectivity/direct/mod.rs b/easytier-core/src/connectivity/direct/mod.rs
+index bc2e220..f986fee 100644
+--- a/easytier-core/src/connectivity/direct/mod.rs
++++ b/easytier-core/src/connectivity/direct/mod.rs
+@@ -41,7 +41,10 @@ use crate::{
+             DirectConnectorRpcServer as GeneratedDirectConnectorRpcServer, GetIpListRequest,
+             GetIpListResponse, SendUdpHolePunchPacketRequest,
+         },
+-        rpc_types::{self, controller::BaseController},
++        rpc_types::{
++            self,
++            controller::{BaseController, Controller as _},
++        },
+     },
+     socket::{
+         IpVersion, SocketContext,
+@@ -394,17 +397,27 @@ where
+                 dst_peer_id,
+                 self.peer_manager.network_name().to_owned(),
+             );
+-            let ip_list = match rpc_stub
+-                .get_ip_list(BaseController::default(), GetIpListRequest {})
+-                .await
+-            {
+-                Ok(ip_list) => ip_list,
+-                Err(error @ rpc_types::error::Error::InvalidServiceKey(_, _)) => {
+-                    self.peer_blacklist
+-                        .insert(dst_peer_id, INVALID_SERVICE_BLACKLIST_TIMEOUT);
+-                    return Err(error.into());
++            // PI-YUN: a peer that does not know the way back yet cannot answer.
++            // Ask again soon, a few times, rather than wait 5 s for that.
++            let mut lost = 0;
++            let ip_list = loop {
++                let mut controller = BaseController::default();
++                if lost < 3 {
++                    controller.set_timeout_ms(1000);
++                }
++                match rpc_stub
++                    .get_ip_list(controller, GetIpListRequest {})
++                    .await
++                {
++                    Ok(ip_list) => break ip_list,
++                    Err(error @ rpc_types::error::Error::InvalidServiceKey(_, _)) => {
++                        self.peer_blacklist
++                            .insert(dst_peer_id, INVALID_SERVICE_BLACKLIST_TIMEOUT);
++                        return Err(error.into());
++                    }
++                    Err(rpc_types::error::Error::Timeout(_)) if lost < 3 => lost += 1,
++                    Err(error) => return Err(error.into()),
+                 }
+-                Err(error) => return Err(error.into()),
+             };
+
+             tracing::info!(?ip_list, dst_peer_id, "got direct-connect IP list");
+diff --git a/easytier-core/src/foundation/task.rs b/easytier-core/src/foundation/task.rs
+index 22672b2..f62a08b 100644
+--- a/easytier-core/src/foundation/task.rs
++++ b/easytier-core/src/foundation/task.rs
+@@ -154,6 +154,7 @@ where
+         peer_task_map: Arc<DashMap<C, AbortOnDropHandle<Result<T, Error>>>>,
+     ) {
+         let mut external_signal_version = external_signal.as_ref().map(|signal| signal.version());
++        let started = std::time::Instant::now();
+
+         loop {
+             let peers_to_connect = launcher.collect_peers_need_task().await;
+@@ -209,6 +210,11 @@ where
+                 launcher.all_task_done().await;
+             }
+
++            // PI-YUN: someone waits for a new instance, so look often at first.
++            let interval_ms = match started.elapsed().as_secs() {
++                0..30 => launcher.loop_interval_ms().min(500),
++                _ => launcher.loop_interval_ms(),
++            };
+             if let Some(external_signal) = external_signal.as_ref() {
+                 let notified = external_signal.notified();
+                 tokio::pin!(notified);
+@@ -220,7 +226,7 @@ where
+
+                 select! {
+                     _ = crate::foundation::time::sleep(std::time::Duration::from_millis(
+-                        launcher.loop_interval_ms(),
++                        interval_ms,
+                     )) => {},
+                     _ = signal.notified() => {},
+                     _ = &mut notified => {
+@@ -230,7 +236,7 @@ where
+             } else {
+                 select! {
+                     _ = crate::foundation::time::sleep(std::time::Duration::from_millis(
+-                        launcher.loop_interval_ms(),
++                        interval_ms,
+                     )) => {},
+                     _ = signal.notified() => {}
+                 }
+diff --git a/easytier-core/src/peers/route/peer_ospf_route.rs b/easytier-core/src/peers/route/peer_ospf_route.rs
+index 151dfcc..dc94bf5 100644
+--- a/easytier-core/src/peers/route/peer_ospf_route.rs
++++ b/easytier-core/src/peers/route/peer_ospf_route.rs
+@@ -2069,6 +2069,7 @@ struct SyncRouteSession {
+     need_sync_initiator_info: AtomicBool,
+
+     rpc_tx_count: AtomicU32,
++    rpc_sent_count: AtomicU32,
+     rpc_rx_count: AtomicU32,
+
+     task: SessionTask,
+@@ -2104,6 +2105,7 @@ impl SyncRouteSession {
+             need_sync_initiator_info: AtomicBool::new(false),
+
+             rpc_tx_count: AtomicU32::new(0),
++            rpc_sent_count: AtomicU32::new(0),
+             rpc_rx_count: AtomicU32::new(0),
+
+             task: SessionTask::new(my_peer_id),
+@@ -3563,7 +3565,9 @@ impl PeerRouteServiceImpl {
+         };
+
+         let mut ctrl = BaseController::default();
+-        ctrl.set_timeout_ms(3000);
++        // PI-YUN: a new peer may not listen yet. Send the first ones again soon.
++        let sent = session.rpc_sent_count.fetch_add(1, Ordering::Relaxed);
++        ctrl.set_timeout_ms(if sent < 3 { 1000 } else { 3000 });
+         let raw_request = match Self::build_sync_route_raw_req(
+             &sync_route_info_req,
+             &self.synced_route_info.raw_peer_infos,

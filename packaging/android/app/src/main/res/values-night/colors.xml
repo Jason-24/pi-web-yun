@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PI-YUN's own dark theme, app/globals.css. -->
+<resources>
+    <color name="bg">#1a1a1a</color>
+    <color name="panel">#242424</color>
+    <color name="hover">#454545</color>
+    <color name="text">#e8e8e8</color>
+    <color name="muted">#b7b7b7</color>
+    <color name="accent">#a4c2f4</color>
+    <color name="accent_contrast">#182234</color>
+    <color name="success">#afd8af</color>
+</resources>

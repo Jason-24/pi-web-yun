@@ -56,6 +56,11 @@
 "update.download" = "Download";
 "remote.unavailableTitle" = "Access from other devices is off";
 "remote.unavailableDetail" = "PI-YUN cannot write to its own files, which access from other devices needs to stay secure, so for now it serves only this computer. Make sure PI-YUN's folder can be written to (on Windows, keep it out of Program Files), then turn it on again.";
+"phone.menu" = "Phone Access from Anywhere (Beta)";
+"phone.setup" = "Connect a Phone…";
+"phone.failed" = "Phone access could not start";
+"phone.title" = "Allow access from your phone?";
+"phone.detail" = "Your phone can open PI-YUN from any network and run commands on this computer. The connection is encrypted, and only a phone you set up gets in.\n\nPI-YUN restarts and running sessions stop.";
 "phone.page.app" = "Option 1: PI-YUN app for Android (recommended)";
 "phone.page.appInstall" = "Install %@ on your Android phone.";
 "phone.page.badNode" = "Enter addresses such as tcp://example.com:11010.";

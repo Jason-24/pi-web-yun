@@ -1,5 +1,5 @@
-// Phone access: the π menu's switch runs EasyTier next to the server, which
-// carries a phone's connection to Pi Web's port on 127.0.0.1 from any
+// Phone access: the Y menu's switch runs EasyTier next to the server, which
+// carries a phone's connection to PI-YUN's port on 127.0.0.1 from any
 // network. packaging/phone-access does the work, for the Windows app too; this
 // starts and stops it, and opens the page it serves to set a phone up.
 //
