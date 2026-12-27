@@ -21,6 +21,10 @@ export function TextInput({ value, onChange, placeholder, mono, inputMode }: { v
     style={{ ...inputStyle, fontFamily: mono ? "var(--font-mono)" : "inherit" }} />;
 }
 
+/**
+ * An API key, dots until the eye is pressed. The dots are CSS on a text box, never a password box:
+ * password managers take one in Settings for a login form and offer to save the key it holds.
+ */
 export function SecretTextInput({
   value,
   onChange,
@@ -52,17 +56,20 @@ export function SecretTextInput({
   return (
     <div style={{ position: "relative", width: "100%", ...style }}>
       <input
-        type={visible ? "text" : "password"}
+        type="text"
+        className={visible ? undefined : "config-secret-input"}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
         style={{ ...inputStyle, paddingRight: 34, fontFamily: mono ? "var(--font-mono)" : "inherit" }}
         autoComplete={autoComplete}
+        autoCapitalize="off"
+        autoCorrect="off"
         spellCheck={spellCheck}
         enterKeyHint={enterKeyHint}
       />
-      <button
+      {value && <button
         type="button"
         onClick={() => setVisible((v) => !v)}
          aria-label={visible ? t("i18n.hideDetails") : t("i18n.showDetails")}
@@ -85,7 +92,7 @@ export function SecretTextInput({
         }}
       >
         {visible ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
-      </button>
+      </button>}
     </div>
   );
 }

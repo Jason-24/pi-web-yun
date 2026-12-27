@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -360,7 +361,11 @@ export function AppShell() {
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   const [projectTrustRefreshKey, setProjectTrustRefreshKey] = useState(0);
   const projectTrustRequestRef = useRef<{ cwd: string; revision: number; saving: boolean } | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
+  // Right from the first render, which is the browser's own (the page waits for
+  // its language, app/page.tsx), so the width is known: a phone's drawer starts
+  // closed. An effect that closed it would come late: what a mount effect sets
+  // has React's idle priority here, and the chat can show first (#2343).
+  const [sidebarOpen, setSidebarOpen] = useState(() => sidebarOpenAtBreakpoint(isMobile, !initialNavigation.sidebarCollapsed));
   const { phase: sidebarMotionPhase, start: startSidebarMotion } = useSidebarMotion();
   const previousSidebarOpen = useRef(sidebarOpen);
   useLayoutEffect(() => {
@@ -499,12 +504,14 @@ export function AppShell() {
   useEffect(() => { reclampFileTreeWidth(); }, [rightPanelResizer.width, reclampFileTreeWidth]);
   const reclampSidebarWidth = sidebarResizer.reclampWidth;
   const reclampRightPanelWidth = rightPanelResizer.reclampWidth;
-  // On mobile the sidebar is an overlay drawer; hide it by default so the chat
-  // is visible on load. Runs once the breakpoint resolves after hydration.
-  // Mobile drawer actions must not change the remembered desktop preference.
+  // Crossing the breakpoint: on mobile the sidebar is an overlay drawer, closed
+  // so the chat is visible; a desktop gets its own choice back. Mobile drawer
+  // actions must not change that remembered desktop preference.
   useEffect(() => {
     setSidebarOpen(sidebarOpenAtBreakpoint(isMobile, desktopSidebarOpenRef.current));
   }, [isMobile]);
+  // The breakpoint resolves after hydration: until it does, the mobile drawer
+  // stays visually parked (`sidebar-mobile-pending`) so it never flashes open.
   useEffect(() => {
     setMobileSidebarReady(true);
   }, []);
@@ -869,7 +876,11 @@ export function AppShell() {
     setPanelTabOrder((order) => order.every((id) => open.has(id)) ? order : order.filter((id) => open.has(id)));
   }, [panelStripIds]);
 
-  useEffect(() => {
+  // Before the first paint: a plain effect's update has React's idle priority
+  // on load, and the panel came after the chat. Not the states' own start: the
+  // sidebar's width is restored first, with the panel closed, or it would be cut
+  // to what a panel of the default width leaves, and saved so.
+  useLayoutEffect(() => {
     try {
       const saved = restoreTerminalTabs(window.sessionStorage.getItem(TERMINAL_TABS_KEY));
       setTerminalTabs(saved.tabs);
@@ -1360,26 +1371,10 @@ export function AppShell() {
     activeCwd,
   });
 
-  // Client-built transient SessionInfo (new session / fork) lacks the
-  // server-computed projectKey, which the same-project check in
-  // handleCwdChange relies on. Hydrate it from the session list so switching
-  // worktrees right after creating a session doesn't close the chat.
-  const hydrateSelectedSession = useCallback((sessionId: string) => {
-    void fetch("/api/sessions", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ sessions: SessionInfo[] }>) : null))
-      .then((d) => {
-        const full = d?.sessions.find((s) => s.id === sessionId);
-        if (!full) return;
-        setSelectedSession((prev) => (
-          prev?.id === sessionId
-            ? { ...prev, ...full, transient: full.transient ?? false }
-            : prev
-        ));
-      })
-      .catch(() => {});
-  }, []);
-
-  // Called by ChatWindow when a new session gets its real id from pi
+  // Called by ChatWindow when a new session gets its real id from pi. The
+  // client-built row lacks the server's projectKey, which handleCwdChange's
+  // same-project check reads: the sidebar's reload brings it in
+  // (handleSessionsChange), as it does after a fork and at a run's end.
   const handleSessionCreated = useCallback((session: SessionInfo, sourceDraftKey: string) => {
     setRefreshKey((k) => k + 1);
     if (activeNewSessionDraftKeyRef.current !== sourceDraftKey) return;
@@ -1387,9 +1382,8 @@ export function AppShell() {
     activeNewSessionDraftKeyRef.current = null;
     setNewSessionCwd(null);
     setSelectedSession(session);
-    hydrateSelectedSession(session.id);
     router.replace(`?session=${encodeURIComponent(session.id)}`, { scroll: false });
-  }, [invalidateWorkspaceRestore, router, hydrateSelectedSession]);
+  }, [invalidateWorkspaceRestore, router]);
 
   const deliverSessionNotification = useCallback(({
     kind,
@@ -1565,9 +1559,8 @@ export function AppShell() {
       id: newSessionId,
       transient: false,
     }));
-    hydrateSelectedSession(newSessionId);
     router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
-  }, [handleSelectSession, invalidateWorkspaceRestore, router, hydrateSelectedSession]);
+  }, [handleSelectSession, invalidateWorkspaceRestore, router]);
 
   // The sidebar calls this when the initial session is not in its list.
   const handleInitialRestoreDone = useCallback(() => {
@@ -1762,28 +1755,43 @@ export function AppShell() {
     setRefreshKey((key) => key + 1);
   }, [openSideChatTab, translate]);
 
-  // The switcher's New side chat, on the main agent's row, whichever family member the main chat shows.
+  // The switcher's New side chat, on the main agent's row, whichever family member the main chat
+  // shows, and with a prompt and a name the file preview's Ask in side chat. One in-flight request
+  // per source session de-duplicates concurrent creations (a double-clicked New side chat).
   const sideChatCreationRef = useRef(new Map<string, Promise<string | null>>());
-  const handleNewSideChat = useCallback((rootSessionId: string, workspaceGeneration?: number): Promise<string | null> => {
-    const existing = sideChatCreationRef.current.get(rootSessionId);
+  const handleNewSideChat = useCallback((sourceSessionId: string, prompt: string | null = null, name?: string): Promise<string | null> => {
+    const existing = sideChatCreationRef.current.get(sourceSessionId);
     if (existing) return existing;
     const request = (async () => {
-      const result = await createSideChat(rootSessionId, translate);
+      const result = await createSideChat(sourceSessionId, translate, name);
       if ("error" in result) return result.error;
-      if (workspaceGeneration !== undefined && workspaceGeneration !== fileWorkspaceGenerationRef.current) {
-        setRefreshKey(key => key + 1);
-        return translate("panel.workspaceChanged");
-      }
       if (isMobile) setActiveTopPanel(null);
-      handleSideSession(result.session, null);
+      handleSideSession(result.session, prompt);
       return null;
     })();
-    sideChatCreationRef.current.set(rootSessionId, request);
+    sideChatCreationRef.current.set(sourceSessionId, request);
     void request.finally(() => {
-      if (sideChatCreationRef.current.get(rootSessionId) === request) sideChatCreationRef.current.delete(rootSessionId);
+      if (sideChatCreationRef.current.get(sourceSessionId) === request) sideChatCreationRef.current.delete(sourceSessionId);
     }).catch(() => {});
     return request;
   }, [handleSideSession, isMobile, translate]);
+
+  // Text selected in a file's Markdown preview goes to the chat on screen, not to the session
+  // whose link opened the file: its composer takes the quote, and a side chat forks from it.
+  const quoteSourceSessionId = isHiddenRelation(selectedSession?.relation) ? undefined : selectedSession?.id;
+  const fileQuoteActions = useMemo(() => quoteSelectionEnabled ? {
+    chatInputRef,
+    revealComposer: () => {
+      // Now, not after this event: the composer takes no focus while the panel covers it.
+      flushSync(() => {
+        setRightPanelExpanded(false);
+        if (isMobile) { setRightPanelOpen(false); setSidebarOpen(false); }
+      });
+    },
+    startSideChat: quoteSourceSessionId
+      ? (prompt: string, quote: string) => handleNewSideChat(quoteSourceSessionId, prompt, quote)
+      : undefined,
+  } : undefined, [handleNewSideChat, isMobile, quoteSelectionEnabled, quoteSourceSessionId]);
 
   // A side chat's first prompt names it: read the name when a run in an open tab starts or ends.
   const runningSideTabs = agentTabs.filter((tab) => tab.side && runningSessionIds.has(tab.sessionId)).map((tab) => tab.sessionId).join();
@@ -2900,7 +2908,7 @@ export function AppShell() {
       <div
         ref={sidebarResizer.panelRef}
         id="session-sidebar"
-        inert={!isMobile && !sidebarOpen && !sidebarPeek.open}
+        inert={rightPanelReadingExpanded || (!isMobile && !sidebarOpen && !sidebarPeek.open)}
         data-sidebar-peek={sidebarPeek.open ? "" : undefined}
         onPointerEnter={sidebarPeek.cancel}
         onPointerLeave={sidebarPeek.scheduleHide}
@@ -3190,6 +3198,7 @@ export function AppShell() {
               )}
               {activeTopPanel === "system" && (
                 <SystemPromptPanel
+                  cwd={selectedSession?.cwd ?? effectiveNewSessionCwd}
                   loading={systemInfoLoading}
                   prompt={systemPrompt}
                   translate={translate}
@@ -3475,6 +3484,7 @@ export function AppShell() {
               )}
               onMentionLines={activeAndOpen ? handleFileLineMention : undefined}
               onAtMention={handleAtMention}
+              quoteActions={activeAndOpen ? fileQuoteActions : undefined}
               onOpenFile={(filePath, target) => handleOpenFile(
                 filePath,
                 getFileName(filePath),

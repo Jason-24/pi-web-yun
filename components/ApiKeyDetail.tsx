@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
+import { isEnvironmentVariableLabel, LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
 import { useI18n } from "@/hooks/useI18n";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
@@ -36,7 +36,14 @@ export function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettin
   const [savedOk, setSavedOk] = useState(false);
   const { t } = useI18n();
   const canSave = Boolean(llama ? serverUrl.trim() : apiKey.trim());
-  const hasStoredKey = provider.configured || Boolean(provider.unresolved);
+  const hasKey = provider.configured || Boolean(provider.unresolved);
+  // Delete removes the key in auth.json. One from the server's environment is not there.
+  const hasStoredKey = provider.source === "stored" || Boolean(provider.unresolved);
+  const configuredText = !provider.sourceLabel
+    ? t("i18n.configured")
+    : isEnvironmentVariableLabel(provider.sourceLabel)
+      ? t("models.keyFromEnvironment", { name: provider.sourceLabel })
+      : provider.sourceLabel;
   const statusColor = provider.configured ? "var(--success)" : provider.unresolved ? "var(--danger)" : undefined;
 
   async function handleSave() {
@@ -90,7 +97,7 @@ export function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettin
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor ?? "var(--border)", display: "inline-block" }} />
             <span style={{ fontSize: 11, color: statusColor ?? "var(--text-dim)" }}>
-               {provider.configured ? t("i18n.configured") : provider.unresolved ? t("models.storedKeyUnresolved") : t("i18n.notConfigured")}
+               {provider.configured ? configuredText : provider.unresolved ? t("models.storedKeyUnresolved") : t("i18n.notConfigured")}
             </span>
           </div>
           {hasStoredKey && (
@@ -100,7 +107,7 @@ export function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettin
               onClick={() => setConfirmDisconnect(true)}
               disabled={removing}
             >
-               {removing ? t("i18n.removing") : t("i18n.disconnect")}
+               {removing ? t("i18n.removing") : t("i18n.delete")}
             </ConfigButton>
           )}
         </ConfigDetailActions>
@@ -113,7 +120,7 @@ export function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettin
             onChange={(event) => setServerUrl(event.target.value)} spellCheck={false} />
         </label>
       )}
-      {!llama && !hasStoredKey && (
+      {!llama && !hasKey && (
         <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
           {provider.modelCount === 1
             ? t("models.apiKeyEnableOne", { provider: provider.displayName })
@@ -130,7 +137,7 @@ export function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettin
             if (e.key === "Enter") handleSave();
           }}
           enterKeyHint="done"
-          placeholder={llama ? t("models.optionalApiKey") : hasStoredKey ? t("models.replaceApiKey") : "sk-…"}
+          placeholder={llama ? t("models.optionalApiKey") : hasKey ? t("models.replaceApiKey") : "sk-…"}
           style={{ flex: 1 }}
           autoComplete="off"
           spellCheck={false}
@@ -175,7 +182,7 @@ export function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettin
           heading={t("models.disconnectConfirmTitle", { provider: provider.displayName })}
           body={t("models.disconnectConfirmBody", { provider: provider.displayName })}
           cancelLabel={t("i18n.cancel")}
-          confirmLabel={t("i18n.disconnect")}
+          confirmLabel={t("i18n.delete")}
           onCancel={() => setConfirmDisconnect(false)}
           onConfirm={() => {
             setConfirmDisconnect(false);

@@ -1,10 +1,22 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { promisify } from "node:util";
 import { createJiti } from "jiti";
+
+// Record any child process started the way `pi --export` used to be, so the
+// "without starting a process" test can assert none was (upstream #2311).
+const started = [];
+const execFileAsync = promisify(childProcess.execFile);
+childProcess.execFile = Object.assign(() => {}, {
+  [promisify.custom]: (file, args, options) => { started.push(args); return execFileAsync(file, args, options); },
+});
+syncBuiltinESMExports();
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() }, interopDefault: true });
 const { GET } = await jiti.import("./[id]/export/route.ts");
@@ -45,6 +57,39 @@ test("current SDK exports download as HTML, including deep sessions and Unicode 
     assert.equal(data.entries.at(-1).message.content, "历史记录 5999");
   }
   assert.equal(await readFile(file, "utf8"), original, "Export must not change the session file");
+});
+
+// Upstream #2311: the route exports in-process via the SDK's exportFromFile,
+// never by spawning the pi CLI. A 5 MB message must still round-trip.
+test("a session is exported without starting a process", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "pi-web-export-noproc-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  started.length = 0;
+
+  async function exported(content) {
+    const id = randomUUID();
+    const file = join(dir, `${id}.jsonl`);
+    const at = "2026-12-01T00:00:00.000Z";
+    await writeFile(file, [
+      { type: "session", version: 3, id, timestamp: at, cwd: dir },
+      { type: "message", id: "00000001", parentId: null, timestamp: at, message: { role: "user", content, timestamp: 1 } },
+    ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+    cacheSessionPath(id, file);
+    t.after(() => invalidateSessionPathCache(id));
+    const response = await GET(new Request(`http://localhost/api/sessions/${id}/export`), { params: Promise.resolve({ id }) });
+    const html = await response.text();
+    assert.equal(response.status, 200, html.slice(0, 500));
+    const encoded = html.match(/<script[^>]*id="session-data"[^>]*>([\s\S]*?)<\/script>/)?.[1];
+    return { id, data: JSON.parse(Buffer.from(encoded.trim(), "base64").toString("utf8")) };
+  }
+
+  const short = await exported("hello export");
+  assert.equal(short.data.header.id, short.id);
+  assert.equal(short.data.entries[0].message.content, "hello export");
+
+  const long = await exported("x".repeat(5 * 1024 * 1024));
+  assert.equal(long.data.entries[0].message.content.length, 5 * 1024 * 1024);
+  assert.deepEqual(started, []);
 });
 
 const source = await readFile(new URL("./[id]/export/route.ts", import.meta.url), "utf8");

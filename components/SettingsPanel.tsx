@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useBackToClose } from "@/hooks/useBackToClose";
+import { dropPageEntries } from "@/lib/back-entries";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useSurfaceTransition } from "@/hooks/useSurfaceTransition";
@@ -672,15 +673,12 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
   const levelRef = useRef(level);
   levelRef.current = level;
   const pushedRef = useRef(0);
-  // At the level the panel opened at there is no entry of its own to go back over.
-  const [atEntryLevel, setAtEntryLevel] = useState(true);
 
   useEffect(() => {
     if (!isPhone) return;
     const onPopState = () => {
       if (pushedRef.current === 0) return;
       pushedRef.current -= 1;
-      setAtEntryLevel(pushedRef.current === 0);
       setLevel((current) => PHONE_PARENT_LEVEL[current]);
     };
     window.addEventListener("popstate", onPopState);
@@ -691,7 +689,6 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
     if (!isPhone) return;
     window.history.pushState(window.history.state, "");
     pushedRef.current += 1;
-    setAtEntryLevel(false);
     setLevel(next);
   }, [isPhone]);
 
@@ -704,10 +701,10 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
   const dropHistory = useCallback(() => {
     const pushed = pushedRef.current;
     pushedRef.current = 0;
-    if (pushed > 0) window.history.go(-pushed);
+    if (pushed > 0) dropPageEntries(pushed);
   }, []);
 
-  return { level, levelRef, atEntryLevel, enter, goUp, dropHistory };
+  return { level, levelRef, enter, goUp, dropHistory };
 }
 
 export function SettingsPanel({
@@ -790,9 +787,10 @@ export function SettingsPanel({
     }
     onClose();
   }, [onClose]);
-  // The system Back where the history has no level left: up to the sections
-  // when the panel opened inside one, as the header's Back, then out of Settings.
-  useBackToClose(isPhone && phone.atEntryLevel, () => {
+  // The system Back: up a level, as the header's Back, then out of Settings.
+  // Held at every level (#2228/#2278), so the entries under Settings' own ones
+  // stay put; Back at home goes through requestClose so a dirty section confirms.
+  useBackToClose(isPhone, () => {
     if (phone.level === "home") requestClose();
     else goUpPhoneLevel();
   });

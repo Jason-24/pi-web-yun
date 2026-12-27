@@ -2004,6 +2004,7 @@
 
 /* Longer palette names wrap inside the same tile size. */
 .settings-theme-option[data-wide] .settings-theme-name {
+  padding: 0 2px;
   font-size: 11px;
   line-height: 1.2;
   text-align: center;
@@ -2767,6 +2768,18 @@
   width: auto;
   max-width: 100%;
   font-family: inherit;
+}
+
+/*
+ * A secret's dots on a text box. type="password" would do the same, but password managers take
+ * one in Settings for a login form. A browser without the property shows the value.
+ */
+.config-secret-input {
+  -webkit-text-security: disc;
+}
+
+.config-secret-input::placeholder {
+  -webkit-text-security: none;
 }
 
 /* The add pane (components/McpAddServer.tsx). Notes, fields and the failure

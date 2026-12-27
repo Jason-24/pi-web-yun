@@ -57,6 +57,7 @@ const defaults = {
   onDeleteCancel: noop,
   onGroupNew: noop,
   onGroupMenu: noop,
+  onGroupContextMenu: noop,
   onPinEmptyGroup: noop,
   onOpenOtherProject: noop,
   onOpenArchive: noop,
@@ -604,6 +605,10 @@ test("two row sizes, each a row height and its button, the same numbers in CSS a
   assert.match(shared[1], /width: calc\(var\(--row-action-size\) \+ 4px\);\s*height: calc\(var\(--row-action-size\) \+ 4px\);\s*padding: 2px;/);
   assert.match(shared[1], /background-clip: content-box;/);
   assert.match(css, /\.file-tree-action,\s*\.file-tree-view-toggle \{\s*--row-action-size: var\(--row-button-compact\);/);
+  // Hidden, a row's buttons still take focus: Tab could not reach a
+  // display: none one (e2e/sidebar.mjs, checkRowButtonFocus).
+  assert.match(css, /\.session-tree-action,\s*\.session-tree-group-actions,\s*\.file-tree-action \{\s*position: absolute;\s*right: 2px;\s*clip-path: inset\(50%\);\s*\}/);
+  assert.doesNotMatch(css, /(?:session-tree-action|session-tree-group-actions?|file-tree-action)\b[^{}]*\{[^}]*(?:display: none|visibility: hidden)/);
   // A hover's fill keeps the clip: never the background shorthand there.
   assert.doesNotMatch(css, /(?:session-tree-action|session-tree-group-action|file-tree-action|file-tree-view-toggle)(?:\.is-active|:hover)[^{]*\{[^}]*\sbackground:/);
   // The fields and a delete confirmation's buttons: the size's button tall.
@@ -653,6 +658,15 @@ test("project names and sessions share a content column, with section labels bef
       assert.equal(SIDEBAR_ROW_HEIGHTS[layout][kind], height, `${layout} ${kind}`);
     }
   }
+});
+
+test("a project header's buttons take clicks over the spacer above it", () => {
+  assert.match(cssRule(".session-tree-scroll"), new RegExp(`--session-tree-spacer: ${SIDEBAR_ROW_HEIGHTS.desktop.spacer}px;`));
+  assert.equal(SIDEBAR_ROW_HEIGHTS.mobile.spacer, SIDEBAR_ROW_HEIGHTS.desktop.spacer);
+  // Over the toggle, "+" and ⋯, never in the archive view, whose headers follow a row directly.
+  assert.match(css, /\.session-tree-group:not\(\.session-tree-archive-group\) \.session-tree-group-toggle::before,\s*\.session-tree-group:not\(\.session-tree-archive-group\) \.session-tree-group-action::before \{[^}]*inset: calc\(var\(--hit-inset\) - var\(--session-tree-spacer\)\) 0 var\(--hit-inset\);/);
+  // The row itself fills the gaps between them, or its hover flickers there.
+  assert.match(css, /\.session-tree-group:not\(\.session-tree-archive-group\)::before \{[^}]*inset: calc\(0px - var\(--session-tree-spacer\)\) 0 100%;/);
 });
 
 test("group headers draw nothing for a drag while idle", () => {

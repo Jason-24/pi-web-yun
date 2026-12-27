@@ -19,7 +19,6 @@ import "./debug-panel.css";
 import "./system-panels.css";
 import "./session-info.css";
 
-
 export const metadata: Metadata = {
   title: "PI-YUN",
   description: "PI-YUN interface for the pi coding agent",

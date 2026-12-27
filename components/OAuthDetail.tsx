@@ -225,7 +225,7 @@ export function OAuthDetail({ provider, onRefresh, enabledModels, contextSetting
                   onClick={() => setConfirmDisconnect(true)}
                   disabled={disconnecting}
                 >
-                   {disconnecting ? t("i18n.removing") : t("i18n.disconnect")}
+                   {disconnecting ? t("i18n.removing") : t("i18n.delete")}
                 </ConfigButton>
               )}
             </>
@@ -337,7 +337,7 @@ export function OAuthDetail({ provider, onRefresh, enabledModels, contextSetting
           heading={t("models.disconnectConfirmTitle", { provider: provider.name })}
           body={t("models.disconnectConfirmBody", { provider: provider.name })}
           cancelLabel={t("i18n.cancel")}
-          confirmLabel={t("i18n.disconnect")}
+          confirmLabel={t("i18n.delete")}
           onCancel={() => setConfirmDisconnect(false)}
           onConfirm={() => {
             setConfirmDisconnect(false);

@@ -22,7 +22,7 @@ import {
 import { cardModuleSource, checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkChatBidi } from "./chat-bidi.mjs";
-import { checkComposerFastTyping, checkComposerFocus } from "./composer-focus.mjs";
+import { checkComposerFastTyping, checkComposerFocus, checkComposerPageKeys } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkFoldsFromAnywhere } from "./fold-in-place.mjs";
 import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
@@ -33,7 +33,7 @@ import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkProviderKey } from "./provider-key.mjs";
 import { checkModelSelector } from "./model-selector.mjs";
-import { checkFilesPlacement, checkPanelSizes, showSidebarSessions } from "./sidebar.mjs";
+import { checkFilesPlacement, checkPanelSizes, checkRowButtonFocus, checkSavedLayout, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkProjectRemoval } from "./project-removal.mjs";
@@ -44,6 +44,8 @@ import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
 import { checkThemes } from "./themes.mjs";
+import { checkBackButton } from "./back-button.mjs";
+import { checkQuoteFilePreview, checkQuoteSelection } from "./quote-selection.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mode = process.env.E2E_SERVER_MODE || "dev";
@@ -859,6 +861,7 @@ try {
     await checkExtensionDialogSizing(page, viewport.width);
     await checkComposerFocus(page, { base, sessionId: RICH });
     await checkComposerFastTyping(page, { base, sessionId: RICH });
+    await checkComposerPageKeys(page, { base, sessionId: LONG });
     if (viewport.width > 600) {
       await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
       await page.locator(".markdown-code-block pre").waitFor();
@@ -923,7 +926,18 @@ try {
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
   await checkPanelSizes({ browser, base, project });
+  await checkRowButtonFocus({ browser, base, session: BRANCH });
+  await checkSavedLayout({ browser, base, project, session: { id: BRANCH, text: "Active branch answer" } });
   await checkThemes({ browser, base, artifacts });
+  await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
+  await checkQuoteFilePreview({ browser, base, project, sessionId: BRANCH });
+  await checkBackButton({
+    browser,
+    base,
+    artifacts,
+    a: { id: BRANCH, entry: "new" },
+    b: { id: CODE_BACKGROUND, entry: "answer" },
+  });
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

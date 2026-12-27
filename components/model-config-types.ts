@@ -17,6 +17,8 @@ export interface ApiKeyProvider {
   displayName: string;
   configured: boolean;
   source?: string;
+  /** What the server's environment has for it, when the key comes from there. */
+  sourceLabel?: string;
   /** auth.json holds a key for it that does not resolve (a failing `!command`). */
   unresolved?: true;
   modelCount: number;

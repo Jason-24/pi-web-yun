@@ -14,6 +14,10 @@ export function withoutMessage(messages: AgentMessage[], message: AgentMessage):
   return index === -1 ? messages : [...messages.slice(0, index), ...messages.slice(index + 1)];
 }
 
+export function isSlashCommandMessage(message: AgentMessage): boolean {
+  return message.role === "user" && typeof message.content === "string" && message.content.trim().startsWith("/");
+}
+
 export function countUserMessages(messages: readonly AgentMessage[], key: string): number {
   return messages.reduce((count, message) => (
     message.role === "user" && userMessageKey(message) === key ? count + 1 : count

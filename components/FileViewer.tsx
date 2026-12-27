@@ -4,8 +4,8 @@ import { memo, useEffect, useLayoutEffect, useState, useRef, useCallback, useMem
 import type { SyntaxHighlighterProps } from "react-syntax-highlighter";
 import SyntaxHighlighter from "react-syntax-highlighter/dist/esm/prism-light";
 import renderSyntaxNode from "react-syntax-highlighter/dist/esm/create-element";
-import { vs } from "react-syntax-highlighter/dist/cjs/styles/prism";
-import { vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
+import vs from "react-syntax-highlighter/dist/esm/styles/prism/vs";
+import vscDarkPlus from "react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { useTheme } from "@/hooks/useTheme";
 import { usePrismLanguage } from "@/hooks/usePrismLanguages";
@@ -46,6 +46,7 @@ import { FrontmatterCard } from "./FrontmatterCard";
 import { FileSearch } from "./FileSearch";
 import { FileBreadcrumb } from "./FileBreadcrumb";
 import { FileTextEditor } from "./FileTextEditor";
+import { HighlightedText } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
 import {
   endFileDraft,
@@ -63,11 +64,12 @@ import type { TextEditBlockReason, TextEditInfo } from "@/lib/text-edit";
 import type { MessageKey } from "@/lib/i18n/types";
 import { editableText } from "@/lib/text-editor";
 import { MentionIcon } from "./SidebarIcons";
-import { diffGapLabel, isOneSidedPatch, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffRow, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
+import { QuoteSelectionPopover, type QuoteSelectionPopoverProps } from "./QuoteSelectionPopover";
+import { diffGapLabel, isOneSidedPatch, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffCellType, type SplitDiffGap, type SplitDiffRow, type UnifiedDiffLine } from "@/lib/patch";
 import { getChangedFileNavigation } from "@/lib/diff-navigation";
 import type { GitFileDiffResponse, GitStatusResponse } from "@/lib/git-types";
 import { useI18n } from "@/hooks/useI18n";
-import { useMathPlugins } from "@/hooks/useMathPlugins";
+import { useLazyMarkdownPlugins } from "@/hooks/useLazyMarkdownPlugins";
 import {
   resolveInitialFileDisplayMode,
   resolveInitialWrapLines,
@@ -97,6 +99,8 @@ interface Props {
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   /** Insert this file's relative path into the chat input (a mention). */
   onAtMention?: (relativePath: string, isDir: boolean) => void;
+  /** Quote text selected in the Markdown preview; absent while the setting is off or the tab is not shown. */
+  quoteActions?: Omit<QuoteSelectionPopoverProps, "rootRef" | "filePath">;
   gitRefreshKey?: number;
   initialDisplayMode?: DisplayMode;
   /** PDF page to open on first render (`#page=N` from a markdown link). */
@@ -399,64 +403,6 @@ function diffLines(patch: string): Array<DiffLine | DiffGap> {
   return files.flatMap(unifiedDiffLines);
 }
 
-// Renders one diff line's text through the same Prism pipeline the source view
-// uses. The red/green row background, gutter and +/- marker are drawn by the
-// row itself; this only colors the code tokens, with no <pre> wrapper so the
-// inline flow layout stays intact. The theme's <pre> rules (vs draws a border,
-// both set `white-space: pre` and their own font) would land on the wrapper
-// span: they are reset so the row keeps its 20.8px line box. The code span's
-// `white-space` is the highlighter's own (`wrapLongLines`), so the wrap toggle
-// reaches it as a prop. Memoized: a render of the view for any other reason
-// reuses each line's tokens instead of running Prism on every line again.
-const DiffLineCode = memo(function DiffLineCode({
-  text,
-  language,
-  prismReady,
-  isDark,
-  wrapLines,
-}: {
-  text: string;
-  language: string;
-  prismReady: boolean;
-  isDark: boolean;
-  wrapLines: boolean;
-}) {
-  if (!prismReady || language === "text" || !text) {
-    return <>{text || "\u00a0"}</>;
-  }
-  return (
-    <SyntaxHighlighter
-      language={language}
-      style={isDark ? fileViewerDarkTheme : vs}
-      showLineNumbers={false}
-      wrapLongLines={wrapLines}
-      PreTag="span"
-      CodeTag="span"
-      customStyle={{
-        margin: 0,
-        padding: 0,
-        border: 0,
-        backgroundColor: "transparent",
-        display: "inline",
-        overflow: "visible",
-        fontFamily: "inherit",
-        fontSize: "inherit",
-        lineHeight: "inherit",
-        whiteSpace: "inherit",
-        overflowWrap: "inherit",
-      }}
-      codeTagProps={{
-        style: {
-          fontFamily: "var(--font-mono)",
-          fontWeight: "var(--font-mono-weight)",
-        },
-      }}
-    >
-      {text}
-    </SyntaxHighlighter>
-  );
-});
-
 /** Two code columns side by side, or one column; the chat's patch cards take the same two. */
 type DiffLayout = "split" | "stacked";
 
@@ -677,7 +623,7 @@ export function DiffView({
               >
                 {highlight
                   ? (
-                    <DiffLineCode
+                    <HighlightedText
                       text={line.text || ""}
                       language={language}
                       prismReady={prismReady}
@@ -765,7 +711,7 @@ export function SplitDiffView({
         }}
       >
         {highlight && cell.type !== "empty"
-          ? <DiffLineCode text={cell.text} language={language} prismReady={prismReady} isDark={isDark} wrapLines />
+          ? <HighlightedText text={cell.text} language={language} prismReady={prismReady} isDark={isDark} wrapLines />
           : (cell.text || " ")}
       </span>
     </div>
@@ -1192,6 +1138,7 @@ export function FileViewer({
   onOpenDiffFile,
   onMentionLines,
   onAtMention,
+  quoteActions,
   gitRefreshKey,
   initialDisplayMode,
   initialState,
@@ -1226,6 +1173,7 @@ export function FileViewer({
       onOpenDiffFile={onOpenDiffFile}
       onMentionLines={onMentionLines}
       onAtMention={onAtMention}
+      quoteActions={quoteActions}
       gitRefreshKey={gitRefreshKey}
       initialDisplayMode={initialDisplayMode}
       initialState={initialState}
@@ -1244,6 +1192,7 @@ function TextFileViewer({
   onOpenDiffFile,
   onMentionLines,
   onAtMention,
+  quoteActions,
   gitRefreshKey,
   initialDisplayMode,
   initialState,
@@ -1276,6 +1225,7 @@ function TextFileViewer({
   const shownVersionRef = useRef<string | null>(null);
   const gitDiffRequestRef = useRef(0);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const markdownPreviewRef = useRef<HTMLDivElement | null>(null);
   // The content box as state too, so its width can choose the diff's columns.
   const [contentBox, setContentBox] = useState<HTMLDivElement | null>(null);
   const attachContentBox = useCallback((element: HTMLDivElement | null) => {
@@ -1726,7 +1676,7 @@ function TextFileViewer({
     [data],
   );
 
-  const markdownPreviewPlugins = useMathPlugins(markdownPreviewRehypePlugins);
+  const markdownPreviewPlugins = useLazyMarkdownPlugins(markdownPreviewRehypePlugins);
   const markdownPreview = useMemo(
     () => (frontmatter ? normalizeDisplayMath(frontmatter.body) : ""),
     [frontmatter],
@@ -2407,7 +2357,9 @@ function TextFileViewer({
              title={t("i18n.htmlPreview")}
           />
         ) : isMarkdown && effectiveDisplayMode === "preview" ? (
+          <>
           <div
+            ref={markdownPreviewRef}
             className="markdown-body markdown-file-preview"
             style={{ padding: "24px 32px" }}
           >
@@ -2421,6 +2373,10 @@ function TextFileViewer({
               {markdownPreview}
             </ReactMarkdown>
           </div>
+          {quoteActions && (
+            <QuoteSelectionPopover {...quoteActions} rootRef={markdownPreviewRef} filePath={getRelativeFilePath(filePath, cwd)} />
+          )}
+          </>
         ) : isDelimitedTable && effectiveDisplayMode === "preview" ? (
           <DelimitedTable
             content={content}

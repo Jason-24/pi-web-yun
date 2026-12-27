@@ -17,7 +17,7 @@ import { skillExpansionToCommand } from "./slash-display";
 import { sessionReferencesAsMentions } from "./session-reference-block";
 import { MAX_TOOL_RESULT_IMAGE_BYTES, TOOL_RESULT_IMAGE_MIMES } from "./tool-result-images";
 import { resolveProject, type ProjectInfo } from "./worktree";
-import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
+import { readSubagentParentSessionId, readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
 import { readSideRelation } from "./side-session";
 import { checkSessionMembership, listSessionsIncremental, scanSessionFileInfo, type ScannedSessionInfo } from "./session-list-scanner";
 import { SESSION_ID_PATTERN } from "./session-ui-state-shared";
@@ -179,6 +179,20 @@ function readSessionRelationEntries(filePath: string): SessionEntry[] {
 }
 
 const PROJECT_RESOLVE_CONCURRENCY = 6;
+
+/**
+ * A session file's header, and the session it hangs under when it is a subagent's or a side
+ * chat's. Reads two lines, not the file: pi-web writes the entry that names the parent right after
+ * the header. A subagent's holds its prompt too, so that line is read whole however long it is.
+ */
+export function readSessionHead(filePath: string): { header: SessionHeader; familyParentId: string | null } | null {
+  const [header, ...entries] = parseSessionEntries(
+    readBoundedLines(filePath, Number.POSITIVE_INFINITY, SESSION_RELATION_MAX_LINES),
+  ) as [SessionHeader | undefined, ...SessionEntry[]];
+  if (header?.type !== "session" || typeof header.id !== "string") return null;
+  const familyParentId = readSubagentParentSessionId(entries) ?? readSideRelation(entries)?.parentSessionId ?? null;
+  return { header, familyParentId };
+}
 
 export async function attachSessionProjectInfo(sessions: SessionInfo[]): Promise<SessionInfo[]> {
   const uniqueCwds = [...new Set(sessions.map((s) => s.cwd).filter(Boolean))];

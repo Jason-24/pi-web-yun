@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 
 interface ImagePreviewProps {
@@ -45,6 +46,7 @@ export function ImagePreview({ src, alt = "", children, className, style }: Imag
     if (dialogRef.current?.open) dialogRef.current.close();
     setOpen(false);
   };
+  useBackToClose(open, closePreview);
 
   return (
     <>

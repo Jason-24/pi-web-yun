@@ -7,12 +7,39 @@ import { useI18n } from "@/hooks/useI18n";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { errorMessage } from "@/lib/errors";
 
-interface Props {
-  /** The transcript a selection must sit in for the popover to offer it. */
+export interface QuoteSelectionPopoverProps {
+  /** The transcript or file preview a selection must sit in for the popover to offer it. */
   rootRef: RefObject<HTMLElement | null>;
   chatInputRef?: RefObject<ChatInputHandle | null>;
+  /** The file the text is from, named above the quote. */
+  filePath?: string;
+  /** Called before the composer takes the quote: a panel over the composer leaves. */
+  revealComposer?: () => void;
   /** Ask in side chat; absent where a side chat cannot start (a side chat itself). */
   startSideChat?: (prompt: string, quote: string) => Promise<string | null | undefined>;
+}
+
+function selectedRange(): Range | null {
+  const selection = window.getSelection();
+  return selection?.rangeCount ? selection.getRangeAt(0) : null;
+}
+
+function sameRange(a: Range | null, b: Range | null): boolean {
+  if (!a || !b) return a === b;
+  return a.startContainer === b.startContainer && a.startOffset === b.startOffset
+    && a.endContainer === b.endContainer && a.endOffset === b.endOffset;
+}
+
+/**
+ * A drag that starts in the transcript and leaves it selects on into the
+ * composer or the sidebar. Ends that selection at the transcript's edge, so
+ * what is highlighted is what gets quoted.
+ */
+function keepSelectionInside(selection: Selection, root: HTMLElement): void {
+  const { anchorNode, focusNode } = selection;
+  if (!anchorNode || !focusNode || !root.contains(anchorNode) || root.contains(focusNode)) return;
+  const before = root.compareDocumentPosition(focusNode) & Node.DOCUMENT_POSITION_PRECEDING;
+  selection.extend(root, before ? 0 : root.childNodes.length);
 }
 
 /**
@@ -20,7 +47,7 @@ interface Props {
  * ChatWindow: a selection made or cleared re-renders this popover alone, never
  * the transcript, whose render grows with every loaded turn.
  */
-export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: Props) {
+export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealComposer, startSideChat }: QuoteSelectionPopoverProps) {
   const { t } = useI18n();
   const [quotedSelection, setQuotedSelection] = useState<{
     text: string;
@@ -40,6 +67,10 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
 
   useEffect(() => {
     if (quoteInputOpen) return;
+    // A drag may end anywhere: the margin, the composer, outside the window
+    // (#2334). PI-YUN also syncs on keyboard selection (Shift/Arrow/Home/End)
+    // and on a debounced selectionchange, so a selection grown without a
+    // pointer release still offers the popover.
     let selectionTimer: ReturnType<typeof setTimeout> | null = null;
     const syncQuotedSelection = (eventTarget?: EventTarget | null) => {
       const root = rootRef.current;
@@ -47,7 +78,8 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
       if (eventTarget instanceof Node && quotePopoverRef.current?.contains(eventTarget)) return;
       if (eventTarget instanceof Node && !root.contains(eventTarget)) return;
       const selection = window.getSelection();
-      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      if (selection) keepSelectionInside(selection, root);
+      const range = selectedRange();
       if (!selection || selection.isCollapsed || !range || !root.contains(range.commonAncestorContainer)) {
         setQuotedSelection(null);
         return;
@@ -65,7 +97,21 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
         left: Math.max(64, Math.min(window.innerWidth - 64, rect.left + rect.width / 2)),
       });
     };
-    const onPointerUp = (event: PointerEvent) => syncQuotedSelection(event.target);
+    // A press that left the selection as it was is no drag: outside the
+    // transcript a click with an old selection still on the page, inside it a
+    // click on the selected text, which clears it only after this event. A
+    // right click keeps the selection, and a tap may be what ends a touch one.
+    let before: Range | null = null;
+    const rememberSelection = () => {
+      before = selectedRange()?.cloneRange() ?? null;
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      const root = rootRef.current;
+      const releasedInside = !!root && event.target instanceof Node && root.contains(event.target);
+      const click = event.pointerType === "mouse" && event.button === 0;
+      if ((!releasedInside || click) && sameRange(before, selectedRange())) return;
+      syncQuotedSelection(event.target);
+    };
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.shiftKey || event.key === "Shift" || event.key.startsWith("Arrow") || event.key === "Home" || event.key === "End") {
         syncQuotedSelection(event.target);
@@ -78,11 +124,13 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
         syncQuotedSelection(null);
       }, 160);
     };
+    document.addEventListener("pointerdown", rememberSelection, true);
     document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("keyup", onKeyUp);
     document.addEventListener("selectionchange", onSelectionChange);
     return () => {
       if (selectionTimer !== null) clearTimeout(selectionTimer);
+      document.removeEventListener("pointerdown", rememberSelection, true);
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("selectionchange", onSelectionChange);
@@ -91,8 +139,8 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
 
   useEffect(() => {
     if (!quoteInputOpen || !quotedSelection) return;
-    quoteChatInputRef.current?.insertIfEmpty(buildQuotedSelection(quotedSelection.text));
-  }, [quoteInputOpen, quotedSelection]);
+    quoteChatInputRef.current?.insertIfEmpty(buildQuotedSelection(quotedSelection.text, filePath));
+  }, [quoteInputOpen, quotedSelection, filePath]);
 
   useLayoutEffect(() => {
     const popover = quotePopoverRef.current;
@@ -121,13 +169,14 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
 
   const quoteSelectionHere = useCallback(() => {
     if (!quotedSelection) return;
-    chatInputRef?.current?.insertQuote(buildQuotedSelection(quotedSelection.text));
+    revealComposer?.();
+    chatInputRef?.current?.insertQuote(buildQuotedSelection(quotedSelection.text, filePath));
     // No `removeAllRanges()` here: inserting focuses the composer, and that
     // focus already collapses the page's selection. Calling it afterwards also
     // clears the composer's own selection and drops its caret to offset 0
     // (#1319), so the quote would be typed in front of instead of after.
     closeQuotedSelection();
-  }, [chatInputRef, quotedSelection, closeQuotedSelection]);
+  }, [chatInputRef, quotedSelection, filePath, revealComposer, closeQuotedSelection]);
 
   useEffect(() => {
     if (!quotedSelection) return;

@@ -16,6 +16,8 @@ on:
       - "packaging/macos/**"
       - "public/icons/yun-mark-512.png"
       - "packaging/locales/**"
+      - "packaging/easytier/**"
+      - "packaging/phone-access/**"
       - "packaging/node-version"
       - "packaging/exit-with-app.cjs"
       - "packaging/slim-next.mjs"
@@ -52,6 +54,9 @@ jobs:
 
       - run: npm ci
       - run: npm run build
+      # npm test skips it on the Linux runner.
+      - name: Test the launcher
+        run: node --test packaging/macos/launcher.test.mjs
       - name: Pack
         run: echo "TARBALL=$PWD/$(npm pack --silent | tail -1)" >> "$GITHUB_ENV"
 
