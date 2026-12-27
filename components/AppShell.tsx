@@ -2182,13 +2182,18 @@ export function AppShell() {
 
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"]')).some(node => node.getClientRects().length > 0)) return;
+      if (event.defaultPrevented || event.repeat) return;
       const shortcutInput = {
         key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
         altKey: event.altKey, shiftKey: event.shiftKey, isComposing: event.isComposing, keyCode: event.keyCode,
         altGraph: event.getModifierState("AltGraph"),
       };
       const workspaceAction = workspaceShortcut(shortcutInput);
+      const tool = workspaceAction ? null : panelToolShortcut(shortcutInput);
+      // Look for an open dialog or menu only for a shortcut key: the query walks
+      // the whole page, which in a long transcript cost every keystroke ~3 ms.
+      if (!workspaceAction && !tool) return;
+      if (Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"]')).some(node => node.getClientRects().length > 0)) return;
       if (workspaceAction) {
         const inTerminal = event.target instanceof Element && Boolean(event.target.closest(".xterm"));
         // Keep Ctrl+B (tmux) and Ctrl+K (kill line) working inside the terminal.
@@ -2204,7 +2209,6 @@ export function AppShell() {
         }
         return;
       }
-      const tool = panelToolShortcut(shortcutInput);
       if (!tool || !(selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd) || (tool === "side" && sideToolDisabled)) return;
       event.preventDefault();
       void openPanelTool(tool);
