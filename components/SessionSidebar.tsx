@@ -132,7 +132,6 @@ import { SessionTree, sessionRowTitle, type SessionTreeReveal } from "./SessionT
 import { menuFocusReturnTarget, SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor } from "./SidebarMenu";
 import { SidebarToast, type SidebarToastAction, type SidebarToastData } from "./SidebarToast";
 import {
-  ArchiveIcon,
   ChangesIcon,
   CheckIcon,
   ChevronIcon,
@@ -198,7 +197,6 @@ export interface SelectSessionOptions {
 interface Props {
   /** The application hosts archived sessions in the central workspace. */
   onOpenArchive?: (projectKey?: string) => void;
-  archiveActive?: boolean;
   onArchiveStateChange?: (snapshot: ArchiveSnapshot) => void;
   fileExplorerTarget?: HTMLElement | null;
   fileDockVisible?: boolean;
@@ -306,7 +304,7 @@ export interface SessionSidebarControl {
 export { sameIdsOr };
 export { nearestEnabledKey, handOffDisabledKeyFocus };
 
-export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchiveStateChange, fileExplorerTarget, fileDockVisible = true, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange, onRemovedProjectsChange, visible = true }: Props) {
+export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplorerTarget, fileDockVisible = true, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange, onRemovedProjectsChange, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
@@ -2612,7 +2610,7 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
   return (
     <div
       ref={setSidebarRoot}
-      className={`session-sidebar${stacked ? " is-files-below" : ""}${stacked && filesCollapsed ? " is-files-collapsed" : ""}${stacked && filesFold.moving ? " is-files-folding" : ""}${onOpenArchive && sessionsShown ? " has-archive-footer" : ""}${toast ? " has-toast" : ""}`}
+      className={`session-sidebar${stacked ? " is-files-below" : ""}${stacked && filesCollapsed ? " is-files-collapsed" : ""}${stacked && filesFold.moving ? " is-files-folding" : ""}${toast ? " has-toast" : ""}`}
       style={{ "--sidebar-files-height": `${filesSizer.width}px` } as CSSProperties}
       onFocus={(event) => { sidebarFocusRef.current = event.target; }}
       onBlur={(event) => { if (event.relatedTarget === null && !document.hasFocus()) return; if (!event.currentTarget.contains(event.relatedTarget)) sidebarFocusRef.current = null; }}
@@ -2858,11 +2856,6 @@ export function SessionSidebar({ onOpenArchive, archiveActive = false, onArchive
             )}
           </div>
         </SessionSearch>
-        {onOpenArchive && <button type="button" className="sidebar-archive-entry" data-archive-entry=""
-          aria-label={t("sidebar.archivedCount", { count: archivedCount })} aria-current={archiveActive ? "page" : undefined}
-          onClick={() => openArchiveView()}>
-          <ArchiveIcon size={14} /><span>{t("sidebar.archived")}</span><span className="sidebar-archive-entry-count" aria-hidden="true">{archivedCount}</span>
-        </button>}
       </div>
 
       {/* Below the sessions, the separator: drag, arrows, Home/End, Enter

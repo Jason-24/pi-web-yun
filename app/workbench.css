@@ -311,7 +311,8 @@
 .workspace-shell .session-tree-group-toggle { padding-left: 8px; gap: 8px; font-weight: 400; }
 .workspace-shell .session-tree-group-icon { margin-right: 0; }
 .workspace-shell .session-tree-group:not(.session-tree-archive-group) { padding-right: var(--session-tree-action-size); }
-.workspace-shell .session-tree-group:not(.session-tree-archive-group) > .session-tree-group-toggle { padding-right: 0; }
+/* Anchor the chevron to the full row as the toggle shrinks to make room for actions. */
+.workspace-shell .session-tree-group:not(.session-tree-archive-group) > .session-tree-group-toggle { position: static; padding-right: 0; }
 .session-tree-section-icon { flex: none; color: var(--text-dim); }
 .session-tree-section-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-tree-section-count { flex: none; color: var(--text-dim); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }

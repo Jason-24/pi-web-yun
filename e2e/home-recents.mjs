@@ -65,7 +65,6 @@ try {
   const projectRow = page.locator(`[data-row-key="session:group:${sessions[0].id}"]`);
   const recentRow = page.locator(`[data-row-key="recent:${sessions[0].id}"]`);
   const createProject = page.locator(".session-tree-section-action");
-  const archiveEntry = page.locator(".sidebar-archive-entry");
   const sessionColumns = row => row.evaluate(el => {
     const box = el.getBoundingClientRect();
     const link = el.querySelector(".session-tree-main");
@@ -89,8 +88,9 @@ try {
     }
     const projectLabel = await projectToggle.locator(".session-tree-group-name").boundingBox();
     assert.ok(project.title > projectLabel.x, "session titles are indented under their project");
-    const archiveCount = await archiveEntry.locator(".sidebar-archive-entry-count").boundingBox();
-    assert.equal(archiveCount.x + archiveCount.width, project.trailingEdge, "archive counts and session rows share a trailing edge");
+    const sessionsPanel = await page.locator("#session-sidebar-panel-sessions").boundingBox();
+    const list = await page.locator(".sidebar-sessions-view .session-tree-scroll").boundingBox();
+    assert.ok(Math.abs(list.y + list.height - sessionsPanel.y - sessionsPanel.height) < 2, "no archive footer below the list");
     assert.equal(await recentRow.locator(".session-tree-actions").count(), 0, "the shortcut keeps its single session link");
   };
   const columns = async button => button.evaluate(el => {
@@ -108,6 +108,9 @@ try {
   const projectArrow = (await columns(projectToggle)).arrow;
   await projectToggle.hover();
   assert.equal((await columns(projectToggle)).arrow, projectArrow, "project actions do not move its arrow");
+  const groupActions = page.locator(".session-tree-group").first().locator(".session-tree-group-action");
+  await groupActions.first().click({ trial: true });
+  await groupActions.last().click({ trial: true });
   const initialProjectExpanded = await projectToggle.getAttribute("aria-expanded");
   await projectToggle.press("Enter");
   assert.equal(await projectToggle.getAttribute("aria-expanded"), initialProjectExpanded === "true" ? "false" : "true");
@@ -161,10 +164,14 @@ try {
   const selectedRow = page.locator(`[data-row-key="session:group:${sessions[15].id}"].is-selected`);
   const selectedLink = selectedRow.locator(".session-tree-main");
   const selectedMenu = selectedRow.locator(".session-tree-more-action");
+  const quickArchive = selectedRow.locator(".session-tree-quick-action");
   await selectedLink.waitFor();
   await page.mouse.move(400, 60);
-  const menuOpacity = () => selectedMenu.evaluate(el => getComputedStyle(el).opacity);
-  assert.equal(await menuOpacity(), "0", "the idle desktop selection gives its full width to the title");
+  // Clipped buttons stay focusable. Only the selected row keeps its menu at rest.
+  const isClipped = button => button.evaluate(el => getComputedStyle(el).clipPath !== "none");
+  assert.equal(await isClipped(projectRow.locator(".session-tree-more-action")), true);
+  assert.equal(await isClipped(selectedMenu), false);
+  assert.equal(await isClipped(quickArchive), true);
   const selectedAppearance = await selectedRow.evaluate(el => ({
     background: getComputedStyle(el).backgroundColor,
     weight: getComputedStyle(el.querySelector(".session-tree-title")).fontWeight,
@@ -173,10 +180,12 @@ try {
   assert.equal(selectedAppearance.weight, "500");
   await page.locator(".session-tree-inner").screenshot({ path: resolve(artifacts, "sidebar-breeze.png"), animations: "disabled" });
   await selectedRow.hover();
-  assert.equal(await menuOpacity(), "1");
+  assert.equal(await isClipped(quickArchive), false);
+  assert.equal(await isClipped(selectedMenu), false);
   await page.mouse.move(400, 60);
   await selectedLink.press("ArrowRight");
-  assert.equal(await menuOpacity(), "1");
+  assert.equal(await isClipped(quickArchive), false);
+  assert.equal(await isClipped(selectedMenu), false);
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   assert.equal(await selectedMenu.evaluate(el => el === document.activeElement), true, "Tab reaches the revealed menu");

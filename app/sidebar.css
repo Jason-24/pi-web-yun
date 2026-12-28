@@ -1044,11 +1044,11 @@ a.session-tree-main {
    it never covers the file tree. The
    sessions' live region, at the root; the files have their own (below). */
 .session-sidebar.is-files-below .sidebar-toast-region {
-  bottom: calc(var(--sidebar-files-height, 320px) + 8px + var(--sidebar-toast-footer-space, 0px));
+  bottom: calc(var(--sidebar-files-height, 320px) + 8px);
 }
 
 .session-sidebar.is-files-below.is-files-collapsed .sidebar-toast-region {
-  bottom: calc(var(--row-height) + 9px + var(--sidebar-toast-footer-space, 0px));
+  bottom: calc(var(--row-height) + 9px);
 }
 
 /* The file explorer's toast (a move's Undo, an upload's result): the same

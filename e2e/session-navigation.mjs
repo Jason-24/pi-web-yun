@@ -4,6 +4,7 @@
 // so the tabs share localStorage (workspace memory) as real tabs do.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { openSettings } from "./settings.mjs";
 
 const FORBIDDEN_COMMANDS = new Set(["prompt", "steer", "follow_up", "fork", "fork_branch", "clone", "new_session"]);
 
@@ -214,7 +215,8 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await row(page, b.id).getByRole("button", { name: "Archive", exact: true }).click();
     await row(page, b.id).waitFor({ state: "detached" });
     await expectShows(page, a.id);
-    await page.locator(".sidebar-archive-entry").click();
+    const settings = await openSettings(page);
+    await settings.locator("[data-archive-entry] button").click();
     const archivedRow = page.locator(`[data-archived-session="${b.id}"]`);
     const archivedLink = archivedRow.getByRole("link");
     await archivedLink.waitFor();

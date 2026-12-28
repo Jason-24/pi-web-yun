@@ -46,7 +46,7 @@
 @media (min-width: 1200px) {
   .workspace-shell .session-sidebar > .sidebar-files-panel,
   .workspace-shell .session-sidebar > .sidebar-files-resize-handle { display: none; }
-  .workspace-shell .session-sidebar.is-files-below .sidebar-toast-region { bottom: calc(8px + var(--sidebar-toast-footer-space, 0px)); }
+  .workspace-shell .session-sidebar.is-files-below .sidebar-toast-region { bottom: 8px; }
 }
 .workbench-file-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px 24px; text-align: center; color: var(--text-dim); }
 .workbench-file-empty > svg { width: 48px; height: 48px; margin-bottom: 8px; opacity: .75; }

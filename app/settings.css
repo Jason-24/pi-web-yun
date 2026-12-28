@@ -2477,6 +2477,21 @@
   overflow-wrap: anywhere;
 }
 
+.settings-archive-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-archive-actions .config-button {
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .settings-general .config-switch {
   background: color-mix(in srgb, var(--text) 20%, var(--bg));
   border-color: transparent;

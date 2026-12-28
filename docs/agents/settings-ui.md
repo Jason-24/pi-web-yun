@@ -3,6 +3,8 @@
 - PI-YUN uses `ConfigConfirmDialog` for dirty drafts in Settings and agent profiles. Closing Settings reaches `requestClose`, which asks once before `onClose` drops phone history and closes the panel. Do not add a second `window.confirm()` to the final close callback. Agent profile dirty checks compare sorted tool allow-lists as well as the create scope.
 
 ## General appearance
+
+- General › Chat shows Archived chats using the same snapshot as the archive workspace. Show a dash while loading or on error. Manage goes through `requestExit("archive")` so a dirty draft can cancel navigation. On exit, close Settings and drop its phone history before opening the archive without a project filter.
 - The [Looseleaf](https://github.com/kevintngo/looseleaf) design inspired the optional notebook palette. PI-YUN draws the outlines and paper pattern using scoped CSS. The preview needs only the shared palette. AppShell loads the decorative stylesheet on first use, so every rule in it must remain scoped to the active root theme.
 - Fonts & layout stores the selected interface family in the existing preference. The system item clears only the family. The two samples use separate tiny WOFF2 files. Keep the sample text in sync with [the font subsets](../../public/fonts/reading/README.md). A bundled family uses regular-weight web faces and falls back to system fonts outside their coverage. A custom font list still uses the normal local stack.
 - Breeze separates navigation groups with 18×1px lines, fading the ends into the background and using the text color at 32% opacity. Six-pixel margins on either side add breathing room without competing with the icons. Other themes retain the original 20×1px border-colored lines.

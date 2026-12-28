@@ -63,6 +63,8 @@ interface Props {
   openAtHome?: boolean;
   onClose: () => void;
   onSessionReloaded: () => void;
+  archivedCount: number | null;
+  onOpenArchive: () => void;
   quoteSelectionEnabled: boolean;
   onQuoteSelectionChange: (enabled: boolean) => void;
   /** The page's trust status for `cwd`; Settings › MCP reloads when it changes, as after trusting. */
@@ -171,7 +173,9 @@ const NOTIFICATION_KIND_SWITCHES = [
   ["needsInput", "settings.notifyNeedsInput"],
 ] as const;
 
-const GeneralSettings = memo(function GeneralSettings({ quoteSelectionEnabled, onQuoteSelectionChange }: Pick<Props, "quoteSelectionEnabled" | "onQuoteSelectionChange">) {
+const GeneralSettings = memo(function GeneralSettings({
+  quoteSelectionEnabled, onQuoteSelectionChange, archivedCount, onOpenArchive,
+}: Pick<Props, "quoteSelectionEnabled" | "onQuoteSelectionChange" | "archivedCount" | "onOpenArchive">) {
   const { t } = useI18n();
   const enterSendMode = useEnterSendMode();
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
@@ -289,6 +293,18 @@ const GeneralSettings = memo(function GeneralSettings({ quoteSelectionEnabled, o
               label={t("settings.quoteSelection")}
               onChange={onQuoteSelectionChange}
             />
+          </div>
+          <div className="settings-chat-option settings-chat-switch-option" data-archive-entry="">
+            <span id="settings-archive-label">{t("settings.archivedChats")}</span>
+            <div className="settings-archive-actions">
+              <span id="settings-archive-count" className="settings-scope">
+                {archivedCount === null ? "—" : t("settings.archiveCount", { count: archivedCount })}
+              </span>
+              <ConfigButton id="settings-archive-manage" aria-labelledby="settings-archive-manage settings-archive-label"
+                aria-describedby="settings-archive-count" onClick={onOpenArchive}>
+                {t("settings.manageArchive")}
+              </ConfigButton>
+            </div>
           </div>
         </div>
       </section>
@@ -792,6 +808,8 @@ export function SettingsPanel({
   openAtHome = false,
   onClose: closeSettings,
   onSessionReloaded,
+  archivedCount,
+  onOpenArchive,
   quoteSelectionEnabled,
   onQuoteSelectionChange,
   projectTrust,
@@ -856,7 +874,7 @@ export function SettingsPanel({
     closeSettings();
   }, [closeSettings, dropHistory]);
   const dirtySectionsRef = useRef<Set<SettingsSection>>(new Set());
-  const [confirmClose, setConfirmClose] = useState(false);
+  const [confirmClose, setConfirmClose] = useState<"close" | "archive" | null>(null);
   const reportDirty = useCallback((id: SettingsSection, dirty: boolean) => {
     if (dirty) dirtySectionsRef.current.add(id);
     else dirtySectionsRef.current.delete(id);
@@ -864,13 +882,16 @@ export function SettingsPanel({
   const onModelsDirtyChange = useCallback((dirty: boolean) => reportDirty("models", dirty), [reportDirty]);
   const onAgentsDirtyChange = useCallback((dirty: boolean) => reportDirty("agents", dirty), [reportDirty]);
   const onMcpDirtyChange = useCallback((dirty: boolean) => reportDirty("mcp", dirty), [reportDirty]);
-  const requestClose = useCallback(() => {
+  const requestExit = useCallback((destination: "close" | "archive") => {
     if (dirtySectionsRef.current.size > 0) {
-      setConfirmClose(true);
+      setConfirmClose(destination);
       return;
     }
     onClose();
-  }, [onClose]);
+    if (destination === "archive") onOpenArchive();
+  }, [onClose, onOpenArchive]);
+  const requestClose = useCallback(() => requestExit("close"), [requestExit]);
+  const requestArchive = useCallback(() => requestExit("archive"), [requestExit]);
   // The system Back: up a level, as the header's Back, then out of Settings.
   // Held at every level (#2228/#2278), so the entries under Settings' own ones
   // stay put; Back at home goes through requestClose so a dirty section confirms.
@@ -1049,7 +1070,8 @@ export function SettingsPanel({
             </nav>
           )}
           <ConfigDetailNavigationContext.Provider value={detailNavigation}>
-          {sectionHost("general", <GeneralSettings quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} />)}
+          {sectionHost("general", <GeneralSettings quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange}
+            archivedCount={archivedCount} onOpenArchive={requestArchive} />)}
           {sectionHost("typography", <TypographySettings />)}
           {sectionHost("notifications", <NotificationSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} />)}
           {sectionHost("tools", <ToolSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} />)}
@@ -1070,11 +1092,11 @@ export function SettingsPanel({
           body={t("settings.unsavedHint")}
           cancelLabel={t("settings.keepEditing")}
           confirmLabel={t("settings.discardAndClose")}
-          onCancel={() => setConfirmClose(false)}
+          onCancel={() => setConfirmClose(null)}
           onConfirm={() => {
-            setConfirmClose(false);
+            setConfirmClose(null);
             dirtySectionsRef.current.clear();
-            onClose();
+            requestExit(confirmClose);
           }}
         />
       )}

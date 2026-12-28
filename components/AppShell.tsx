@@ -2391,7 +2391,6 @@ export function AppShell() {
     <>
       <SessionSidebar
         onOpenArchive={openArchiveWorkspace}
-        archiveActive={currentView === "archive"}
         onArchiveStateChange={setArchiveSnapshot}
         fileExplorerTarget={isWorkbenchDesktop || (filePickerActive && fileWorkspaceOpen) ? fileExplorerDock : null}
         fileDockVisible={fileWorkspaceOpen && !expandedConversationVisible && !effectiveFileTreeHidden}
@@ -3237,6 +3236,8 @@ export function AppShell() {
                 initialSection={settingsSection}
                 modelsTarget={settingsModelsTarget}
                 openAtHome={settingsOpenAtHome}
+                archivedCount={archiveSnapshot.loaded && !archiveSnapshot.error ? archiveSnapshot.entries.length : null}
+                onOpenArchive={openArchiveWorkspace}
                 quoteSelectionEnabled={quoteSelectionEnabled}
                 onQuoteSelectionChange={handleQuoteSelectionChange}
                 onClose={closeSettings}
