@@ -754,8 +754,12 @@ try {
     await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /^Process details/ }).click();
     await page.getByText("echo E2E tool output", { exact: true }).waitFor();
-    await page.getByRole("button", { name: /bash.*echo E2E tool output/ }).click();
-    await page.getByText("E2E tool output", { exact: true }).waitFor();
+    const bashButton = page.getByRole("button", { name: /bash.*echo E2E tool output/ });
+    const bashCard = page.locator('[data-tool-state="done"]').filter({ has: bashButton });
+    await bashButton.click();
+    // Highlighting splits the echo argument into a span with the same text as stdout.
+    await bashCard.locator(".token").filter({ hasText: /^echo$/ }).waitFor();
+    await bashCard.locator("pre").filter({ hasText: /^E2E tool output$/ }).waitFor();
     await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
     const heading = page.getByRole("heading", { name: "E2E compacted heading", exact: true });
     await heading.waitFor({ state: "attached" });
