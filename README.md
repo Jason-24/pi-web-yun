@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./public/icons/yun-mark-192.png" alt="PI-YUN Logo" width="72" height="72" />
+<img src="./public/icons/yun-mark.svg" alt="PI-YUN Logo" width="72" height="72" />
 
 # PI-YUN
 
