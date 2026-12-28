@@ -7,11 +7,11 @@ The optional interface fonts are locally served WOFF2 subsets of the regular wei
 | Adobe Source Han Serif CN 2.003 | [SourceHanSerifCN-Regular.otf](https://github.com/adobe-fonts/source-han-serif/blob/release/SubsetOTF/CN/SourceHanSerifCN-Regular.otf) | [serif-OFL.txt](serif-OFL.txt) |
 | LXGW WenKai 1.531 | [LXGWWenKai-Regular.ttf](https://github.com/lxgw/LxgwWenKai/blob/main/fonts/TTF/LXGWWenKai-Regular.ttf) | [wenkai-OFL.txt](wenkai-OFL.txt) |
 
-Each design has five files. The sample contains the exact text used in the picker. Latin and UI cover the interface. Text and Rare cover the remaining first and second levels of GB 2312 Han characters. Other characters fall back to the system stack. An installed family with the original name takes priority.
+Each design has a small sample file for the picker. The Latin file and numbered Chinese UI files share a CSS family. Text and Rare are fallback families covering the remaining first and second levels of GB 2312 Han characters. Unicode ranges within each family let the browser load individual files on demand. An installed family with the original name takes priority. Other characters fall back to the system stack.
 
 ## Rebuilding
 
-Only asset maintainers need Python, fontTools with WOFF support, and Brotli. The application ships the generated files. Place the two original fonts and their license files under the names above in a local directory. Run `python scripts/subset-reading-fonts.py <source-directory>` from the repository root. The script reads the simplified and traditional Chinese message files to define UI coverage.
+Only asset maintainers need Python, fontTools with WOFF support, and Brotli. The application ships the generated files. Place the two original fonts and their license files under the names above in a local directory. Run `python scripts/subset-reading-fonts.py <source-directory>` from the repository root. The script reads the simplified and traditional Chinese message files to define UI coverage. Commit the generated WOFF2 files together with [the matching stylesheet](../../../app/reading-fonts.css).
 
 Source checksums (SHA-256) for this revision
 
