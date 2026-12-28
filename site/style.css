@@ -83,7 +83,6 @@ svg { shape-rendering: crispEdges; }
   text-decoration: none;
 }
 .brand:hover { color: var(--teal); }
-.brand img { image-rendering: pixelated; }
 .word { width: 96px; height: auto; }
 
 .top nav { display: flex; align-items: center; gap: 4px; }

@@ -2,6 +2,7 @@
 <!-- PI-YUN's own light theme, app/globals.css. -->
 <resources>
     <color name="bg">#ffffff</color>
+    <color name="launcher_background">#fcd52e</color>
     <color name="panel">#f5f5f5</color>
     <color name="hover">#e0e0e0</color>
     <color name="text">#1a1a1a</color>

@@ -743,9 +743,11 @@ html.dark {
   margin-bottom: 22px;
 }
 
-.web-login-brand img {
-  flex-shrink: 0;
-  border-radius: 8px;
+.app-brand-mark {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  background: url("/icons/yun-mark.svg") center / contain no-repeat;
 }
 
 .web-login-brand h1 {

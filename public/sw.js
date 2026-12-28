@@ -4,6 +4,7 @@ const STATIC_CACHE = `${CACHE_PREFIX}-static-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [
   OFFLINE_URL,
+  "/icons/yun-mark.svg",
   "/icons/yun-mark-192.png",
   "/icons/yun-mark-512.png",
   "/icons/yun-mark-apple-touch.png",

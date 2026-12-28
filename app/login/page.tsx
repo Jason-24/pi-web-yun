@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { EyeIcon, EyeOffIcon } from "@/components/PasswordIcons";
 import { I18nProvider, useI18n } from "@/hooks/useI18n";
@@ -61,7 +60,7 @@ function LoginForm() {
     <main className="web-login-page">
       <div className="web-login-shell">
         <header className="web-login-brand">
-          <Image src="/icons/yun-mark.svg" width={52} height={52} alt="" priority />
+          <span className="app-brand-mark" aria-hidden="true" />
           <div>
             <h1>yun</h1>
             <p>{t("auth.prompt")}</p>

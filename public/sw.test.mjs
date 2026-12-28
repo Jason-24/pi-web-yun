@@ -243,6 +243,7 @@ test("install precaches offline assets but not the runtime manifest", async () =
 
   assert.deepEqual(precached, [
     "/offline.html",
+    "/icons/yun-mark.svg",
     "/icons/yun-mark-192.png",
     "/icons/yun-mark-512.png",
     "/icons/yun-mark-apple-touch.png",
