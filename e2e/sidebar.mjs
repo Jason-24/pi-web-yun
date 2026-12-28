@@ -189,11 +189,14 @@ export async function checkRowButtonFocus({ browser, base, session }) {
  * after it, and the terminal's panel at times not at all.
  */
 export async function checkSavedLayout(options) {
-  // The narrower layout puts Files below the sessions. Wide screens dock it on the right.
-  for (const width of [940, 1400]) await checkSavedLayoutAtWidth(options, width);
+  // At 940 the terminal overlays the chat. With the dock open, the frame and
+  // rail (62), chat (420) and terminal (520) leave room for all 400px at 1402.
+  await checkSavedLayoutAtWidth(options, 940, 400);
+  await checkSavedLayoutAtWidth(options, 1400, 398);
+  await checkSavedLayoutAtWidth(options, 1402, 400);
 }
 
-async function checkSavedLayoutAtWidth({ browser, base, project, session }, width) {
+async function checkSavedLayoutAtWidth({ browser, base, project, session }, width, expectedSidebarWidth) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "en-US" });
   try {
     await context.addInitScript((cwd) => {
@@ -222,7 +225,12 @@ async function checkSavedLayoutAtWidth({ browser, base, project, session }, widt
     await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded" });
     await page.getByText(session.text, { exact: true }).waitFor();
     await page.locator("[data-row-key^='recent:']").first().waitFor();
-    assert.deepEqual(await page.evaluate(() => window.__firstFrame), { width: 400, files: width < 1200 ? "false" : null, panel: true });
+    assert.deepEqual(await page.evaluate(() => window.__firstFrame), {
+      width: expectedSidebarWidth, files: width < 1200 ? "false" : null, panel: true,
+    }, `first layout at ${width}px`);
+    assert.equal(await page.locator("#session-sidebar").evaluate(el => Math.round(el.getBoundingClientRect().width)),
+      expectedSidebarWidth, `sidebar stays at its first-frame width at ${width}px`);
+    assert.equal(await page.evaluate(() => localStorage.getItem("pi-sidebar-width")), "400", "fitting the tab preserves the browser preference");
     assert.equal(await page.evaluate(() => window.__projectRows), false, "the list by date never shows as projects first");
     assert.equal(await page.locator(".right-panel-open").count(), 1, "the terminal's panel stays");
     console.log(`PASS: the saved layout is there from the first frame at ${width}px`);
