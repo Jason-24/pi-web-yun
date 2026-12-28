@@ -2012,6 +2012,8 @@
   overflow-y: auto;
   color: var(--text);
   background: var(--bg);
+  /* Row labels and their controls share the same size and the user's UI weight. */
+  font-size: 14px;
 }
 
 .settings-page-title {
@@ -2080,7 +2082,6 @@
   max-width: 100%;
   min-height: 32px;
   border-radius: 7px;
-  font-size: 13px;
 }
 
 .settings-theme-toggle {
@@ -2245,8 +2246,6 @@
   display: block;
   margin-top: 10px;
   color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -2261,7 +2260,6 @@
 
 .settings-theme-option:has(input:checked) .settings-theme-name {
   color: var(--text);
-  font-weight: 500;
 }
 
 .settings-theme-option:has(input:focus-visible) .settings-theme-swatch {
@@ -2455,7 +2453,6 @@
 .settings-chat-option {
   width: 100%;
   color: var(--text);
-  font-size: 14px;
 }
 
 .settings-chat-switch-option {
@@ -2485,11 +2482,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.settings-archive-actions :is(.settings-scope, .config-button) {
+  font: inherit;
+}
+
 .settings-archive-actions .config-button {
   border-radius: 8px;
   color: var(--text);
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .settings-general .config-switch {
@@ -2557,14 +2556,11 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 400;
 }
 
 .settings-send-mode-option:has(input:checked) {
   background: var(--bg);
   color: var(--text);
-  font-weight: 500;
   box-shadow: 0 1px 3px var(--border);
 }
 
@@ -2594,6 +2590,8 @@
   border: 0;
   background: transparent;
   font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 /* An unchecked tool is a choice, not a disabled control: full text color,
@@ -2610,6 +2608,7 @@
 
 .settings-builtin-tools .settings-send-mode-option:has(input:checked) {
   border-color: var(--accent);
+  font-weight: 500;
 }
 
 .settings-builtin-tools .settings-send-mode-label {
@@ -2670,9 +2669,8 @@
 
 @media (max-width: 640px) {
   .settings-page-title { display: none; }
-  .settings-general { gap: 22px; padding: 18px 18px 30px; }
+  .settings-general { gap: 22px; padding: 18px 18px 30px; font-size: 13px; }
   .settings-theme-toggle, .settings-choice select { min-height: 44px; }
-  .settings-general .settings-chat-option { font-size: 13px; }
   .settings-general .settings-send-mode-option { min-height: 38px; }
 }
 

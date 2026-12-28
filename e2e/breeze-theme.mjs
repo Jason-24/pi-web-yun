@@ -68,6 +68,17 @@ try {
       assert.ok(breeze.x > system.x && Math.abs(breeze.x + breeze.width - grid.x - grid.width) < 1);
       assert.equal(await settings.locator(".settings-theme-options input").count(), 4);
       assert.equal(await settings.locator(".settings-general").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      const mismatchedControls = await settings.locator(".settings-general").evaluate(panel => {
+        const row = getComputedStyle(panel.querySelector(".settings-chat-option > span"));
+        const controls = panel.querySelectorAll(".settings-theme-toggle, .settings-theme-name, .settings-choice select, .settings-send-mode-label, .settings-archive-actions > *");
+        return [...controls].filter(el => {
+          const style = getComputedStyle(el);
+          // Native phone fields stay at 16px to avoid zooming on focus.
+          const size = innerWidth <= 640 && el.matches("select") ? "16px" : row.fontSize;
+          return style.fontFamily !== row.fontFamily || style.fontSize !== size || style.fontWeight !== row.fontWeight;
+        }).map(el => el.className || el.tagName);
+      });
+      assert.deepEqual(mismatchedControls, [], "General controls match the UI type used by their labels");
       await settings.getByRole("button", { name: "All themes" }).click();
       assert.equal(await settings.locator(".settings-theme-options input").count(), 16);
       const choose = async name => {
