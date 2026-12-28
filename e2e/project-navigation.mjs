@@ -2,7 +2,7 @@
 // tab, using the same directory as + and leaving this tab's work alone.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { showSidebarFiles, showSidebarSessions } from "./sidebar.mjs";
 import { filePanelFixture } from "./file-panel.mjs";
@@ -26,7 +26,7 @@ export function createProjectNavigationFixtures({ agentDir, sessionDir, timestam
   git("commit", "-qm", "fixture");
   git("worktree", "add", "-b", "test/project-tab", worktree);
   // The worktree's two changes: a deleted file and a new one.
-  rmSync(join(worktree, "removed-note.txt"));
+  unlinkSync(join(worktree, "removed-note.txt"));
   const note = join(worktree, "project-note.html");
   writeFileSync(note, filePanelFixture);
   const id = "e2e-project-navigation";
@@ -41,6 +41,8 @@ export function createProjectNavigationFixtures({ agentDir, sessionDir, timestam
 
 /** Right-click on a changed file's row opens the file menu, and on a menu's own field the browser's. */
 async function checkFilesRightClick(page, fixture) {
+  // Opening the first preview can collapse the directory in a narrow split.
+  await showSidebarFiles(page);
   const files = page.locator("#session-sidebar-panel-files");
   const menu = page.getByRole("menu", { name: "File actions", exact: true });
   const changes = files.getByRole("button", { name: "2 changed files", exact: true });

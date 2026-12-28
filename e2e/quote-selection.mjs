@@ -59,7 +59,7 @@ export async function checkQuoteSelection({ browser, base, session }) {
     await page.keyboard.press("Escape");
     await popover.waitFor({ state: "detached" });
     assert.ok(await page.evaluate(() => !getSelection().isCollapsed), "Escape leaves the text selected");
-    await page.getByRole("button", { name: "Hide sidebar", exact: true }).click();
+    await page.locator('[data-resize-handle="sidebar"]').dblclick();
     await page.getByRole("button", { name: "Show sidebar", exact: true }).waitFor();
     assert.equal(await popover.count(), 0, "A click elsewhere must not reopen the popover for the old selection");
   } finally {

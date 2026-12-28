@@ -17,7 +17,7 @@ export async function checkBackButton({ browser, base, artifacts, a, b }) {
   try {
     const drawer = page.locator(".sidebar-container.sidebar-open");
     const files = page.locator("#file-panel.right-panel-open");
-    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    const settings = page.getByRole("region", { name: "Settings", exact: true });
     const shown = (id) => page.locator(`[data-entry-id="${id}"]:not([data-message-role])`);
     const openDrawer = async () => {
       await page.getByRole("button", { name: "Show sidebar", exact: true }).tap();
@@ -38,7 +38,7 @@ export async function checkBackButton({ browser, base, artifacts, a, b }) {
     await page.addStyleTag({ content: "nextjs-portal { display: none }" });
     await shown(a.entry).waitFor();
 
-    await page.getByRole("button", { name: "Show file panel", exact: true }).tap();
+    await page.getByRole("button", { name: "New tab", exact: true }).tap();
     await files.waitFor();
     await back();
     await files.waitFor({ state: "detached" });
@@ -84,6 +84,8 @@ export async function checkBackButton({ browser, base, artifacts, a, b }) {
     await openDrawer();
     await page.locator(`[data-row-key="session:group:${b.id}"] a.session-tree-main`).tap();
     await shown(b.entry).waitFor();
+    // Chat state can render before the router commits the selected session's URL.
+    await page.waitForURL(url => url.searchParams.get("session") === b.id);
     await settled();
     expectSession(b.id, "closing the drawer keeps the picked session's address");
     await page.reload({ waitUntil: "domcontentloaded" });

@@ -303,8 +303,8 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await checkEmbedded("system");
     await page.getByText("内嵌系统提示词测试", { exact: true }).waitFor();
     await page.screenshot({ path: resolve(artifacts, "workspace-system.png") });
-    await checkEmbedded("tools");
-    await page.locator(".tool-definitions-item").filter({ hasText: "read" }).waitFor();
+    const toolsPanel = await checkEmbedded("tools");
+    await toolsPanel.getByRole("button", { name: "read", exact: true, pressed: true }).waitFor();
     await page.screenshot({ path: resolve(artifacts, "workspace-tools.png") });
     assert.equal(sessionReads, originalReads, "system/tools switching keeps the chat mounted");
     assert.ok(Math.abs(await scroller.evaluate(element => element.scrollTop) - scrollPosition) < 2, "switching inspectors preserves the reading position");

@@ -186,8 +186,13 @@ export async function checkRowButtonFocus({ browser, base, session }) {
  * the panel with its terminal. Put back by a plain mount effect they came
  * after it, and the terminal's panel at times not at all.
  */
-export async function checkSavedLayout({ browser, base, project, session }) {
-  const context = await browser.newContext({ viewport: { width: 1400, height: 800 }, locale: "en-US" });
+export async function checkSavedLayout(options) {
+  // The narrower layout puts Files below the sessions. Wide screens dock it on the right.
+  for (const width of [940, 1400]) await checkSavedLayoutAtWidth(options, width);
+}
+
+async function checkSavedLayoutAtWidth({ browser, base, project, session }, width) {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "en-US" });
   try {
     await context.addInitScript((cwd) => {
       const id = "1".repeat(32);
@@ -202,7 +207,7 @@ export async function checkSavedLayout({ browser, base, project, session }) {
         if (sidebar) {
           window.__firstFrame ??= {
             width: Math.round(sidebar.getBoundingClientRect().width),
-            files: sidebar.querySelector(".sidebar-files-section-toggle")?.getAttribute("aria-expanded"),
+            files: sidebar.querySelector(".sidebar-files-section-toggle")?.getAttribute("aria-expanded") ?? null,
             panel: Boolean(document.querySelector(".right-panel-open")),
           };
           if (sidebar.querySelector("[data-row-key^='group:']")) window.__projectRows = true;
@@ -215,10 +220,10 @@ export async function checkSavedLayout({ browser, base, project, session }) {
     await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded" });
     await page.getByText(session.text, { exact: true }).waitFor();
     await page.locator("[data-row-key^='recent:']").first().waitFor();
-    assert.deepEqual(await page.evaluate(() => window.__firstFrame), { width: 400, files: "false", panel: true });
+    assert.deepEqual(await page.evaluate(() => window.__firstFrame), { width: 400, files: width < 1200 ? "false" : null, panel: true });
     assert.equal(await page.evaluate(() => window.__projectRows), false, "the list by date never shows as projects first");
     assert.equal(await page.locator(".right-panel-open").count(), 1, "the terminal's panel stays");
-    console.log("PASS: the saved layout is there from the first frame");
+    console.log(`PASS: the saved layout is there from the first frame at ${width}px`);
   } finally {
     await context.close();
   }

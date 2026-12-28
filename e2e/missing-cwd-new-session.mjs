@@ -178,8 +178,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       // The project's "+" in its group header does the same, and gets focus
       // back though it no longer shows once the pointer has left the group.
       await showSessions();
-      await groupNew(plainProjectKey);
-      await cancelKeeps(fixture.plain, mobile ? null : group(plainProjectKey).locator("button.session-tree-group-toggle"));
+      const groupOpener = await groupNew(plainProjectKey);
+      await cancelKeeps(fixture.plain, groupOpener);
 
       if (!mobile) {
         // Ctrl+Alt+N from the composer: focus comes back to it.

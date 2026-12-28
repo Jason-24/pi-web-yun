@@ -956,7 +956,8 @@ try {
     clearTimeout(forceKill);
   }
   serverLog.end();
-  rmSync(agentDir, { recursive: true, force: true });
+  // On Windows a server or Git handle can outlive the process's exit event.
+  rmSync(agentDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   process.off("SIGINT", interrupt);
   process.off("SIGTERM", interrupt);
 }
