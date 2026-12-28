@@ -27,6 +27,7 @@ import type { ChatScrollPosition } from "@/lib/chat-scroll-position";
 import { TabBar, type Tab } from "./TabBar";
 import { movePanelTab, orderPanelTabs, panelTabAfterClosing } from "@/lib/panel-tab-order";
 import { dropDeletedFileTabs, movedFilePath, updateKeptFileTabIds, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, type ParkedFileWorkspace } from "./file-tab-state";
+import { FILE_PANEL_LAYOUT_KEY, restoreFilePanelLayout, serializeFilePanelLayout } from "./file-panel-layout";
 import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
 import { LongLivedUiTab } from "./LongLivedUiTab";
 import { LONG_LIVED_UI_TAB_PREFIX, type LongLivedUiFeed, type LongLivedUiTab as LongLivedUiTabInfo } from "@/lib/long-lived-ui-feed";
@@ -396,8 +397,13 @@ export function AppShell() {
   const fileTreeHidden = isWorkbenchDesktop && fileTreeCollapsed;
   const fileTreeCollapseRef = useRef<HTMLButtonElement>(null);
   const fileTreeRestoreRef = useRef<HTMLButtonElement>(null);
+  const restoringPickerRef = useRef(false);
   useEffect(() => {
-    if (filePickerActive) setFileTreeCollapsed(false);
+    // Choosing Files reveals the tree. Reloading an existing Files tab
+    // preserves a deliberate collapse, even if it was the only tab.
+    if (!filePickerActive) return;
+    if (!restoringPickerRef.current) setFileTreeCollapsed(false);
+    restoringPickerRef.current = false;
   }, [filePickerActive]);
   const toggleFileTree = useCallback(() => {
     setExpandedPane("file");
@@ -787,6 +793,7 @@ export function AppShell() {
   // Audio and video unmount when left, as before: a hidden player would keep
   // playing with no control in sight.
   const [fileTabs, setFileTabs] = useState<Tab[]>([]);
+  const [pendingFileLayout, setPendingFileLayout] = useState<string | null>(null);
   const [keptFileTabIds, setKeptFileTabIds] = useState<string[]>([]);
   const effectiveKeptFileTabIds = useMemo(
     () => updateKeptFileTabIds(
@@ -794,9 +801,11 @@ export function AppShell() {
       fileTabs.filter((tab) => tab.id === activeFileTabId
         || !tab.filePath
         || (!isAudioPath(tab.filePath) && !isVideoPath(tab.filePath))),
-      activeFileTabId,
+      // A closed panel can have a restored selection. Defer the first
+      // viewer mount until it opens, keeping already mounted viewers warm.
+      fileWorkspaceOpen ? activeFileTabId : null,
     ),
-    [activeFileTabId, fileTabs, keptFileTabIds],
+    [activeFileTabId, fileTabs, fileWorkspaceOpen, keptFileTabIds],
   );
   useEffect(() => {
     if (effectiveKeptFileTabIds !== keptFileTabIds) {
@@ -883,6 +892,7 @@ export function AppShell() {
   useLayoutEffect(() => {
     try {
       const saved = restoreTerminalTabs(window.sessionStorage.getItem(TERMINAL_TABS_KEY));
+      setPendingFileLayout(window.sessionStorage.getItem(FILE_PANEL_LAYOUT_KEY));
       setTerminalTabs(saved.tabs);
       if (saved.activeId) {
         setActiveFileTabId(saved.activeId);
@@ -1000,7 +1010,7 @@ export function AppShell() {
   const [initialSessionRestored, setInitialSessionRestored] = useState<boolean>(() => !initialSessionId);
   const sideTabOwner = activeSessionFamily?.root.id ?? null;
   useEffect(() => {
-    if (!catalogLoaded || !initialSessionRestored) return;
+    if (!catalogLoaded || !initialSessionRestored || pendingFileLayout) return;
     const previous = sideTabOwnerRef.current;
     if (!sideTabsReadyRef.current || previous !== sideTabOwner) {
       if (sideTabsReadyRef.current && previous && !sideTabsSavedOnWorkspaceSwitchRef.current) rememberSideTabs(previous);
@@ -1024,7 +1034,7 @@ export function AppShell() {
     }
     if (sideTabOwner) rememberSideTabs(sideTabOwner);
     sideTabsSavedOnWorkspaceSwitchRef.current = false;
-  }, [activeFileTabId, catalogLoaded, fileTabs, initialSessionRestored, rememberSideTabs, rightPanelOpen, selectedSession?.id, sessionCatalog, sideTabOwner, terminalTabs]);
+  }, [activeFileTabId, catalogLoaded, fileTabs, initialSessionRestored, pendingFileLayout, rememberSideTabs, rightPanelOpen, selectedSession?.id, sessionCatalog, sideTabOwner, terminalTabs]);
   // sessionStorage is empty during SSR. Applying the tab's remembered session
   // in the useState initializer made the first client tree differ from the
   // server HTML (sidebar "select project" vs ""). Restore after mount instead.
@@ -2019,6 +2029,39 @@ export function AppShell() {
     />
   ) : null;
   const showChat = !homeOpen && (selectedSession !== null || effectiveNewSessionCwd !== null);
+  // Wait for the first workspace switch and URL validation. Restoring sooner
+  // would let that switch replace the saved tabs with an empty workspace.
+  const layoutCwd = showChat && initialSessionRestored
+    && (selectedSession || initialCwdStatus === "idle" || initialCwdStatus === "ready") ? chatCwd : null;
+  useLayoutEffect(() => {
+    if (!pendingFileLayout || !layoutCwd) return;
+    setPendingFileLayout(null);
+    if (isMobile || fileTabs.length) return;
+    const saved = restoreFilePanelLayout(pendingFileLayout, layoutCwd);
+    if (!saved) return;
+    setFileTabs(saved.tabs);
+    setFileTreeCollapsed(saved.treeCollapsed);
+    if (!activeFileTabId && !rightPanelOpen && saved.activeId) {
+      restoringPickerRef.current = saved.activeId === PANEL_FILES_ID;
+      setActiveFileTabId(saved.activeId);
+      setRightPanelOpen(saved.open);
+      if (saved.open && isWorkbenchDesktop && saved.expandedPane) {
+        setExpandedPane(saved.expandedPane);
+        setRightPanelExpanded(true);
+      }
+    }
+  }, [activeFileTabId, fileTabs.length, isMobile, isWorkbenchDesktop, layoutCwd, pendingFileLayout, rightPanelOpen]);
+
+  useEffect(() => {
+    if (!terminalsRestored || pendingFileLayout || !layoutCwd || isMobile) return;
+    try {
+      const layout = serializeFilePanelLayout(layoutCwd, panelStripIds, activeFileTabId, rightPanelOpen,
+        fileTreeCollapsed, rightPanelReadingExpanded ? expandedPane : null);
+      if (layout) window.sessionStorage.setItem(FILE_PANEL_LAYOUT_KEY, layout);
+      else window.sessionStorage.removeItem(FILE_PANEL_LAYOUT_KEY);
+    } catch { /* storage is optional */ }
+  }, [activeFileTabId, expandedPane, fileTreeCollapsed, isMobile, layoutCwd, panelStripIds,
+    pendingFileLayout, rightPanelOpen, rightPanelReadingExpanded, terminalsRestored]);
   const projectTrustCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
   const hasRecentProjects = useMemo(
     () => sessionCatalog.some((session) => Boolean(session.projectRoot ?? session.cwd)),
@@ -2908,7 +2951,7 @@ export function AppShell() {
       <div
         ref={sidebarResizer.panelRef}
         id="session-sidebar"
-        inert={rightPanelReadingExpanded || (!isMobile && !sidebarOpen && !sidebarPeek.open)}
+        inert={!isMobile && !sidebarOpen && !sidebarPeek.open}
         data-sidebar-peek={sidebarPeek.open ? "" : undefined}
         onPointerEnter={sidebarPeek.cancel}
         onPointerLeave={sidebarPeek.scheduleHide}

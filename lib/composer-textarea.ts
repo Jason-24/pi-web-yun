@@ -102,6 +102,20 @@ function composerHeightCap(ta: HTMLTextAreaElement): number {
  * end of the text instead.
  */
 export function autoGrowTextarea(ta: HTMLTextAreaElement): void {
+  // At either height limit, ordinary typing rarely changes the box. Avoid
+  // resetting it to auto and forcing the whole chat through layout twice.
+  if (ta.value && ta.style.height && ta.style.height !== "auto") {
+    if (ta.style.overflowY === "hidden" && ta.scrollHeight <= ta.clientHeight) {
+      // Wide screens and the phone keyboard override the inline minimum.
+      const min = ta.ownerDocument?.defaultView?.getComputedStyle(ta).minHeight ?? ta.style.minHeight;
+      if (ta.clientHeight === Math.round(Number.parseFloat(min))) return;
+    }
+    if (ta.style.overflowY === "auto" && ta.scrollHeight > ta.clientHeight
+      && ta.clientHeight === Math.round(composerHeightCap(ta))) {
+      scrollTextareaCaretIntoView(ta);
+      return;
+    }
+  }
   // The "auto" step fits the whole text, which clamps scrollTop to 0; keep the
   // scroll the browser gave the caret (typing at the end had already scrolled
   // it into view), or the capped height hides the caret again.

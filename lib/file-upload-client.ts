@@ -65,6 +65,7 @@ export function pickedFolderItems(files: readonly File[]): UploadItem[] {
  * @param items The files, each at its path inside that directory
  * @param strategy What the server does with a path that already exists
  * @param onProgress Upload progress in percent, when the browser reports it
+ * @param signal Stops an in-flight request when its composer cancels it
  * @returns The HTTP status and the parsed response body
  */
 export function uploadFiles(
@@ -72,8 +73,13 @@ export function uploadFiles(
   items: readonly UploadItem[],
   strategy: UploadConflictStrategy,
   onProgress?: (progress: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ status: number; data: UploadResponse }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Upload cancelled"));
+      return;
+    }
     const formData = new FormData();
     for (const item of items) formData.append("files", item.file, item.file.name);
     for (const item of items) formData.append("paths", item.path);
@@ -99,6 +105,9 @@ export function uploadFiles(
       }
       resolve({ status: xhr.status, data });
     };
+    const abort = () => xhr.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    xhr.onloadend = () => signal?.removeEventListener("abort", abort);
     xhr.send(formData);
   });
 }

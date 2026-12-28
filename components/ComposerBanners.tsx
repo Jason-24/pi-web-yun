@@ -2,6 +2,21 @@
 
 import React from "react";
 import { useI18n } from "@/hooks/useI18n";
+import type { ComposerUpload } from "@/lib/composer-uploads";
+import { DismissButton } from "./DismissButton";
+
+export function ComposerUploadRow({ upload }: { upload: ComposerUpload }) {
+  const { t } = useI18n();
+  const { names, progress, cancel } = upload;
+  return (
+    <div className="chat-composer-upload" style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, padding: "2px 8px", fontSize: 12, color: "var(--text-muted)" }}>
+      <span dir="auto" title={names} style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{names}</span>
+      <progress aria-label={names} max={100} value={progress ?? undefined} style={{ width: "18%", maxWidth: 120, height: 6, accentColor: "var(--accent)" }} />
+      <span>{progress === null ? t("files.checking") : t("files.uploading", { progress })}</span>
+      <DismissButton title={`${t("chat.cancel")} · ${names}`} onClick={cancel} />
+    </div>
+  );
+}
 
 export function QueuedMessageRow({ kind, text }: { kind: "steer" | "follow-up"; text: string }) {
   const { t } = useI18n();

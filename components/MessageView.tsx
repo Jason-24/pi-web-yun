@@ -9,7 +9,7 @@ import { EXPANDABLE_TITLE_STYLE, ExpandableBlock } from "./ExpandableBlock";
 import { splitSessionReferences } from "@/lib/session-reference-block";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
-import { FileText } from "./HighlightedText";
+import { FileText, ToolCode } from "./HighlightedText";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
@@ -1203,8 +1203,6 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
     setToolCallExpanded(block.toolCallId, next);
     setExpanded(next);
   };
-  const writtenFileText = getWrittenFileText(block);
-  const inputStr = writtenFileText ?? getToolCallInputText(block);
   // A read's text and a write's take their file's colors, as in pi's TUI; an error does not.
   const filePath = toolFilePath(block);
   const readPath = block.toolName === "read" && !result?.isError ? filePath : null;
@@ -1393,6 +1391,7 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
 
       {!showWebCard && (<><Disclosure open={expanded}>
         {() => {
+          const writtenFileText = getWrittenFileText(block);
           const toolFields = writtenFileText === null && codemode === null && patchFiles === null
             ? toolFieldsOfInput(isStreamingInput ? parseStreamingJson(block.rawInput) : block.input)
             : null;
@@ -1407,7 +1406,7 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
                     borderTop: divider,
                   }}
                 >
-                  <ToolFieldRows fields={toolFields} />
+                  <ToolFieldRows fields={toolFields} toolName={isStreamingInput ? undefined : block.toolName} />
                 </div>
               ) : (
                 <pre
@@ -1425,10 +1424,11 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
                   }}
                 >
                   {codemode
-                    ? codemode.code.replace(/\r/g, "").trimEnd()
-                    : writtenFileText !== null && filePath !== null
-                      ? <FileText text={writtenFileText} path={filePath} />
-                      : inputStr}
+                    ? <ToolCode text={codemode.code.replace(/\r/g, "").trimEnd()} language="javascript" />
+                    : writtenFileText !== null
+                      ? <FileText text={writtenFileText} path={filePath ?? ""} />
+                      : isStreamingInput ? block.rawInput
+                      : <ToolCode text={getToolCallInputText(block)} language="json" />}
                 </pre>
               )
             )}
@@ -2324,18 +2324,24 @@ const TOOL_FIELD_BLOCK: CSSProperties = {
   whiteSpace: "pre-wrap",
 };
 
-function ToolFieldRows({ fields }: { fields: ToolField[] }) {
+function ToolFieldRows({ fields, toolName }: { fields: ToolField[]; toolName?: string }) {
+  const shell = toolName === "bash" || toolName === "powershell" ? toolName : null;
   return (
     <table style={{ borderCollapse: "collapse" }}>
       <tbody>
-        {fields.map((field) => (
-          <tr key={field.key}>
-            <td style={TOOL_FIELD_LABEL}>{field.key}</td>
-            <td style={TOOL_FIELD_VALUE}>
-              {field.multiline ? <pre style={TOOL_FIELD_BLOCK}>{field.value}</pre> : field.value}
-            </td>
-          </tr>
-        ))}
+        {fields.map((field) => {
+          const value = shell && field.key === "command"
+            ? <ToolCode language={shell} text={field.value} />
+            : field.value;
+          return (
+            <tr key={field.key}>
+              <td style={TOOL_FIELD_LABEL}>{field.key}</td>
+              <td style={TOOL_FIELD_VALUE}>
+                {field.multiline ? <pre style={TOOL_FIELD_BLOCK}>{value}</pre> : value}
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );

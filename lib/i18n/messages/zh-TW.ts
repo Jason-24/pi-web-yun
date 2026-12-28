@@ -1304,6 +1304,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.compactionSummary": "{label} {before} → {after} Token（{saved}）",
     "chat.imageNotSupportedTitle": "圖片可能無法傳送",
     "chat.imageNotSupportedBody": "目前選擇的模型（{model}）不支援圖片輸入，附加的圖片可能會被忽略。",
+    "chat.imageAttachmentLimit": "每則訊息最多可附加 {count} 張圖片，每張不得超過 {size}。",
     "chat.dropNeedsCwd": "請先選擇工作目錄，再加入檔案。",
     "chat.dropUploaded": "已將 {count} 個檔案複製到工作目錄",
     "chat.dropAlreadyExists": "工作目錄中已有同名檔案，未覆寫，引用的是既有檔案：{names}",

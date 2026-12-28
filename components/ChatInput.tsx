@@ -26,6 +26,7 @@ import {
   type ChatDraftImage,
 } from "@/lib/draft-store";
 import { MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES } from "@/lib/image-attachments";
+import { formatImageBytes } from "@/lib/model-image-limits";
 import {
   AT_RESULT_LIMIT,
   buildEntriesFromFiles,
@@ -62,6 +63,8 @@ import { showCompletionMenu, subscribeUpwardMenuMaxHeight } from "@/lib/composer
 import { composerKeyAction } from "@/lib/composer-keys";
 import { isInterruptKey } from "@/lib/interrupt-key";
 import { pasteIntoComposer } from "@/lib/composer-paste";
+import type { ChatDropComposer } from "@/lib/chat-drop";
+import { createComposerUploads, type ComposerUpload } from "@/lib/composer-uploads";
 import { builtinCommandFocusEffect, queueDraft, runLockedBuiltinCommand, sendDraft } from "@/lib/composer-send";
 import { useTokenMenu } from "@/hooks/useTokenMenu";
 import {
@@ -105,6 +108,7 @@ import {
 } from "@/lib/composer-behavior";
 export { RUN_END_CLICK_GUARD_MS, isRunEndStrayClick, stacksComposerLayout, followUpShortcutNeedsModifier, modelSupportsImageInput };
 import {
+  ComposerUploadRow,
   QueuedMessageRow,
   ModelNoticeBanner,
   MissingCwdBanner,
@@ -209,13 +213,10 @@ interface Props {
   sessionStatsControl?: React.ReactNode;
 }
 
-export interface ChatInputHandle {
+export interface ChatInputHandle extends ChatDropComposer {
   focus: () => void;
   /** Invoke the existing /side handler without submitting or clearing the draft. */
   openSideChat: () => Promise<BuiltinSlashCommandResult>;
-  insertText: (text: string) => void;
-  /** Add a quoted session's chip: the sidebar's "Insert into chat", a dragged row, or the picker. */
-  addSessionReference: (reference: SessionReferenceTarget) => void;
   /** An extension's `setEditorText()`: the draft becomes `text`, as pi's editor `setText()` does (undoable). */
   setText: (text: string) => void;
   /** An extension's `pasteToEditor()`: `text` at the caret as typed, like a paste. */
@@ -225,7 +226,6 @@ export interface ChatInputHandle {
   insertIfEmpty: (text: string) => void;
   replaceMessage: (message: UserMessage) => boolean;
   prependText: (text: string) => void;
-  addImages: (files: File[]) => void;
   rekeyDraft: (previousKey: string, nextKey: string) => void;
   restoreSubmission: (text: string, images?: ChatDraftImage[], targetDraftKey?: string) => void;
 }
@@ -351,7 +351,18 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const valueRef = useRef(value);
   const attachedImagesRef = useRef(attachedImages);
   const attachedReferencesRef = useRef(attachedReferences);
-  const pendingImageCountRef = useRef(0);
+  const imageReadsRef = useRef({ count: 0 });
+  const [readingImages, setReadingImages] = useState(false);
+  const [imageError, setImageError] = useState("");
+  const [uploads, setUploads] = useState<ComposerUpload[]>([]);
+  const [uploadQueue] = useState(() => createComposerUploads(textareaRef, isComposingRef, setUploads));
+  useLayoutEffect(() => () => {
+    uploadQueue.reset();
+    imageReadsRef.current = { count: 0 };
+    setReadingImages(false);
+    setImageError("");
+  }, [uploadQueue, draftKey, cwd]);
+  const attaching = uploads.length > 0 || readingImages;
   valueRef.current = value;
   attachedImagesRef.current = attachedImages;
   attachedReferencesRef.current = attachedReferences;
@@ -383,6 +394,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, []);
 
   useImperativeHandle(ref, () => ({
+    beginUpload: uploadQueue.beginUpload,
     async openSideChat() {
       if (!onBuiltinCommand) return { handled: false };
       if (builtinCommandPendingRef.current) return { handled: true };
@@ -442,7 +454,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     replaceMessage(message: UserMessage) {
       const ta = textareaRef.current;
       const current = ta ? ta.value : value;
-      if (!canRestoreUserMessage(current, attachedImagesRef.current.length, pendingImageCountRef.current, attachedReferencesRef.current.length)) return false;
+      if (attaching || !canRestoreUserMessage(current, attachedImagesRef.current.length, imageReadsRef.current.count, attachedReferencesRef.current.length)) return false;
 
       const restoredText = getUserMessageText(message);
       const restoredImages = draftImagesToAttachedImages(getUserMessageDraftImages(message));
@@ -631,22 +643,28 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   const processImageFiles = useCallback(async (files: File[]) => {
     if (compact) return;
-    const remaining = Math.max(
-      0,
-      MAX_ATTACHED_IMAGES - attachedImagesRef.current.length - pendingImageCountRef.current,
-    );
-    const imageFiles = files
-      .filter((f) => f.type.startsWith("image/") && f.size <= MAX_ATTACHED_IMAGE_BYTES)
-      .slice(0, remaining);
+    const reads = imageReadsRef.current;
+    const remaining = Math.max(0, MAX_ATTACHED_IMAGES - attachedImagesRef.current.length - reads.count);
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    const imageFiles = images.filter((file) => file.size <= MAX_ATTACHED_IMAGE_BYTES).slice(0, remaining);
+    setImageError(images.length > imageFiles.length
+      ? t("chat.imageAttachmentLimit", { count: MAX_ATTACHED_IMAGES, size: formatImageBytes(MAX_ATTACHED_IMAGE_BYTES) })
+      : "");
     if (!imageFiles.length) return;
-    pendingImageCountRef.current += imageFiles.length;
+    reads.count += imageFiles.length;
+    setReadingImages(true);
     try {
-      const newImages = await Promise.all(
-        imageFiles.map(async (file) => ({
-          ...await readImageFile(file, file.type),
-          previewUrl: URL.createObjectURL(file),
-        }))
-      );
+      const results = await Promise.allSettled(imageFiles.map((file) => readImageFile(file, file.type)));
+      if (reads !== imageReadsRef.current) return;
+      const failed: string[] = [];
+      const newImages: AttachedImage[] = [];
+      results.forEach((result, index) => {
+        const file = imageFiles[index];
+        if (result.status === "rejected") failed.push(file.name);
+        else newImages.push({ ...result.value, previewUrl: URL.createObjectURL(file) });
+      });
+      if (failed.length) setImageError((message) => [message, failed.join(", ")].filter(Boolean).join("\n"));
+      if (!newImages.length) return;
       setAttachedImages((prev) => {
         const accepted = newImages.slice(0, Math.max(0, MAX_ATTACHED_IMAGES - prev.length));
         newImages.slice(accepted.length).forEach(revokeImagePreview);
@@ -655,9 +673,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         return next;
       });
     } finally {
-      pendingImageCountRef.current -= imageFiles.length;
+      reads.count -= imageFiles.length;
+      if (reads === imageReadsRef.current && !reads.count) setReadingImages(false);
     }
-  }, [compact]);
+  }, [compact, t]);
 
   const handleFilePick = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     attachPickedFiles(e.target, onAttachFiles, processImageFiles);
@@ -715,6 +734,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (draftKey) clearDraft(draftKey);
     if (draftKeyRef.current && draftKeyRef.current !== draftKey) clearDraft(draftKeyRef.current);
     clearImages();
+    setImageError("");
     attachedReferencesRef.current = [];
     setAttachedReferences([]);
     if (textareaRef.current) {
@@ -850,7 +870,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     holdStoredDraft,
   }), [attachedImages.length, clearInput, onBuiltinCommand]);
 
-  const handleSend = useCallback(() => sendDraft({
+  const handleSend = useCallback(() => attaching ? Promise.resolve() : sendDraft({
     value,
     attachedImages,
     attachedReferencesRef,
@@ -859,7 +879,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     runBuiltinCommand,
     clearInput,
     onSend,
-  }), [value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
+  }), [attaching, value, attachedImages, isStreaming, runBuiltinCommand, onSend, clearInput, onAudioUnlock]);
 
   const slashToken = compact || atQuery?.folder ? null : extractComposerSlashQuery(
     value,
@@ -895,7 +915,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     : t(slashQuery ? "chat.matches" : "chat.commands", { count: filteredSlashCommands.length });
   const hasInputText = Boolean(value.trim());
   const holdsMessages = isStreaming && awaitsAnswer;
-  const canQueueStreamingMessage = !holdsMessages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
+  const canQueueStreamingMessage = !attaching && !holdsMessages && (hasInputText || attachedImages.length > 0 || attachedReferences.length > 0);
   const stackedComposer = stacksComposerLayout(compact, isMobile, isStreaming);
   // The submit row stays visible when a phone folds its controls for the keyboard.
   const stopInRunRow = isMobile && isStreaming && !compact;
@@ -1173,8 +1193,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     argumentCompletionAbortRef.current?.abort();
     argumentCompletionAbortRef.current = null;
     argumentCompletionRequestSnapshotRef.current = null;
+    // A response can have queued its items just before the next keystroke.
+    if (argumentCompletionSnapshotRef.current !== null || argumentCompletionsRef.current.length) setArgumentCompletions([]);
     argumentCompletionSnapshotRef.current = null;
-    setArgumentCompletions([]);
     setArgumentCaretRevision((revision) => revision + 1);
   }, []);
 
@@ -1298,12 +1319,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
 
   const sendToSideChat = useCallback(() => {
     const text = value.trim();
-    if (!text || attachedImages.length || !onSideChat) return;
+    if (attaching || !text || attachedImages.length || !onSideChat) return;
     clearInput();
     onSideChat(withSessionReferences(text, attachedReferencesRef.current));
-  }, [value, attachedImages, onSideChat, clearInput]);
+  }, [attaching, value, attachedImages, onSideChat, clearInput]);
 
-  const sendQueued = useCallback((mode: "steer" | "followup") => queueDraft(mode, {
+  const sendQueued = useCallback((mode: "steer" | "followup") => !attaching && queueDraft(mode, {
     value,
     attachedImages,
     attachedReferencesRef,
@@ -1316,7 +1337,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     onSteer,
     onFollowUp,
     awaitsAnswer: holdsMessages,
-  }), [value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, holdsMessages, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
+  }), [attaching, value, attachedImages, onBuiltinCommand, onPromptWithStreamingBehavior, onSteer, onFollowUp, holdsMessages, clearInput, onAudioUnlock, runBuiltinCommand, handleSend]);
 
   const getNextSlashIndex = useCallback((direction: "up" | "down" | "left" | "right") => {
     const lastIndex = displayedSlashCommands.length - 1;
@@ -1515,10 +1536,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   );
 
   const handleInput = useCallback(() => {
+    // Clear paste recovery synchronously. The value's layout effect fits the
+    // textarea before paint, including IME input and programmatic changes.
     pendingPasteRef.current = null;
-    const ta = textareaRef.current;
-    if (!ta) return;
-    autoGrowTextarea(ta);
   }, []);
 
   const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => pasteIntoComposer(e, {
@@ -1771,7 +1791,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       <div className="chat-composer-run-actions">
         {stopInRunRow && stopButton}
         {onSideChat && (
-          <button type="button" className="chat-composer-run-button chat-composer-side-chat" onClick={sendToSideChat} disabled={!value.trim() || attachedImages.length > 0}
+          <button type="button" className="chat-composer-run-button chat-composer-side-chat" onClick={sendToSideChat} disabled={attaching || !value.trim() || attachedImages.length > 0}
             title={t("chat.sideChatHint")} aria-label={t("chat.sideChat")}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.5-4A8.5 8.5 0 1 1 21 11.5Z" /><path d="M12.5 7.5v8M8.5 11.5h8" /></svg>
@@ -2047,6 +2067,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             {onDismissCompactError && <DismissButton onClick={onDismissCompactError} title={t("chat.dismissCompactError")} />}
           </div>
         )}
+        {imageError && (
+          <ModelNoticeBanner tone="warning" title={t("files.imageLoadFailed")} body={imageError} onClose={() => setImageError("")} />
+        )}
+        {uploads.map((upload) => <ComposerUploadRow key={upload.id} upload={upload} />)}
         {/* Quoted sessions: chips beside the attachments, removed with the × */}
         {attachedReferences.length > 0 && (
           <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
@@ -2599,6 +2623,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             }}
             onSelect={(e) => {
               const el = e.currentTarget;
+              // A keystroke also moves the caret. onChange already handled that selection.
+              if (inputSelection?.text === el.value && inputSelection.start === el.selectionStart && inputSelection.end === el.selectionEnd) return;
               invalidateArgumentCompletion();
               updateCompletionQueries(el.value, el.selectionStart, el.selectionEnd);
               updateHashQuery(el.value, el.selectionStart);
@@ -2610,6 +2636,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             }}
             onCompositionEnd={(e) => {
               isComposingRef.current = false;
+              if (uploads.length) queueMicrotask(uploadQueue.flush);
               argumentCompletionSuppressedRef.current = null;
               lastCompositionEndAtRef.current = Date.now();
               const el = e.currentTarget;

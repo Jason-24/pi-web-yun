@@ -24,18 +24,28 @@ export function pasteIntoComposer(e: ClipboardEvent<HTMLTextAreaElement>, target
   const {
     compact, processImageFiles, onAttachFiles, pendingPasteRef, valueRef, setValue, setHistoryMenuOpen, updateAtQuery, updateHashQuery,
   } = target;
-  const items = Array.from(e.clipboardData?.items ?? []);
-  const files = items
-    .filter((item) => item.kind === "file")
-    .map((item) => item.getAsFile())
-    .filter((file): file is File => file !== null);
-  const imageFiles = files.filter((file) => file.type.startsWith("image/"));
-  const otherFiles = files.filter((file) => !file.type.startsWith("image/"));
-  if (!compact && (imageFiles.length > 0 || (otherFiles.length > 0 && onAttachFiles))) {
-    e.preventDefault();
-    if (imageFiles.length > 0) processImageFiles(imageFiles);
-    if (otherFiles.length > 0) onAttachFiles?.(otherFiles);
-    return;
+  if (!compact) {
+    // Some clipboards expose files only through FileList. Snapshot one view
+    // during the event: combining both would attach the same file twice.
+    const clipboard = e.clipboardData;
+    const files = clipboard.files?.length
+      ? Array.from(clipboard.files)
+      : Array.from(clipboard.items ?? [])
+          .filter((item) => item.kind === "file")
+          .map((item) => item.getAsFile())
+          .filter((file): file is File => file !== null);
+    const images: File[] = [];
+    const uploads: File[] = [];
+    for (const file of files) {
+      if (file.type.startsWith("image/")) images.push(file);
+      else if (onAttachFiles) uploads.push(file);
+    }
+    if (images.length || uploads.length) {
+      e.preventDefault();
+      if (images.length) processImageFiles(images);
+      if (uploads.length) onAttachFiles?.(uploads);
+      return;
+    }
   }
 
   const html = e.clipboardData.getData("text/html");

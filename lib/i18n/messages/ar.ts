@@ -1365,6 +1365,7 @@ export const arLocale: LocalePlugin = {
     "chat.compacted": "تم الضغط",
     "chat.imageNotSupportedTitle": "قد لا تُرسل الصور",
     "chat.imageNotSupportedBody": "النموذج المحدد ({model}) لا يدعم إدخال الصور. من المرجح أن تُتجاهل الصور المرفقة.",
+    "chat.imageAttachmentLimit": "يمكن إرفاق ما يصل إلى {count} صور في كل رسالة، بحجم أقصاه {size} لكل صورة.",
     "chat.dropNeedsCwd": "اختر مجلد عمل قبل إضافة الملفات.",
     "chat.dropUploaded": "عدد الملفات المنسوخة إلى مجلد العمل: {count}",
     "chat.dropAlreadyExists": "موجودة بالفعل في مجلد العمل ولم تُستبدل؛ تشير الإشارة إلى الملف الموجود: {names}",

@@ -3,7 +3,8 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-const { attachFilesToChat, dropIntoChat } = await jiti.import("../lib/chat-drop.ts");
+const { attachFilesToChat, dropIntoChat, uploadDroppedItems } = await jiti.import("../lib/chat-drop.ts");
+const { createComposerUploads } = await jiti.import("../lib/composer-uploads.ts");
 
 const photo = new File(["x"], "photo.png", { type: "image/png" });
 const report = new File(["x"], "report.pdf", { type: "application/pdf" });
@@ -17,7 +18,11 @@ async function drop(items, { cwd = "/project", response } = {}) {
     composerRef: {
       current: {
         addImages: (images) => calls.images.push(...images),
-        insertText: (text) => calls.mentions.push(text),
+        beginUpload: () => ({
+          signal: new AbortController().signal,
+          onProgress() {},
+          finish: (text) => { if (text) calls.mentions.push(text); },
+        }),
       },
     },
     addNotice: (notice) => calls.notices.push([notice.type, notice.message]),
@@ -36,6 +41,83 @@ async function drop(items, { cwd = "/project", response } = {}) {
 
 /** Picks files with the composer's attach button. */
 const attach = (files, options) => drop(files, options);
+
+function composer() {
+  const ta = {
+    value: "", selectionStart: 0, selectionEnd: 0,
+    ownerDocument: { activeElement: null },
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+    setRangeText(text, start, end) {
+      this.value = this.value.slice(0, start) + text + this.value.slice(end);
+      this.setSelectionRange(start + text.length, start + text.length);
+    },
+    dispatchEvent() {},
+  };
+  const composing = { current: false };
+  let rows = [];
+  const queue = createComposerUploads({ current: ta }, composing, (next) => { rows = next; });
+  const notices = [];
+  const target = {
+    cwd: "/project", composerRef: { current: queue },
+    t: (key) => key, addNotice: ({ message }) => notices.push(message),
+  };
+  const upload = (file, send) => uploadDroppedItems([{ kind: "file", file }], { ...target, upload: send });
+  return { ta, composing, queue, upload, notices, rows: () => rows };
+}
+
+test("consecutive pastes keep their order without replacing later edits or interrupting composition", async () => {
+  const { ta, composing, queue, rows, upload } = composer();
+  const first = Promise.withResolvers();
+  const slow = upload(report, (_, items, strategy, progress) => {
+    progress(38);
+    return first.promise;
+  });
+  await upload(log, async () => ({ status: 200, data: { uploaded: [log.name] } }));
+  assert.equal(rows()[0].progress, 38);
+  assert.equal(rows()[0].names, report.name);
+  assert.equal(ta.value, "");
+  ta.value = "分析日志";
+  ta.setSelectionRange(2, 4);
+  composing.current = true;
+  first.resolve({ status: 200, data: { uploaded: [report.name] } });
+  await slow;
+  assert.equal(ta.value, "分析日志");
+  composing.current = false;
+  queue.flush();
+  assert.equal(ta.value, "分析日志 report.pdf server.log ");
+  assert.deepEqual([ta.selectionStart, ta.selectionEnd], [2, 4]);
+  assert.deepEqual(rows(), []);
+});
+
+test("cancelling or switching drafts releases pending uploads and ignores late responses", async () => {
+  for (const reset of [false, true]) {
+    const { ta, queue, rows, upload, notices } = composer();
+    const response = Promise.withResolvers();
+    let signal;
+    const request = upload(report, (_, items, strategy, progress, abort) => {
+      signal = abort;
+      return response.promise;
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    if (reset) queue.reset();
+    else rows()[0].cancel();
+    assert.equal(signal.aborted, true);
+    assert.deepEqual(rows(), []);
+    response.resolve({ status: 200, data: { uploaded: [report.name] } });
+    await request;
+    assert.equal(ta.value, "");
+    assert.deepEqual(notices, []);
+  }
+});
+
+test("a failed upload releases the draft and never inserts the failed filename", async () => {
+  const { ta, upload, rows, notices } = composer();
+  ta.value = "draft";
+  await upload(report, async () => { throw new Error("offline"); });
+  assert.equal(ta.value, "draft");
+  assert.deepEqual(rows(), []);
+  assert.deepEqual(notices, ["chat.dropFailed"]);
+});
 
 function folder(name, children) {
   return {

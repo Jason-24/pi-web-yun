@@ -22,8 +22,14 @@ import {
 /** The parts of the composer a drop writes to. */
 export interface ChatDropComposer {
   insertText: (text: string) => void;
+  /** Add a quoted session's chip from the sidebar, a dragged row or the picker. */
   addSessionReference: (reference: SessionReferenceTarget) => void;
   addImages: (files: File[]) => void;
+  beginUpload: (names: string) => {
+    signal: AbortSignal;
+    onProgress: (percent: number) => void;
+    finish: (mentions: string) => void;
+  };
 }
 
 /** Where a drop on the chat goes: the chat's folder, its composer and its notices. */
@@ -47,8 +53,13 @@ export async function uploadDroppedItems(dropped: DroppedItem[], target: ChatDro
     return;
   }
   const names = (list: string[]) => summarizeNames(list, (count) => t("files.moreNames", { count }));
+  // Bind to the draft that received the files before the first await. The
+  // shared composer ref may point at a different conversation by the end.
+  const pending = composerRef?.current?.beginUpload(names(dropped.map((item) => item.kind === "file" ? item.file.name : item.name)));
+  let mentions = "";
   try {
     const { items, empty, failed } = await collectDroppedItems(dropped);
+    if (pending?.signal.aborted) return;
     if (failed.length > 0) {
       addNotice({ type: "error", message: t("chat.dropFailed", { message: names(failed.map((item) => `${item.name}: ${item.error}`)) }) });
     }
@@ -59,12 +70,13 @@ export async function uploadDroppedItems(dropped: DroppedItem[], target: ChatDro
       addNotice({ type: "error", message: t("files.uploadTooLarge", { size: formatImageBytes(total), limit: formatImageBytes(MAX_UPLOAD_TOTAL_BYTES) }) });
       return;
     }
-    const { status, data } = await upload(cwd, items, "skip");
+    pending?.onProgress(0);
+    const { status, data } = await upload(cwd, items, "skip", pending?.onProgress, pending?.signal);
+    if (pending?.signal.aborted) return;
     if (status !== 200 && status !== 207) throw new Error(data.error ?? `HTTP ${status}`);
     const uploaded = data.uploaded ?? [];
     const skipped = data.skipped ?? [];
-    const mentions = dropMentionText(items, [...uploaded, ...skipped]);
-    if (mentions) composerRef?.current?.insertText(mentions);
+    mentions = dropMentionText(items, [...uploaded, ...skipped]);
     if (uploaded.length > 0) {
       addNotice({ type: "success", message: t("chat.dropUploaded", { count: uploaded.length }) });
       onFilesUploaded?.();
@@ -77,7 +89,11 @@ export async function uploadDroppedItems(dropped: DroppedItem[], target: ChatDro
       addNotice({ type: "error", message: t("chat.dropFailed", { message: names(errors.map((failure) => `${failure.name}: ${failure.error}`)) }) });
     }
   } catch (uploadError) {
-    addNotice({ type: "error", message: t("chat.dropFailed", { message: errorMessage(uploadError) }) });
+    if (!pending?.signal.aborted) {
+      addNotice({ type: "error", message: t("chat.dropFailed", { message: errorMessage(uploadError) }) });
+    }
+  } finally {
+    pending?.finish(mentions);
   }
 }
 

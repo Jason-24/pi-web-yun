@@ -987,6 +987,7 @@ export const enMessages = {
   "chat.compacted": "Compacted",
   "chat.imageNotSupportedTitle": "Images may not be sent",
   "chat.imageNotSupportedBody": "The selected model ({model}) does not support image input. The attached images will likely be ignored.",
+  "chat.imageAttachmentLimit": "Attach up to {count} images per message, each up to {size}.",
   "chat.dropNeedsCwd": "Choose a working directory before adding files.",
   "chat.dropUploaded": "Copied {count} file(s) into the working directory",
   "chat.dropAlreadyExists": "Already in the working directory and not replaced; the mention points to the existing file: {names}",

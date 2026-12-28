@@ -93,7 +93,7 @@ try {
   const openFile = async name => {
     if (await panel.locator(".workbench-tree-restore").isVisible()) await toggleDirectory();
     await tree.getByTitle(`${cwd}/${name}`, { exact: true }).click();
-    await panel.locator(".file-viewer-content").waitFor();
+    await panel.locator(".file-viewer-content:visible").waitFor();
   };
   const opener = panel.getByRole("tab", { name: "打开文件", exact: true });
   await opener.waitFor();
@@ -115,14 +115,28 @@ try {
   assert.equal(await panel.locator(".workbench-tree-collapse").evaluate(el => el === document.activeElement), true, "keyboard expansion returns focus to the directory boundary");
   await openFile("notes.md");
   assert.equal(await tree.getAttribute("inert"), null, "opening another file keeps the user's directory choice");
+  await toggleDirectory();
+  await panel.locator(".file-panel-expand-button").click();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await panel.locator(".markdown-file-preview").waitFor();
+  assert.equal(await page.locator("#session-sidebar").evaluate(el => el.inert), false, "the visible sidebar still works after reload");
+  assert.equal(await panel.getByRole("tab", { name: "notes.md", exact: true }).getAttribute("aria-selected"), "true");
+  assert.equal(await panel.locator(".file-panel-expand-button").getAttribute("aria-pressed"), "true");
+  assert.equal(await panel.locator(".workbench-tree-restore").count(), 1, "reload restores a collapsed directory");
+  await panel.locator(".file-panel-expand-button").click();
+  await toggleDirectory();
   await panel.getByRole("tab", { name: "reading.txt", exact: true }).getByRole("button").click();
   await panel.getByRole("tab", { name: "notes.md", exact: true }).getByRole("button").click();
   await opener.waitFor();
   await page.setViewportSize({ width: 1600, height: 1000 });
+  // Reset to the wider window's split before checking the two-pane layout.
+  const divider = page.locator('[data-resize-handle="right-panel"]');
+  await divider.press("Enter");
+  const wideSplit = await divider.getAttribute("aria-valuenow");
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".workspace-chat-view textarea").first().waitFor({ timeout: 90000 });
-  await showSidebarFiles(page);
   await opener.waitFor();
+  assert.equal(await divider.getAttribute("aria-valuenow"), wideSplit);
   assert.equal(await opener.getAttribute("aria-selected"), "true");
   assert.equal(await panel.locator(".workbench-file-empty").isVisible(), true, "the empty picker keeps a visible preview placeholder");
   await page.waitForFunction(() => Math.abs(document.querySelector(".file-panel-header").getBoundingClientRect().left - document.querySelector("#file-panel").getBoundingClientRect().left) < 1);
@@ -142,6 +156,10 @@ try {
   await page.waitForFunction(() => document.querySelector("#workbench-file-tree").getBoundingClientRect().width === 0);
   assert.equal(await tree.getAttribute("inert"), "");
   assert.equal(await page.evaluate(() => localStorage.getItem("pi-workbench-file-tree-width")), String(pickerTreeWidth));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await opener.waitFor();
+  await panel.locator(".workbench-tree-restore").waitFor();
+  assert.equal(await tree.getAttribute("inert"), "", "reloading the picker preserves its collapsed tree");
   await panel.locator(".workbench-tree-restore").click();
   await page.waitForFunction(width => Math.abs(document.querySelector("#workbench-file-tree").getBoundingClientRect().width - width) < 1, pickerTreeWidth);
   await dragTreeClosed(true);
@@ -169,7 +187,7 @@ try {
   await showSidebarFiles(page);
   await opener.waitFor();
   await tree.getByTitle(`${cwd}/reading.txt`, { exact: true }).click();
-  const content = panel.locator(".file-viewer-content");
+  const content = panel.locator(".file-viewer-content:visible");
   await content.waitFor();
   const shelf = page.locator(".workspace-unified-bar");
   const resourceHeader = panel.locator(".file-panel-header");
@@ -344,7 +362,7 @@ try {
     await panel.getByRole("button", { name: "在文件中查找", exact: true }).click();
     await search.fill("needle");
     await page.waitForFunction(() => document.querySelector(".file-find-count")?.textContent?.endsWith("/ 2") || document.querySelector(".file-find-count")?.textContent?.endsWith("/ 1"));
-    assert.equal(await panel.getByRole("button", { name: "Source", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.equal(await panel.getByRole("button", { name: "源码", exact: true }).getAttribute("aria-pressed"), "true");
     await search.press("Escape");
   }
   await openFile("partial.txt");
@@ -402,8 +420,8 @@ try {
   await tree.getByTitle(`${cwd}/components`, { exact: true }).click();
   await tree.getByTitle(`${cwd}/components/FileViewer.tsx`, { exact: true }).click();
   await content.locator("span.token").first().waitFor();
-  assert.equal(await panel.locator(".file-breadcrumb-current").textContent(), "FileViewer.tsx");
-  assert.equal(await panel.locator(".file-breadcrumb-parents").textContent(), "pi-web-yuncomponents");
+  assert.equal(await panel.locator(".file-breadcrumb-current:visible").textContent(), "FileViewer.tsx");
+  assert.equal(await panel.locator(".file-breadcrumb-parents:visible").textContent(), "pi-web-yuncomponents");
   const tabNames = await panel.getByRole("tab").evaluateAll(tabs => tabs.map(tab => tab.getAttribute("aria-label")));
   for (const name of tabNames) {
     if (name !== "FileViewer.tsx") await panel.getByRole("tab", { name, exact: true }).getByRole("button").click();
@@ -452,7 +470,7 @@ try {
   await resourceHeader.waitFor({ state: "hidden" });
   await showRightPanel(page);
   await resourceHeader.waitFor();
-  assert.equal(await panel.locator(".file-breadcrumb-current").textContent(), "FileViewer.tsx", "reopening the unified shelf retains the active file");
+  assert.equal(await panel.locator(".file-breadcrumb-current:visible").textContent(), "FileViewer.tsx", "reopening the unified shelf retains the active file");
   assert.equal(await panel.locator(".file-panel-expand-button").getAttribute("aria-pressed"), "false");
   assert.equal(commands.some(type => type === "abort" || type === "prompt"), false);
   assert.deepEqual(errors, []);

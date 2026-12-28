@@ -3374,6 +3374,19 @@ pre, code {
   }
 }
 
+.quote-shortcut {
+  display: none;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 11px/1.2 var(--font-mono);
+  color: var(--text-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .quote-shortcut { display: inline; }
+}
+
 .file-viewer-icon-button {
   display: inline-flex;
   align-items: center;

@@ -63,12 +63,12 @@ test("pasted non-image files take the chat attach path, images stay prompt image
   const txt = { name: "notes.txt", type: "text/plain" };
   const item = (file) => (typeof file.getAsFile === "function" ? file : { kind: "file", type: file.type, getAsFile: () => file });
 
-  function paste(files, { compact = false, withAttach = true } = {}) {
+  function paste(files, { compact = false, withAttach = true, fileList } = {}) {
     const images = [];
     const attached = [];
     const nativeEvent = { defaultPrevented: false };
     pasteIntoComposer({
-      clipboardData: { items: files.map((file) => item(file)), getData: () => "" },
+      clipboardData: { files: fileList, items: files.map((file) => item(file)), getData: () => "" },
       currentTarget: { selectionStart: 0, selectionEnd: 0, isConnected: true },
       nativeEvent,
       preventDefault() { nativeEvent.defaultPrevented = true; },
@@ -87,6 +87,11 @@ test("pasted non-image files take the chat attach path, images stay prompt image
   // Images keep going straight to prompt attachments, even when a chat attach handler exists.
   assert.deepEqual(paste([img]), { images: [img], attached: [], prevented: true });
   assert.deepEqual(paste([img, pdf, txt]), { images: [img], attached: [pdf, txt], prevented: true });
+  // Files may arrive in FileList alone, or also through the item list.
+  const mixed = { images: [img], attached: [pdf, txt], prevented: true };
+  assert.deepEqual(paste([], { fileList: [pdf, img, txt] }), mixed);
+  assert.deepEqual(paste([pdf, img, txt], { fileList: [pdf, img, txt] }), mixed);
+  assert.deepEqual(paste([pdf], { fileList: [] }), { images: [], attached: [pdf], prevented: true });
   // Without an attach handler (quote composer or a bare ChatInput) non-image files stay ignored.
   assert.deepEqual(paste([pdf], { withAttach: false }), { images: [], attached: [], prevented: false });
   assert.deepEqual(paste([img, pdf], { compact: true }), { images: [], attached: [], prevented: false });
@@ -1300,6 +1305,31 @@ test("grows the composer to its text and hides the scrollbar until the text is t
   autoGrowTextarea(tall);
   assert.equal(tall.style.height, "200px", "the box caps at 200 px when it cannot resolve its max-height");
   assert.equal(tall.style.overflowY, "auto", "capped text scrolls");
+});
+
+test("typing at a stable height limit avoids style writes but can still wrap and shrink", () => {
+  const min = { height: "24px", minHeight: "24px", overflowY: "hidden" };
+  const box = { value: "word", style: Object.freeze(min), scrollHeight: 24, clientHeight: 24, scrollTop: 0 };
+  autoGrowTextarea(box);
+  autoGrowTextarea({
+    ...box, scrollHeight: 60, clientHeight: 60,
+    style: Object.freeze({ ...min, height: "60px" }),
+    ownerDocument: { defaultView: { getComputedStyle: () => ({ minHeight: "60px" }) } },
+  });
+  box.style = { ...min };
+  box.scrollHeight = 48;
+  autoGrowTextarea(box);
+  assert.equal(box.style.height, "48px");
+
+  const max = { ...min, height: "200px", overflowY: "auto" };
+  Object.assign(box, { style: Object.freeze(max), clientHeight: 200, scrollHeight: 340, selectionEnd: 4 });
+  autoGrowTextarea(box);
+  assert.equal(box.scrollTop, 340);
+  box.style = { ...max };
+  Object.defineProperty(box, "scrollHeight", { get: () => box.style.height === "auto" ? 48 : 200 });
+  autoGrowTextarea(box);
+  assert.equal(box.style.height, "48px");
+  assert.equal(box.style.overflowY, "hidden");
 });
 
 test("the composer's cap is the box's resolved max-height: 30% of a tall viewport, 200 px at least", () => {

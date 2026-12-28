@@ -990,6 +990,7 @@ export const ruLocale: LocalePlugin = {
     "chat.compacted": "Контекст сжат",
     "chat.imageNotSupportedTitle": "Изображения нельзя отправить",
     "chat.imageNotSupportedBody": "Выбранная модель ({model}) не поддерживает ввод изображений. Прикреплённые изображения, скорее всего, будут проигнорированы.",
+    "chat.imageAttachmentLimit": "К сообщению можно прикрепить до {count} изображений, каждое размером до {size}.",
     "chat.dropNeedsCwd": "Перед добавлением файлов выберите рабочий каталог.",
     "chat.dropUploaded": "Скопировано файлов в рабочий каталог: {count}",
     "chat.dropAlreadyExists": "Уже находится в рабочем каталоге и не заменен; упоминание указывает на существующий файл: {names}",

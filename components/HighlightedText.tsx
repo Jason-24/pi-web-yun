@@ -81,6 +81,8 @@ export const HighlightedText = memo(function HighlightedText({
  * with the CPU slowed 4x, as on a slow phone, 1,000 lines held the page for about 0.4 s.
  */
 export const FILE_TEXT_HIGHLIGHT_MAX_LINES = 500;
+// Minified code can be a whole bundle on one line. Bound the work before scanning it.
+export const TOOL_CODE_MAX_CHARS = 16_384;
 
 function hasMoreLinesThan(text: string, max: number): boolean {
   let lines = text.endsWith("\n") ? 0 : 1;
@@ -91,19 +93,23 @@ function hasMoreLinesThan(text: string, max: number): boolean {
   return false;
 }
 
-/**
- * A file's text in a tool card, in the colors its path asks for, as pi's TUI draws a read and a
- * write. It shows plain first and takes its colors when there is time, like a long code fence;
- * past FILE_TEXT_HIGHLIGHT_MAX_LINES it stays plain.
- */
 export function FileText({ text, path }: { text: string; path: string }) {
-  const { isDark } = useTheme();
-  const language = hasMoreLinesThan(text, FILE_TEXT_HIGHLIGHT_MAX_LINES) ? "text" : languageOfFile(path);
-  const ready = useHighlightTurn(language, text.length, language !== "text");
+  return <ToolCode text={text} language={languageOfFile(path)} />;
+}
+
+/** Only completed tool inputs and file reads reach Prism. Keep the full original text at either limit. */
+export const ToolCode = memo(function ToolCode({ text, language }: { text: string; language: string }) {
+  const plain = !text || language === "text" || language === "pdf" || language === "word"
+    || text.length > TOOL_CODE_MAX_CHARS || hasMoreLinesThan(text, FILE_TEXT_HIGHLIGHT_MAX_LINES);
   return (
-    // The theme's tab width from the start, so taking the colors moves no text.
     <span style={{ tabSize: 4 }}>
-      <HighlightedText text={text} language={language} prismReady={ready} isDark={isDark} wrapLines />
+      {plain ? text : <ColoredToolCode key={language} language={language} text={text} />}
     </span>
   );
+});
+
+function ColoredToolCode({ text, language }: { text: string; language: string }) {
+  const { isDark } = useTheme();
+  const ready = useHighlightTurn(language, text.length);
+  return <HighlightedText text={text} language={language} prismReady={ready} isDark={isDark} wrapLines />;
 }

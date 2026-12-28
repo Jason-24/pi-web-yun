@@ -10,7 +10,7 @@ const { MessageView } = await jiti.import("./MessageView.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
 const { setToolCallExpanded } = await jiti.import("@/lib/tool-call-expansion");
-await Promise.all(["typescript", "json"].map(loadPrismLanguage));
+await Promise.all(["typescript", "json", "bash", "powershell", "javascript"].map(loadPrismLanguage));
 
 const COLORED = /<span class="token/;
 const CODE = "const a: number = 1;\n\n// <done>\n";
@@ -44,10 +44,29 @@ test("an unknown kind of file and one past the line limit stay plain", async () 
   assert.doesNotMatch(await fileText("1;\n".repeat(FILE_TEXT_HIGHLIGHT_MAX_LINES + 1), "/repo/a.ts"), COLORED);
 });
 
-test("a read's result and a written file take their colors, a failed read and other tools none", async () => {
+test("a read's result and a written file take their colors, a failed read stays plain", async () => {
   const content = [{ type: "text", text: CODE }];
   assert.match(await card("read", { path: "a.ts" }, { content }), COLORED);
   assert.match(await card("write", { path: "a.ts", content: CODE }, { content: [{ type: "text", text: "ok" }] }), COLORED);
   assert.doesNotMatch(await card("read", { path: "a.ts" }, { content, isError: true }), COLORED);
-  assert.doesNotMatch(await card("bash", { command: "cat a.ts" }, { content }), COLORED);
+});
+
+test("completed commands, Code mode scripts and nested JSON use their own grammar", async () => {
+  const content = [{ type: "text", text: CODE }];
+  for (const [name, command] of [["bash", "echo \"$HOME\""], ["powershell", "Write-Output $env:Path"]]) {
+    const [args, output] = (await card(name, { command }, { content })).split("</table>");
+    assert.match(args, COLORED);
+    assert.ok(textOf(args).includes(command));
+    assert.doesNotMatch(output, COLORED);
+  }
+  assert.match(await card("codemode", { code: "const a = 2;" }, { content }), COLORED);
+  assert.match(await card("custom", { nested: { value: 1 } }, { content }), COLORED);
+  assert.doesNotMatch(await card("custom", { command: "echo $HOME" }, { content }), COLORED);
+});
+
+test("a long minified line keeps all of its text without highlighting", async () => {
+  const code = "let x = 1;" + "x++;".repeat(5000);
+  const html = await fileText(code, "a.ts");
+  assert.doesNotMatch(html, COLORED);
+  assert.equal(textOf(html), code);
 });

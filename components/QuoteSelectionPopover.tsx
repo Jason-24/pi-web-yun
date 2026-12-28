@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { buildQuotedSelection, isQuoteKey } from "@/lib/quoted-selection";
+import { buildQuotedSelection, isQuoteKey, quotePopoverPosition } from "@/lib/quoted-selection";
 import { useI18n } from "@/hooks/useI18n";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { errorMessage } from "@/lib/errors";
@@ -52,7 +52,8 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
   const [quotedSelection, setQuotedSelection] = useState<{
     text: string;
     top: number;
-    left: number;
+    bottom: number;
+    centerX: number;
   } | null>(null);
   const [quoteInputOpen, setQuoteInputOpen] = useState(false);
   const [quoteSubmitting, setQuoteSubmitting] = useState(false);
@@ -67,34 +68,54 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
 
   useEffect(() => {
     if (quoteInputOpen) return;
-    // A drag may end anywhere: the margin, the composer, outside the window
-    // (#2334). PI-YUN also syncs on keyboard selection (Shift/Arrow/Home/End)
-    // and on a debounced selectionchange, so a selection grown without a
-    // pointer release still offers the popover.
+    // Pointer and keyboard releases take precedence over the selectionchange
+    // fallback used by touch handles. Remember dismissed ranges too: a delayed
+    // event for the same selection must not reopen the toolbar after Escape.
     let selectionTimer: ReturnType<typeof setTimeout> | null = null;
-    const syncQuotedSelection = (eventTarget?: EventTarget | null) => {
+    let handled: Range | null = null;
+    let dragging = false;
+    const cancelTimer = () => {
+      if (selectionTimer !== null) clearTimeout(selectionTimer);
+      selectionTimer = null;
+    };
+    const syncQuotedSelection = (defer = false) => {
+      cancelTimer();
       const root = rootRef.current;
-      if (!root) return;
-      if (eventTarget instanceof Node && quotePopoverRef.current?.contains(eventTarget)) return;
-      if (eventTarget instanceof Node && !root.contains(eventTarget)) return;
       const selection = window.getSelection();
-      if (selection) keepSelectionInside(selection, root);
-      const range = selectedRange();
-      if (!selection || selection.isCollapsed || !range || !root.contains(range.commonAncestorContainer)) {
+      if (!root || !selection?.rangeCount || selection.isCollapsed || !root.contains(selection.anchorNode)) {
+        if (handled) setQuotedSelection(null);
+        handled = null;
+        return;
+      }
+      if (dragging || sameRange(handled, selection.getRangeAt(0))) return;
+      if (defer) {
+        selectionTimer = setTimeout(syncQuotedSelection, 160);
+        return;
+      }
+      keepSelectionInside(selection, root);
+      const range = selection.getRangeAt(0);
+      handled = range.cloneRange();
+      if (range.collapsed || !root.contains(range.commonAncestorContainer)) {
         setQuotedSelection(null);
         return;
       }
-      const text = selection.toString().trim();
+      const start = range.startContainer;
+      const inCode = filePath && (start instanceof Element ? start : start.parentElement)?.closest("pre");
+      const text = inCode ? selection.toString().trimEnd() : selection.toString().trim();
       if (!text) {
         setQuotedSelection(null);
         return;
       }
       const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
+      if (rect.width === 0 && rect.height === 0) {
+        setQuotedSelection(null);
+        return;
+      }
       setQuotedSelection({
         text,
-        top: Math.min(window.innerHeight - 44, rect.bottom + 8),
-        left: Math.max(64, Math.min(window.innerWidth - 64, rect.left + rect.width / 2)),
+        top: rect.top,
+        bottom: rect.bottom,
+        centerX: rect.left + rect.width / 2,
       });
     };
     // A press that left the selection as it was is no drag: outside the
@@ -102,40 +123,44 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
     // click on the selected text, which clears it only after this event. A
     // right click keeps the selection, and a tap may be what ends a touch one.
     let before: Range | null = null;
-    const rememberSelection = () => {
+    const rememberSelection = (event: PointerEvent) => {
+      cancelTimer();
+      dragging = event.pointerType === "mouse" && event.button === 0;
       before = selectedRange()?.cloneRange() ?? null;
     };
     const onPointerUp = (event: PointerEvent) => {
+      dragging = false;
+      if (event.target instanceof Node && quotePopoverRef.current?.contains(event.target)) return;
       const root = rootRef.current;
       const releasedInside = !!root && event.target instanceof Node && root.contains(event.target);
       const click = event.pointerType === "mouse" && event.button === 0;
       if ((!releasedInside || click) && sameRange(before, selectedRange())) return;
-      syncQuotedSelection(event.target);
+      // The anchor determines ownership, even for a release outside the file.
+      syncQuotedSelection();
     };
+    const cancelDrag = () => { dragging = false; };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.shiftKey || event.key === "Shift" || event.key.startsWith("Arrow") || event.key === "Home" || event.key === "End") {
-        syncQuotedSelection(event.target);
+      if (!dragging && (event.shiftKey || event.key === "Shift" || event.key.startsWith("Arrow") || event.key === "Home" || event.key === "End")) {
+        syncQuotedSelection();
       }
     };
-    const onSelectionChange = () => {
-      if (selectionTimer !== null) clearTimeout(selectionTimer);
-      selectionTimer = setTimeout(() => {
-        selectionTimer = null;
-        syncQuotedSelection(null);
-      }, 160);
-    };
+    const onSelectionChange = () => syncQuotedSelection(true);
     document.addEventListener("pointerdown", rememberSelection, true);
     document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", cancelDrag);
+    window.addEventListener("blur", cancelDrag);
     document.addEventListener("keyup", onKeyUp);
     document.addEventListener("selectionchange", onSelectionChange);
     return () => {
-      if (selectionTimer !== null) clearTimeout(selectionTimer);
+      cancelTimer();
       document.removeEventListener("pointerdown", rememberSelection, true);
       document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", cancelDrag);
+      window.removeEventListener("blur", cancelDrag);
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("selectionchange", onSelectionChange);
     };
-  }, [rootRef, quoteInputOpen]);
+  }, [rootRef, quoteInputOpen, filePath]);
 
   useEffect(() => {
     if (!quoteInputOpen || !quotedSelection) return;
@@ -148,10 +173,14 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
     const viewport = window.visualViewport;
     const position = () => {
       const rect = popover.getBoundingClientRect();
-      const top = viewport?.offsetTop ?? 0;
-      const left = viewport?.offsetLeft ?? 0;
-      popover.style.top = `${Math.max(top + 8, Math.min(quotedSelection.top, top + (viewport?.height ?? window.innerHeight) - rect.height - 8))}px`;
-      popover.style.left = `${Math.max(left + 8, Math.min(quotedSelection.left - rect.width / 2, left + (viewport?.width ?? window.innerWidth) - rect.width - 8))}px`;
+      const { top, left } = quotePopoverPosition(quotedSelection, rect, {
+        top: viewport?.offsetTop ?? 0,
+        left: viewport?.offsetLeft ?? 0,
+        height: viewport?.height ?? window.innerHeight,
+        width: viewport?.width ?? window.innerWidth,
+      });
+      popover.style.top = `${top}px`;
+      popover.style.left = `${left}px`;
     };
     position();
     const observer = new ResizeObserver(position);
@@ -241,7 +270,7 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
       style={{
         position: "fixed",
         top: quotedSelection.top,
-        left: quotedSelection.left,
+        left: quotedSelection.centerX,
         zIndex: 260,
         display: "flex",
         flexWrap: "wrap",
@@ -294,6 +323,7 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
           <path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" />
         </svg>
         <span>{t("chat.quoteSelection")}</span>
+        <kbd className="quote-shortcut" aria-hidden="true">Q</kbd>
       </button>
       {startSideChat && (
         <button
