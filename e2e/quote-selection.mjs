@@ -51,11 +51,20 @@ export async function checkQuoteSelection({ browser, base, session }) {
       await popover.waitFor();
     };
     await select();
+    // Simulate a browser that coalesces selectionchange across the click
+    // and the next drag. The pointer events must suffice to reselect the text.
+    const changes = await page.evaluateHandle(() => {
+      const controller = new AbortController();
+      document.addEventListener("selectionchange", event => event.stopImmediatePropagation(),
+        { capture: true, signal: controller.signal });
+      return controller;
+    });
     await page.mouse.click(start.x + 30, start.y);
     await page.waitForFunction(() => getSelection().isCollapsed);
     assert.equal(await popover.count(), 0, "A click on the selected text clears it and closes the popover");
 
     await select();
+    await changes.evaluate(controller => controller.abort());
     await page.keyboard.press("Escape");
     await popover.waitFor({ state: "detached" });
     assert.ok(await page.evaluate(() => !getSelection().isCollapsed), "Escape leaves the text selected");

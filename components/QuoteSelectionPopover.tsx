@@ -127,6 +127,9 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
       cancelTimer();
       dragging = event.pointerType === "mouse" && event.button === 0;
       before = selectedRange()?.cloneRange() ?? null;
+      // The browser can coalesce the selectionchange for a cleared range
+      // with the next drag. Selecting the same text again is a new gesture.
+      if (!sameRange(before, handled)) handled = null;
     };
     const onPointerUp = (event: PointerEvent) => {
       dragging = false;
