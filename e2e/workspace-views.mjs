@@ -55,10 +55,12 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
   await context.addInitScript(() => { if (window === window.top) localStorage.setItem("pi-locale", "zh-CN"); });
   await context.addInitScript(() => {
     window.__surfaceAnimations = [];
+    window.__settingsTransitions = 0;
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
       const animation = animate.apply(this, args);
       if (this.id === "workspace-conversation-content") window.__surfaceAnimations.push(animation);
+      if (this.classList.contains("settings-dialog-main")) window.__settingsTransitions++;
       return animation;
     };
   });
@@ -365,10 +367,27 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await settings.waitFor();
     assert.equal(await settings.getAttribute("role"), "region");
     assert.equal(await settings.getAttribute("aria-modal"), null);
+    assert.equal(await settings.evaluate(el => el.matches(".motion-open-backdrop") || !!el.querySelector(".motion-open-dialog")), false,
+      "embedded settings skip the modal entrance");
     assert.equal(await settings.evaluate(el => getComputedStyle(el).position), "static");
     const returnSession = page.getByRole("button", { name: "返回会话", exact: true });
     assert.equal(await returnSession.getAttribute("title"), session.name);
     await page.screenshot({ path: resolve(artifacts, "workspace-settings.png") });
+    const tabs = settings.locator(".settings-section-tabs");
+    for (const id of ["typography", "general"]) {
+      const tab = tabs.locator(`[data-section="${id}"]`);
+      await tab.click();
+      await tabs.locator(`[data-section="${id}"][aria-current="page"]`).waitFor();
+    }
+    assert.equal(await page.evaluate(() => window.__settingsTransitions), 0, "category switches skip the full-page fade");
+    // Docked files borrow the title bar. Closing the pane restores the compact navigation.
+    const settingsFiles = settings.locator(".workspace-files-toggle");
+    await settingsFiles.click();
+    await page.locator("#file-panel.right-panel-open .file-panel-header").waitFor();
+    assert.equal(await page.locator(".workspace-settings-heading").isVisible(), true);
+    await page.locator("#file-panel .file-panel-close-button").click();
+    await settingsFiles.waitFor();
+    assert.equal(await page.locator(".workspace-unified-bar").count(), 0);
     await returnSession.click();
     await settings.waitFor({ state: "detached" });
     assert.equal(await input.getAttribute("data-instance"), "original");

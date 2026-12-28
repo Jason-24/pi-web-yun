@@ -1,4 +1,4 @@
-import { openSettings } from "./settings.mjs";
+import { closeSettings, openSettings } from "./settings.mjs";
 import assert from "node:assert/strict";
 
 // An API-key pane has a Save of its own, above the footer's for models.json. The routes are
@@ -57,7 +57,7 @@ export async function checkProviderKey(page) {
     await settings.getByRole("button", { name: "Envco", exact: true }).click();
     await settings.getByText("environment variable ENVCO_API_KEY", { exact: true }).waitFor();
     assert.equal(await settings.getByRole("button", { name: "Delete", exact: true }).count(), 0);
-    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await closeSettings(page);
     console.log("PASS: a saved API key lists its models at once, and the footer's Save leaves it alone");
     console.log("PASS: a key from an environment variable is named, with no Delete");
   } finally {

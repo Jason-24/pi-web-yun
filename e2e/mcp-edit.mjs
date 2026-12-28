@@ -93,23 +93,32 @@ try {
       await editor.getByRole("button", { name: "Save", exact: true }).click();
       await editor.getByRole("alert").filter({ hasText: "configuration changed" }).waitFor();
       await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.getByRole("button", { name: "Discard changes", exact: true }).click();
       await settings.getByRole("button", { name: "Edit", exact: true }).click();
       await editor.locator("#mcp-edit-command").fill("node");
       await editor.locator("#mcp-edit-args").fill('["a b", "server.js"]');
       if (width === 1440) {
         await page.emulateMedia({ reducedMotion: "no-preference" });
+        await settings.getByRole("button", { name: "Back to chat", exact: true }).click();
+        await page.getByRole("button", { name: "Keep editing", exact: true }).click();
         const tabs = settings.locator(".settings-section-tabs");
         await tabs.getByRole("button", { name: "General", exact: true }).click();
         await tabs.getByRole("button", { name: "MCP", exact: true }).click();
+        const active = tabs.locator('.settings-section-tab[aria-current="page"]');
+        assert.equal(await active.innerText(), "MCP");
+        assert.equal(await tabs.evaluate(el => getComputedStyle(el).flexDirection), "column");
+        await page.setViewportSize({ width: 780, height: 960 });
         await page.waitForFunction(() => {
-          const active = document.querySelector('.settings-section-tab[aria-current="page"]')?.getBoundingClientRect();
-          const indicator = document.querySelector(".settings-section-indicator")?.getBoundingClientRect();
-          return active && indicator && Math.abs(active.x + active.width / 2 - indicator.x - indicator.width / 2) < 1;
+          const nav = document.querySelector(".settings-section-tabs");
+          const tab = nav.querySelector('[aria-current="page"]').getBoundingClientRect();
+          const bounds = nav.getBoundingClientRect();
+          return getComputedStyle(nav).flexDirection === "row" && tab.right <= bounds.right + 1 && tab.left >= bounds.left - 1;
         });
+        await page.setViewportSize({ width, height: 960 });
         assert.equal(await editor.locator("#mcp-edit-command").inputValue(), "node", "category transitions preserve the mounted editor draft");
         assert.equal(await editor.locator("#mcp-edit-args").inputValue(), '["a b", "server.js"]');
         await page.emulateMedia({ reducedMotion: "reduce" });
-        assert.equal(await tabs.locator(".settings-section-indicator").evaluate(el => getComputedStyle(el).transitionDuration), "0s");
+        assert.equal(await active.evaluate(el => getComputedStyle(el).transitionDuration), "0s");
       }
       await editor.getByRole("combobox", { name: "Action for API_TOKEN", exact: true }).selectOption("literal");
       await editor.getByLabel("New value for API_TOKEN", { exact: true }).fill("replacement-secret");

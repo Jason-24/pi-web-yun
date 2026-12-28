@@ -6,10 +6,11 @@ const jiti = createJiti(import.meta.url);
 const { DARK_THEMES, THEME_OPTIONS } = await jiti.import("../lib/theme.ts");
 const { enMessages } = await jiti.import("../lib/i18n/messages/en.ts");
 
-// Settings' first row pairs System with Breeze; the toolbar keeps its own palette order.
+// The four workspace previews lead the full list. The toolbar order stays independent.
+const featured = ["auto", "light", "dark", "breeze"];
 const themes = [
-  ...THEME_OPTIONS.filter(({ id }) => id === "auto" || id === "breeze"),
-  ...THEME_OPTIONS.filter(({ id }) => id !== "auto" && id !== "breeze"),
+  ...featured.map(id => THEME_OPTIONS.find(theme => theme.id === id)),
+  ...THEME_OPTIONS.filter(({ id }) => !featured.includes(id)),
 ].map((option) => ({ id: option.id, label: enMessages[option.label] }));
 const TEXT_TOKENS = ["text", "text-muted", "text-dim", "accent"];
 const BACKGROUND_TOKENS = ["bg", "bg-panel", "bg-hover", "bg-selected", "user-bg", "assistant-bg", "tool-bg"];
@@ -56,6 +57,7 @@ export async function checkThemes({ browser, base, artifacts }) {
         // The section tabs on a desktop, the list of sections a phone opens Settings on.
         await page.getByRole("navigation", { name: "Settings", exact: true }).getByRole("button", { name: "General", exact: true }).click();
         await radio("System").waitFor({ state: "attached" });
+        await page.getByRole("button", { name: "All themes", exact: true }).click();
       };
       const expectTheme = async (theme) => {
         await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
@@ -89,7 +91,7 @@ export async function checkThemes({ browser, base, artifacts }) {
         assert.equal(await page.locator(".settings-theme-options").evaluate((group) => {
           const box = group.getBoundingClientRect();
           return [...group.querySelectorAll(".settings-theme-name")].every((name) => {
-            const fill = name.parentElement;
+            const fill = name.parentElement.querySelector(".settings-theme-fill");
             const style = getComputedStyle(fill);
             return name.scrollWidth <= name.clientWidth
               && name.scrollHeight <= name.clientHeight
@@ -123,8 +125,8 @@ export async function checkThemes({ browser, base, artifacts }) {
         await page.emulateMedia({ colorScheme: "light" });
         await expectTheme("pine");
         // The swatches are one radio group: an arrow key moves the choice.
-        await radio("Rose").focus();
-        await radio("Rose").press("ArrowRight");
+        await radio("Light").focus();
+        await radio("Light").press("ArrowRight");
         await expectTheme("dark");
         assert.equal(await radio("Dark").isChecked(), true);
         for (const [key, value] of Object.entries(await tokens(NEUTRAL_DARK_TOKENS))) {

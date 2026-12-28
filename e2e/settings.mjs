@@ -9,11 +9,9 @@ export async function openSettings(page, section = "General") {
   return settings;
 }
 
-/** Desktop settings use workspace navigation; phones retain their close button. */
+/** Follow the guarded exit on desktop and phone. */
 export async function closeSettings(page) {
   const settings = page.getByRole("region", { name: "Settings", exact: true });
-  const close = settings.getByRole("button", { name: "Close", exact: true });
-  if (await close.isVisible()) await close.click();
-  else await page.locator('[data-workspace-view="chat"]').filter({ visible: true }).click();
+  await settings.locator(".settings-workspace-back, .settings-dialog-close").click();
   await settings.waitFor({ state: "hidden" });
 }

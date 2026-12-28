@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { closeSettings, openSettings } from "./settings.mjs";
 
-/** Starts and ends in General settings, with both font overrides reset. */
+/** Starts and ends in Fonts & layout, with both font overrides reset. */
 export async function checkFontPreferences(page) {
   const ui = page.getByRole("textbox", { name: "Interface font", exact: true });
   const mono = page.getByRole("textbox", { name: "Monospace font", exact: true });
@@ -42,7 +42,7 @@ export async function checkFontPreferences(page) {
   assert.match(await font(".markdown-code-block code"), /^monospace,/);
   assert.equal(await weight(".markdown-user-message"), "500");
   assert.equal(await weight(".markdown-code-block code"), "600");
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   assert.equal(await ui.inputValue(), "Times New Roman, serif");
   assert.equal(await mono.inputValue(), "monospace");
   assert.equal(await uiWeight.inputValue(), "500");
@@ -78,18 +78,18 @@ export async function checkFontPreferences(page) {
   await closeSettings(page);
   const textarea = page.locator(".chat-input-textarea");
   await textarea.fill("iiii llll ".repeat(60));
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   await ui.fill("serif");
   await closeSettings(page);
   const serifHeight = await textarea.evaluate((el) => el.clientHeight);
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   await ui.fill("monospace");
   await closeSettings(page);
   await page.waitForFunction((oldHeight) => {
     const input = document.querySelector(".chat-input-textarea");
     return input.clientHeight !== oldHeight && (input.scrollHeight <= input.clientHeight + 1 || input.clientHeight >= 199);
   }, serifHeight);
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   await resetUi.click();
 
   assert.deepEqual(await page.evaluate(() => ({

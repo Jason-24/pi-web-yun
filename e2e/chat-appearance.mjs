@@ -24,7 +24,7 @@ export async function checkChatAppearanceReset(page) {
     appliedFontSize: document.documentElement.style.getPropertyValue("--chat-content-font-size"),
   })), { width: "820", fontSize: "14", appliedWidth: "820px", appliedFontSize: "14px" });
   await page.reload({ waitUntil: "networkidle" });
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   assert.equal(await width.inputValue(), "820");
   assert.equal(await fontSize.inputValue(), "14");
   assert.equal(await resetWidth.isDisabled(), true);
@@ -45,7 +45,7 @@ export async function checkChatAppearance(page) {
     return textarea.evaluate((el) => el.clientHeight);
   };
 
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   assert.equal(await width.inputValue(), "820");
   assert.equal(await fontSize.inputValue(), "14");
   await width.press("End");
@@ -53,17 +53,17 @@ export async function checkChatAppearance(page) {
   const draft = "Existing drafts resize when the available width or the reading font changes. ".repeat(6);
   await textarea.fill(draft);
   const wideHeight = await fittedHeight();
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   await width.press("Home");
   await closeSettings(page);
   const narrowHeight = await fittedHeight();
   assert.ok(narrowHeight > wideHeight, "Narrowing must grow the draft without another keystroke");
 
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   await fontSize.press("End");
   await closeSettings(page);
   assert.ok(await fittedHeight() > narrowHeight, "Increasing the font must grow the draft");
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   await width.press("End");
   await fontSize.press("Home");
   for (let i = 12; i < 18; i++) await fontSize.press("ArrowRight");
@@ -76,19 +76,23 @@ export async function checkChatAppearance(page) {
   assert.equal(await font(page.locator(".markdown-user-message")), "18px");
   assert.equal(await font(page.locator(".markdown-code-block pre")), "16.5px");
 
-  await openSettings(page);
+  await openSettings(page, "Fonts & layout");
   assert.equal(await width.inputValue(), "2000");
   assert.equal(await fontSize.inputValue(), "18");
   await checkChatAppearanceReset(page);
   await checkFontPreferences(page);
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "General" }).click();
+  const language = page.getByRole("combobox", { name: "Language", exact: true });
   for (const viewport of [{ width: 1280, height: 600 }, { width: 320, height: 568 }]) {
     await page.setViewportSize(viewport);
-    await page.locator(".settings-language-options button:last-child").scrollIntoViewIfNeeded();
-    assert.equal(await page.locator(".settings-language-options button:last-child").evaluate((el) => {
+    await language.scrollIntoViewIfNeeded();
+    assert.equal(await language.evaluate((el) => {
       const rect = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-    }), true, "Every language option must remain reachable in a short settings panel");
+    }), true, "Language remains reachable in a short settings panel");
   }
+  await page.locator(".settings-phone-back").click();
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Fonts & layout" }).click();
   await fontSize.press("Home");
   await closeSettings(page);
   assert.equal(await font(textarea), "16px", "Mobile inputs retain the focus-zoom minimum");

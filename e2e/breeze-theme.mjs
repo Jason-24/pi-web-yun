@@ -50,8 +50,10 @@ try {
       if (path === "/api/app-update") return reply({ latestVersion: "0.2.7" });
       if (path === "/api/worktrees") return reply({ projectRoot: cwd, projectKey: cwd, isGit: false, worktrees: [] });
       if (path === "/api/project-trust") return reply({ cwd, trusted: true, requiresTrust: false, mcpServers: [] });
-      if (path === "/api/cache-miss-notices") return reply({ showCacheMissNotices: true });
-      if (path === "/api/tools/settings") return reply(toolSettingsFixture);
+      if (path === "/api/notices") return reply({ notices: { cacheMisses: true, cacheWarming: false, compactionCosts: false, reasoningDrops: false } });
+      if (path === "/api/queue-modes") return reply({ steeringMode: "all", followUpMode: "one-at-a-time", ...request.postDataJSON() });
+      if (path === "/api/tools/settings") return reply({ ...toolSettingsFixture, isWindows: true });
+      if (path === "/api/http-proxy") return reply({ enabled: false });
       return reply({});
     });
     try {
@@ -60,17 +62,28 @@ try {
       await input.fill("接下来，我们从哪里开始？");
       const settings = await openSettings(page);
       const tile = name => settings.getByRole("radio", { name, exact: true }).locator("..").boundingBox();
-      const [system, breeze, zenburn] = await Promise.all([
-        tile("System"), tile("Breeze"), tile("Zenburn"),
-      ]);
-      assert.equal(system.y, breeze.y, "System and Breeze share the first row");
-      assert.ok(breeze.x > system.x && Math.abs((breeze.x + breeze.width) - (zenburn.x + zenburn.width)) < 1);
+      const [system, light, breeze] = await Promise.all([tile("System"), tile("Light"), tile("Breeze")]);
+      assert.equal(system.y, light.y);
+      const grid = await settings.locator(".settings-theme-options").boundingBox();
+      assert.ok(breeze.x > system.x && Math.abs(breeze.x + breeze.width - grid.x - grid.width) < 1);
+      assert.equal(await settings.locator(".settings-theme-options input").count(), 4);
+      assert.equal(await settings.locator(".settings-general").evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      await settings.getByRole("button", { name: "All themes" }).click();
+      assert.equal(await settings.locator(".settings-theme-options input").count(), 16);
       const choose = async name => {
         const radio = settings.getByRole("radio", { name, exact: true });
         await radio.locator("..").click();
         assert.equal(await radio.isChecked(), true);
       };
+      const readingAssets = () => page.evaluate(() => performance.getEntriesByType("resource")
+        .map(entry => new URL(entry.name).pathname)
+        .filter(path => path.startsWith("/fonts/reading/") || path.startsWith("/themes/")));
+      assert.deepEqual(await readingAssets(), [], "opening Settings and expanding all themes loads no optional assets");
+      await choose("Looseleaf");
+      await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--ink-radius"));
+      assert.deepEqual(await readingAssets(), ["/themes/looseleaf.css"], "the notebook does not select a font");
       await choose("Breeze");
+      await settings.getByRole("button", { name: "All themes" }).click();
       await page.waitForFunction(() => document.documentElement.dataset.theme === "breeze");
       assert.equal(await page.evaluate(() => localStorage.getItem("pi-theme")), "breeze");
       assert.equal(await page.locator("html").evaluate(el => el.classList.contains("dark")), false);
@@ -84,7 +97,68 @@ try {
       for (const bg of ["accent", "accent-hover"]) assert.ok(contrast(colors["accent-contrast"], colors[bg]) >= 4.5);
       assert.equal(await settings.locator(".settings-theme-options").evaluate(el => [...el.querySelectorAll(".settings-theme-name")].every(name => name.scrollWidth <= name.clientWidth && name.scrollHeight <= name.clientHeight)), true, "all swatch names fit");
       await page.screenshot({ path: resolve(artifacts, `settings-${width}.png`) });
+      const visit = async name => {
+        if (width <= 640) await settings.locator(".settings-phone-back").click();
+        await settings.getByRole("navigation").getByRole("button", { name, exact: true }).click();
+        if (width <= 640) await settings.locator(".settings-dialog-title").filter({ hasText: name }).waitFor();
+        else await settings.locator('.settings-section-tab[aria-current="page"]').filter({ hasText: name }).waitFor();
+        assert.equal(await settings.locator(".settings-general:visible").evaluate(el => el.scrollWidth <= el.clientWidth), true, name);
+      };
+      const steering = settings.getByRole("combobox", { name: "Steering mode" });
+      await steering.selectOption("one-at-a-time");
+      await page.waitForFunction(() => document.querySelector('select[name="steeringMode"]')?.value === "one-at-a-time");
+      assert.deepEqual(JSON.parse(writes.find(w => w.path === "/api/queue-modes").body), { steeringMode: "one-at-a-time" });
+      await visit("Fonts & layout");
+      const fonts = settings.locator(".settings-font-presets");
+      await fonts.waitFor();
+      await page.waitForFunction(() => [...document.fonts].filter(face => face.family.includes("Sample") && face.status === "loaded").length === 2);
+      const samples = (await readingAssets()).filter(path => path.startsWith("/fonts/reading/"));
+      assert.deepEqual(samples.sort(), ["/fonts/reading/serif-sample.woff2", "/fonts/reading/wenkai-sample.woff2"]);
+      for (const [label, family, key] of [["Source Han Serif", "Source Han Serif CN", "Song"], ["LXGW WenKai", "LXGW WenKai", "Kai"]]) {
+        await fonts.getByRole("radio", { name: label, exact: true }).check();
+        await page.waitForFunction(web => [...document.fonts].some(face => face.family.includes(web) && !face.family.includes("Sample") && face.status === "loaded"), key);
+        await page.evaluate(() => document.fonts.ready);
+        assert.equal(await settings.locator("#settings-font-ui").inputValue(), family);
+        assert.equal(await page.evaluate(() => localStorage.getItem("pi-ui-font-family")), family);
+        assert.ok(await page.evaluate(web => {
+          const sample = document.querySelector(".settings-type-sample");
+          return getComputedStyle(sample).fontFamily.includes(web)
+            && !getComputedStyle(sample.querySelector("code")).fontFamily.includes(web)
+            && ![...document.fonts].some(face => face.family.includes(web) && face.status === "error");
+        }, key));
+        if (key === "Song") assert.ok(!(await readingAssets()).some(path => /wenkai-(latin|ui|text|rare)/.test(path)));
+      }
+      await fonts.getByRole("radio", { name: "System default", exact: true }).check();
+      assert.equal(await page.evaluate(() => localStorage.getItem("pi-ui-font-family")), null);
+      const size = settings.getByRole("slider", { name: "Chat & terminal font size" });
+      await size.press("End");
+      assert.equal(await settings.locator(".settings-type-sample").evaluate(el => getComputedStyle(el).fontSize), "24px");
+      await settings.getByRole("button", { name: "Reset chat & terminal font size" }).click();
+      await visit("Notices & notifications");
+      await settings.getByRole("switch", { name: "Cache misses" }).waitFor();
+      await visit("Tools & network");
+      await settings.getByRole("switch", { name: "Use PowerShell instead of Bash" }).waitFor();
+      await settings.getByRole("switch", { name: "Network proxy" }).click();
+      const address = settings.getByRole("textbox", { name: "Address", exact: true });
+      await address.fill("http://localhost:8080");
+      await visit("General");
+      await visit("Tools & network");
+      assert.equal(await address.inputValue(), "http://localhost:8080");
+      assert.ok(!writes.some(w => w.path === "/api/http-proxy"), "leaving the panel does not save the draft");
+      await visit("General");
+      if (width > 640) {
+        assert.equal(await page.locator(".workspace-chat-header, .workspace-unified-bar").count(), 0);
+        assert.equal(await settings.locator(".settings-brand, .settings-dialog-close").count(), 0);
+        assert.equal(await settings.evaluate(el => Math.abs(el.getBoundingClientRect().top - el.closest(".workspace-main").getBoundingClientRect().top) < 1), true);
+        const toggle = settings.locator(".workspace-sidebar-toggle");
+        assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+        await toggle.click();
+        assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+        await toggle.click();
+        assert.equal(new URL(page.url()).searchParams.has("sidebar"), false);
+      }
       await closeSettings(page);
+      if (width > 640) await page.locator("#session-sidebar.sidebar-open").waitFor();
       assert.equal(await input.inputValue(), "接下来，我们从哪里开始？");
       assert.match(await page.locator(".workspace-shell").evaluate(el => getComputedStyle(el).backgroundImage), /linear-gradient/);
       assert.equal(await page.locator(".workspace-frame").evaluate(el => getComputedStyle(el).borderTopLeftRadius), width > 640 ? "18px" : "0px");
@@ -101,7 +175,7 @@ try {
         assert.equal(await page.locator(".workspace-frame").evaluate(el => getComputedStyle(el).borderTopLeftRadius), width > 640 ? "14px" : "0px");
       }
       assert.equal(writes.some(w => w.body?.includes('"type":"prompt"')), false);
-      assert.equal(writes.some(w => /\/models\/default|\/tools\/settings|\/cache-miss-notices/.test(w.path)), false);
+      assert.equal(writes.some(w => /\/models\/default|\/tools\/settings|\/notices/.test(w.path)), false);
       assert.deepEqual(errors, []);
       console.log(`PASS Breeze ${width}px: palette selection, contrast, draft, persistence, no overflow and theme isolation`);
     } catch (error) {

@@ -122,6 +122,7 @@ try {
       await hidePanel();
       await showSidebar();
       await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Fonts & layout" }).click();
       await page.getByRole("textbox", { name: "Monospace font", exact: true }).fill("monospace");
       await page.getByRole("slider", { name: "Monospace font weight", exact: true }).fill("600");
       await page.keyboard.press("Escape");
@@ -207,6 +208,7 @@ try {
       await hidePanel();
       await showSidebar();
       await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Fonts & layout" }).click();
       await page.getByRole("slider", { name: "Chat & terminal font size", exact: true }).fill("18");
       await page.keyboard.press("Escape");
       if (viewport.width <= 640) {
