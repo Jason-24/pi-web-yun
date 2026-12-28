@@ -28,7 +28,7 @@ test("SettingsPanel code-splits heavy configuration sections on demand", async (
     );
     assert.match(
       source,
-      new RegExp(`const ${name} = dynamic\\(\\(\\) => import\\("\\./${name}"\\)`),
+      new RegExp(`const ${name} = (?:memo\\()?dynamic\\(\\(\\) => import\\("\\./${name}"\\)`),
       `${name} should be dynamically imported in SettingsPanel`,
     );
   }

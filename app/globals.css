@@ -137,6 +137,32 @@ html.dark,
   --workspace-shadow: 0 2px 8px rgb(30 68 51 / 0.025), 0 12px 40px -24px rgb(30 68 51 / 0.14);
 }
 
+/* Looseleaf-inspired stationery. All decorations are scoped to the active theme. */
+[data-theme="looseleaf"] {
+  color-scheme: light;
+  --bg: #fffdf6;
+  --bg-panel: #f8f4e9;
+  --bg-hover: #f2ecdd;
+  --bg-selected: #ffe7a2;
+  --bg-selected-row: #ffdf84;
+  --border: #cec7b7;
+  --text: #24251f;
+  --text-muted: #514f49;
+  --text-dim: #55534d;
+  --accent: #284c9a;
+  --accent-hover: #193775;
+  --accent-contrast: #ffffff;
+  --user-bg: #e1edff;
+  --user-border: var(--text);
+  --assistant-bg: #fffdf6;
+  --tool-bg: #f8f5ec;
+  --bg-subtle: rgba(54,46,26,.05);
+  --workspace-backdrop: #eee8d9;
+  --workspace-sidebar: var(--bg-panel);
+  --workspace-radius: 16px 11px 19px 13px / 11px 17px 12px 18px;
+  --workspace-shadow: 2px 3px 0 var(--text);
+}
+
 [data-theme="mist"] {
   color-scheme: light;
   --bg: #f4f8f7;

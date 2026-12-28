@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
-import { flushSync } from "react-dom";
+import { startTransition, Suspense, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
+import { flushSync, preinit } from "react-dom";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -127,7 +127,22 @@ import { missingCwdFromBody } from "@/lib/missing-cwd";
 // Lazy-load default-closed heavy panels (xterm, FileViewer, Settings, Debug, etc.)
 // so the initial `/` route avoids parsing and shipping their bundles until opened.
 const FileViewer = dynamic(() => loadPagePart(() => import("./FileViewer").then((mod) => mod.FileViewer)), { ssr: false });
-const SettingsPanel = dynamic(() => loadPagePart(() => import("./SettingsPanel").then((mod) => mod.SettingsPanel)), { ssr: false });
+const LazySettingsPanel = dynamic(() => loadPagePart(() => import("./SettingsPanel").then((mod) => mod.SettingsPanel)));
+let preparedSettings: typeof LazySettingsPanel | undefined;
+function prepareSettings() {
+  if (preparedSettings) return;
+  void import("./SettingsPanel").then((mod) => {
+    preparedSettings = mod.SettingsPanel;
+  }).catch(() => {}); // Only an actual open may trigger loadPagePart's reload.
+}
+
+function SettingsPanel(props: React.ComponentProps<typeof LazySettingsPanel>) {
+  // Snapshot the prepared component on mount. A late import must never replace
+  // an open editor or discard its drafts.
+  const [Panel] = useState(() => preparedSettings ?? LazySettingsPanel);
+  return <Panel {...props} />;
+}
+
 const ProjectTrustDialog = dynamic(() => loadPagePart(() => import("./ProjectTrustDialog").then((mod) => mod.ProjectTrustDialog)), { ssr: false });
 const SystemPromptPanel = dynamic(() => loadPagePart(() => import("./SystemPromptPanel").then((mod) => mod.SystemPromptPanel)), { ssr: false });
 const ToolDefinitionsPanel = dynamic(() => loadPagePart(() => import("./ToolDefinitionsPanel").then((mod) => mod.ToolDefinitionsPanel)), { ssr: false });
@@ -162,7 +177,8 @@ export function AppShell() {
   const [initialNavigation, setInitialNavigation] = useState(() => getInitialNavigation(searchParams));
   const [homeOpen, setHomeOpen] = useState(() => !initialNavigation.sessionId && !initialNavigation.requestedCwd);
   // Keep the system-theme subscription mounted for the lifetime of the app.
-  useTheme();
+  const { theme } = useTheme();
+  if (theme === "looseleaf") preinit("/themes/looseleaf.css", { as: "style", precedence: "theme" });
   // Restore fonts even when Settings and the chat composer have not been opened.
   useFontPreferences();
   const { locale, t: translate } = useI18n();
@@ -351,6 +367,8 @@ export function AppShell() {
   // The plain Settings button opens a phone's Settings on its list of sections; shortcuts open theirs.
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
+  const closeSettings = useCallback(() => setSettingsSection(null), []);
+  const handleSettingsReload = useCallback(() => setSessionKey((key) => key + 1), []);
   const settingsWasOpenRef = useRef(false);
   useEffect(() => {
     if (settingsWasOpenRef.current && !settingsSection) setModelsRefreshKey((key) => key + 1);
@@ -367,13 +385,22 @@ export function AppShell() {
   // closed. An effect that closed it would come late: what a mount effect sets
   // has React's idle priority here, and the chat can show first (#2343).
   const [sidebarOpen, setSidebarOpen] = useState(() => sidebarOpenAtBreakpoint(isMobile, !initialNavigation.sidebarCollapsed));
-  const { phase: sidebarMotionPhase, start: startSidebarMotion } = useSidebarMotion();
-  const previousSidebarOpen = useRef(sidebarOpen);
+  // Settings uses the project column for categories. Opening the project tree
+  // here must not change the conversation's preference or the tab's URL.
+  const [settingsSidebarOpen, setSettingsSidebarOpen] = useState(false);
+  const desktopSettings = !isMobile && settingsSection !== null;
+  const sidebarVisible = desktopSettings ? settingsSidebarOpen : sidebarOpen;
+  const { phase: sidebarMotionPhase, start: startSidebarMotion, end: endSidebarMotion } = useSidebarMotion();
+  const previousSidebar = useRef({ visible: sidebarVisible, desktopSettings });
   useLayoutEffect(() => {
-    if (previousSidebarOpen.current === sidebarOpen) return;
-    previousSidebarOpen.current = sidebarOpen;
-    startSidebarMotion(sidebarOpen ? "in" : "out");
-  }, [sidebarOpen, startSidebarMotion]);
+    const previous = previousSidebar.current;
+    previousSidebar.current = { visible: sidebarVisible, desktopSettings };
+    // Entering Settings replaces the project column in one frame. Only an explicit
+    // sidebar toggle should resize the conversation on every animation frame.
+    if (previous.desktopSettings !== desktopSettings) {
+      if (sidebarMotionPhase) endSidebarMotion();
+    } else if (previous.visible !== sidebarVisible) startSidebarMotion(sidebarVisible ? "in" : "out");
+  }, [desktopSettings, sidebarVisible, sidebarMotionPhase, startSidebarMotion, endSidebarMotion]);
   const desktopSidebarOpenRef = useRef(!initialNavigation.sidebarCollapsed);
   const sidebarRestoreRef = useRef<HTMLButtonElement>(null);
   const sidebarHomeRef = useRef<HTMLButtonElement>(null);
@@ -387,6 +414,7 @@ export function AppShell() {
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>(null);
   const filePickerActive = activeFileTabId === PANEL_FILES_ID;
   const fileWorkspaceOpen = rightPanelOpen;
+  const inlineSettingsActions = desktopSettings && !fileWorkspaceOpen;
   const [rightPanelExpanded, setRightPanelExpanded] = useState(false);
   const [expandedPane, setExpandedPane] = useState<"conversation" | "file">("file");
   const rightPanelReadingExpanded = fileWorkspaceOpen && rightPanelExpanded && isWorkbenchDesktop;
@@ -446,10 +474,10 @@ export function AppShell() {
       ? RIGHT_PANEL_MAX_WIDTH
       : getRightPanelMaxWidth({
         viewportWidth: window.innerWidth - (window.innerWidth > 640 ? 62 : 0),
-        sidebarOpen,
+        sidebarOpen: sidebarVisible,
         sidebarWidth: sidebarWidthRef.current,
       }),
-    [sidebarOpen],
+    [sidebarVisible],
   );
   const sidebarResizer = useResizablePanel({
     ariaLabel: translate("layout.resizeSidebar"),
@@ -461,9 +489,10 @@ export function AppShell() {
     minWidth: SIDEBAR_MIN_WIDTH,
     collapseAt: 120,
     onCollapse: useCallback(() => {
+      if (desktopSettings) return setSettingsSidebarOpen(false);
       desktopSidebarOpenRef.current = false;
       setSidebarOpen(false);
-    }, []),
+    }, [desktopSettings]),
     storageKey: "pi-sidebar-width",
     widthRef: sidebarWidthRef,
   });
@@ -497,7 +526,7 @@ export function AppShell() {
     widthRef: fileTreeWidthRef,
   });
   const fileTreePanelRef = fileTreeResizer.panelRef;
-  const sidebarPeek = useSidebarPeek(!isMobile && !sidebarOpen, sidebarResizer.panelRef, sidebarHomeRef);
+  const sidebarPeek = useSidebarPeek(!isMobile && !sidebarVisible, sidebarResizer.panelRef, sidebarHomeRef);
   const dismissSidebarPeek = sidebarPeek.dismiss;
   const filePanelRef = rightPanelResizer.panelRef;
   const attachFilePanel = useCallback((node: HTMLDivElement | null) => {
@@ -527,13 +556,15 @@ export function AppShell() {
   // again, while their state and scroll positions stay. Cleared in a layout effect
   // so the reopening commit already paints the panel.
   useLayoutEffect(() => {
-    if (sidebarOpen) setSidebarSettled(false);
-  }, [sidebarOpen]);
+    if (sidebarVisible) setSidebarSettled(false);
+  }, [sidebarVisible]);
   useEffect(() => {
-    if (sidebarOpen) return;
+    if (sidebarVisible || desktopSettings) return;
     const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [sidebarOpen]);
+  }, [sidebarVisible, desktopSettings]);
+  const sidebarHidden = !sidebarVisible && !sidebarPeek.open;
+  const sidebarAtRest = desktopSettings ? !sidebarMotionPhase : sidebarSettled;
   // The address carries this tab's choice (`?sidebar=collapsed`), which is what a
   // reload reads (`getInitialNavigation()`): one tab's toggle never reaches
   // another's, and nothing has to be restored after the first paint. Keyed on the
@@ -652,6 +683,7 @@ export function AppShell() {
   }, [activeTopPanel, settingsSection]);
 
   useEffect(() => {
+    if (!settingsSection || isMobile) setSettingsSidebarOpen(false);
     if (!settingsSection) return;
     setActiveTopPanel(null);
     setMobileToolbarMoreOpen(false);
@@ -695,12 +727,15 @@ export function AppShell() {
   // The composer opens Settings too: a bare /mcp opens Settings › MCP (useAgentSession), and the
   // empty new-session page a provider's pane in Settings › Models.
   const openSettingsSection = useCallback((section: SettingsSection, modelsTarget?: ModelsSettingsTarget) => {
-    if (isMobile) setMobileMinimapOpen(false);
-    setExpandedPane("conversation");
-    dismissSidebarPeek();
-    setSettingsOpenAtHome(false);
-    setSettingsModelsTarget(section === "models" ? modelsTarget ?? null : null);
-    setSettingsSection(section);
+    prepareSettings();
+    startTransition(() => {
+      if (isMobile) setMobileMinimapOpen(false);
+      setExpandedPane("conversation");
+      dismissSidebarPeek();
+      setSettingsOpenAtHome(false);
+      setSettingsModelsTarget(section === "models" ? modelsTarget ?? null : null);
+      setSettingsSection(section);
+    });
   }, [dismissSidebarPeek, isMobile]);
 
   const [isMac, setIsMac] = useState(false);
@@ -719,14 +754,15 @@ export function AppShell() {
         && ((active as Element).closest("#session-sidebar") || (active as Element).closest('[data-resize-handle="sidebar"]')),
     );
     const focusOnRestore = Boolean(active && active === sidebarRestoreRef.current);
-    setSidebarOpen((open) => {
+    const toggle = desktopSettings ? setSettingsSidebarOpen : setSidebarOpen;
+    toggle((open) => {
       const next = toggleSidebarOpen({ open, desktopOpen: desktopSidebarOpenRef.current }, isMobile);
-      desktopSidebarOpenRef.current = next.desktopOpen;
-      if (!isMobile && !next.open && focusInSidebar) requestAnimationFrame(() => sidebarRestoreRef.current?.focus({ preventScroll: true }));
+      if (!desktopSettings) desktopSidebarOpenRef.current = next.desktopOpen;
+      if (!isMobile && !next.open && focusInSidebar) requestAnimationFrame(() => (sidebarRestoreRef.current ?? document.querySelector<HTMLElement>(".workspace-sidebar-toggle"))?.focus({ preventScroll: true }));
       if (!isMobile && next.open && focusOnRestore) requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-resize-handle="sidebar"]')?.focus({ preventScroll: true }));
       return next.open;
     });
-  }, [dismissSidebarPeek, isMobile]);
+  }, [desktopSettings, dismissSidebarPeek, isMobile]);
 
   const handleMobileToolbarMoreToggle = useCallback(() => {
     setSidebarOpen(false);
@@ -2254,8 +2290,11 @@ export function AppShell() {
           handleSidebarToggle();
         } else {
           dismissSidebarPeek();
-          setSidebarOpen(true);
-          if (!isMobile) desktopSidebarOpenRef.current = true;
+          if (desktopSettings) setSettingsSidebarOpen(true);
+          else {
+            setSidebarOpen(true);
+            if (!isMobile) desktopSidebarOpenRef.current = true;
+          }
           sidebarControlRef.current?.focusSessionSearch();
         }
         return;
@@ -2268,7 +2307,7 @@ export function AppShell() {
     // workspace shortcuts. Open menus and dialogs keep their own keys.
     window.addEventListener("keydown", keyDown, true);
     return () => window.removeEventListener("keydown", keyDown, true);
-  }, [dismissSidebarPeek, handleSidebarToggle, isMobile, openPanelTool, selectedSession?.cwd, effectiveNewSessionCwd, activeCwd, sideToolDisabled]);
+  }, [desktopSettings, dismissSidebarPeek, handleSidebarToggle, isMobile, openPanelTool, selectedSession?.cwd, effectiveNewSessionCwd, activeCwd, sideToolDisabled]);
 
   useEffect(() => {
     const syncWindowTitle = () => {
@@ -2291,7 +2330,18 @@ export function AppShell() {
     setMobileToolbarMoreOpen(false);
     if (isMobile) setSidebarOpen(false);
   }, [dismissSidebarPeek, isMobile]);
+  const showSettings = () => {
+    prepareSettings();
+    startTransition(() => {
+      setExpandedPane("conversation");
+      dismissSidebarPeek();
+      setSettingsOpenAtHome(isMobile);
+      setSettingsModelsTarget(null);
+      setSettingsSection(getLastSettingsSection(projectTrustCwd));
+    });
+  };
   const navigateWorkspace = (view: WorkspaceView) => {
+    if (view === "settings") return showSettings();
     setExpandedPane("conversation");
     dismissSidebarPeek();
     if (view === "home") {
@@ -2309,12 +2359,6 @@ export function AppShell() {
       setRightPanelOpen(false);
       if (isMobile) setSidebarOpen(false);
       router.replace("?home=1", { scroll: false });
-      return;
-    }
-    if (view === "settings") {
-      setSettingsOpenAtHome(isMobile);
-      setSettingsModelsTarget(null);
-      setSettingsSection(getLastSettingsSection(projectTrustCwd));
       return;
     }
     setSettingsSection(null);
@@ -2341,7 +2385,7 @@ export function AppShell() {
 
   const settingsNavigation = <WorkspaceNavigation activeView={currentView}
     conversationAvailable={Boolean(selectedSession || effectiveNewSessionCwd)} inspectionAvailable={showChat} sessionAvailable={Boolean(selectedSession)} mobile={isMobile}
-    homeButtonRef={sidebarHomeRef} onHomeHover={sidebarPeek.show} onHomeLeave={sidebarPeek.scheduleHide} onNavigate={navigateWorkspace} />;
+    homeButtonRef={sidebarHomeRef} onHomeHover={sidebarPeek.show} onHomeLeave={sidebarPeek.scheduleHide} onPrepareSettings={prepareSettings} onNavigate={navigateWorkspace} />;
 
   const sidebarContent = (
     <>
@@ -2355,10 +2399,10 @@ export function AppShell() {
         onSelectSession={handleSelectSession}
         onSelectSideChat={handleSelectSideChat}
         onNewSession={handleNewSession}
-        onOpenSettings={() => { setSettingsOpenAtHome(isMobile); setSettingsModelsTarget(null); setSettingsSection(getLastSettingsSection(projectTrustCwd)); }}
+        onOpenSettings={showSettings}
         controlRef={sidebarControlRef}
         onNewSessionContextChange={handleSidebarNewSessionContext}
-        visible={sidebarOpen || sidebarPeek.open}
+        visible={sidebarVisible || sidebarPeek.open}
         initialSessionId={initialSessionId}
         initialSessionLinked={initialLinkedSessionId !== null}
         skipInitialProjectSelection={initialNavigation.requestedCwd !== null}
@@ -2839,6 +2883,37 @@ export function AppShell() {
     }}
   />;
 
+  const workspaceNavigationControls = (
+    <>
+      {!isMobile && !desktopSettings && !sidebarOpen && <button type="button" className="workspace-new-session" data-collapsed-new-chat=""
+        title={`${translate("sidebar.newChat")} (${isMac ? "⌃⌥N" : "Ctrl+Alt+N"})`} aria-label={translate("sidebar.newChat")}
+        onClick={(event) => {
+          dismissSidebarPeek();
+          if (activeCwd) sidebarControlRef.current?.startNewSessionIn({ cwd: activeCwd });
+          else sidebarControlRef.current?.openFolderForNewSession((target) => sidebarControlRef.current?.startNewSessionIn(target), event.currentTarget);
+        }}><ComposeIcon size={16} /></button>}
+      {isMobile || desktopSettings ? <button
+        type="button"
+        onClick={handleSidebarToggle}
+        className="workspace-sidebar-toggle"
+        aria-controls="session-sidebar"
+        aria-expanded={sidebarVisible}
+        title={sidebarVisible ? translate("sidebar.hide") : translate("sidebar.show")}
+        aria-label={sidebarVisible ? translate("sidebar.hide") : translate("sidebar.show")}
+        style={{
+          display: "flex", alignItems: "center", justifyContent: "center",
+          width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
+          background: "none", border: "none", borderRight: "1px solid var(--border)",
+          color: "var(--text-muted)", cursor: "pointer", flexShrink: 0,
+        }}
+        onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
+        onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-muted)"; }}
+      >
+        <SidebarToggleIcon size={18} open={sidebarVisible} />
+      </button> : <span className="workspace-title-folder" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Z" /><path d="M3 10h18" /></svg></span>}
+    </>
+  );
+
   const renderMainFileToggle = (mobile: boolean) => {
     const covered = mobile && isNarrowMobile && mobileToolbarMoreOpen;
     return <PanelTabSwitcher tabs={panelTabs} activeId={activeFileTabId} mobile={mobile} covered={covered}
@@ -2951,12 +3026,12 @@ export function AppShell() {
       <div
         ref={sidebarResizer.panelRef}
         id="session-sidebar"
-        inert={!isMobile && !sidebarOpen && !sidebarPeek.open}
+        inert={!isMobile && sidebarHidden}
         data-sidebar-peek={sidebarPeek.open ? "" : undefined}
         onPointerEnter={sidebarPeek.cancel}
         onPointerLeave={sidebarPeek.scheduleHide}
         onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) sidebarPeek.scheduleHide(); }}
-        className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${sidebarSettled && !sidebarOpen && !sidebarPeek.open ? " sidebar-settled" : ""}${sidebarMotionPhase ? " is-sidebar-toggling" : ""}${sidebarPeek.open ? " is-peeking" : ""}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
+        className={`sidebar-container${sidebarVisible ? " sidebar-open" : " sidebar-closed"}${sidebarAtRest && sidebarHidden ? " sidebar-settled" : ""}${sidebarMotionPhase ? " is-sidebar-toggling" : ""}${sidebarPeek.open ? " is-peeking" : ""}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
         style={{
           "--sidebar-width": `${sidebarResizer.width}px`,
           background: "var(--bg-panel)",
@@ -2971,7 +3046,7 @@ export function AppShell() {
       >
         {sidebarContent}
       </div>
-      {!isMobile && sidebarOpen && (
+      {!isMobile && sidebarVisible && (
         <div
           {...sidebarResizer.separatorProps}
           onDoubleClick={handleSidebarToggle}
@@ -2986,46 +3061,22 @@ export function AppShell() {
           title={`${translate("sidebar.resizeAndCollapseHint")} (${isMac ? "⌘B" : "Ctrl+B"})`}
         />
       )}
-      {!isMobile && !sidebarOpen && <button ref={sidebarRestoreRef} type="button" className="sidebar-edge-restore"
+      {/* Settings has its own sidebar toggle beside the category navigation. */}
+      {!isMobile && !desktopSettings && !sidebarVisible && <button ref={sidebarRestoreRef} type="button" className="sidebar-edge-restore"
         data-sidebar-restore="" aria-label={translate("sidebar.show")}
         title={`${translate("sidebar.show")} (${isMac ? "⌘B" : "Ctrl+B"})`} aria-controls="session-sidebar" aria-expanded={false}
         onClick={handleSidebarToggle} />}
 
-      <div className={`workspace-main${isWorkbenchDesktop ? " has-unified-header" : ""}${fileWorkspaceOpen ? " is-files-open" : ""}${rightPanelReadingExpanded ? " is-focused-workspace" : ""}${expandedFileVisible ? " is-file-focused" : ""}${expandedConversationVisible ? " is-conversation-focused" : ""}${rightPanelResizer.isResizing ? " is-panel-resizing" : ""}`}
+      <div className={`workspace-main${inlineSettingsActions ? " has-settings-navigation" : ""}${isWorkbenchDesktop ? " has-unified-header" : ""}${fileWorkspaceOpen ? " is-files-open" : ""}${rightPanelReadingExpanded ? " is-focused-workspace" : ""}${expandedFileVisible ? " is-file-focused" : ""}${expandedConversationVisible ? " is-conversation-focused" : ""}${rightPanelResizer.isResizing ? " is-panel-resizing" : ""}`}
         style={{ "--right-panel-width": `${rightPanelResizer.width}px` } as React.CSSProperties}>
-      {isWorkbenchDesktop && <div className="workspace-unified-bar" aria-hidden="true" />}
+      {isWorkbenchDesktop && !inlineSettingsActions && <div className="workspace-unified-bar" aria-hidden="true" />}
 
       {/* Center: chat */}
       <div className="workspace-conversation" style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
         {/* Conversation title and mobile drawer toggle */}
-        <div ref={topBarRef} className="workspace-chat-header top-bar-actions" style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
+        {!inlineSettingsActions && <div ref={topBarRef} className="workspace-chat-header top-bar-actions" style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
         <div style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(var(--top-bar-height) + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}>
-          {!isMobile && !sidebarOpen && <button type="button" className="workspace-new-session" data-collapsed-new-chat=""
-            title={`${translate("sidebar.newChat")} (${isMac ? "⌃⌥N" : "Ctrl+Alt+N"})`} aria-label={translate("sidebar.newChat")}
-            onClick={(event) => {
-              dismissSidebarPeek();
-              if (activeCwd) sidebarControlRef.current?.startNewSessionIn({ cwd: activeCwd });
-              else sidebarControlRef.current?.openFolderForNewSession((target) => sidebarControlRef.current?.startNewSessionIn(target), event.currentTarget);
-            }}><ComposeIcon size={16} /></button>}
-          {isMobile ? <button
-            type="button"
-            onClick={handleSidebarToggle}
-            className="workspace-sidebar-toggle"
-            aria-controls="session-sidebar"
-            aria-expanded={sidebarOpen}
-             title={sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show")}
-             aria-label={sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show")}
-            style={{
-              display: "flex", alignItems: "center", justifyContent: "center",
-              width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,
-              background: "none", border: "none", borderRight: "1px solid var(--border)",
-              color: "var(--text-muted)", cursor: "pointer", flexShrink: 0,
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.color = "var(--text)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-muted)"; }}
-          >
-            <SidebarToggleIcon size={18} open={sidebarOpen} />
-          </button> : <span className="workspace-title-folder" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Z" /><path d="M3 10h18" /></svg></span>}
+          {workspaceNavigationControls}
           {currentView === "settings" ? <div className="workspace-location workspace-settings-location" data-view="settings">
             <button type="button" className="workspace-context-tab workspace-settings-heading"
               disabled={!canFocusWorkspace}
@@ -3035,13 +3086,6 @@ export function AppShell() {
               onClick={() => { setRightPanelExpanded(true); setExpandedPane("conversation"); }}>
               {translate("common.settings")}
             </button>
-            {(selectedSession || effectiveNewSessionCwd) && <button type="button" className="workspace-return-session"
-              title={selectedSession ? sessionDisplayTitle(selectedSession) : translate("navigation.chat")}
-              aria-controls="workspace-conversation-content"
-              onClick={() => navigateWorkspace("chat")}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m10 6-6 6 6 6M4 12h16" /></svg>
-              <span>{translate("settings.backToConversation")}</span>
-            </button>}
           </div> : <button type="button" className="workspace-location workspace-context-tab" data-view={currentView}
             disabled={!canFocusWorkspace}
             aria-label={translate("files.showWorkspace", { view: translate(WORKSPACE_VIEW_LABELS[currentView]) })}
@@ -3159,7 +3203,7 @@ export function AppShell() {
 
         </div>
         {isMobile && renderProjectTrustWarning(true)}
-        </div>
+        </div>}
 
         {currentView === "chat" && agentStripMembers && activeSessionFamily && selectedSession && activeTopPanel !== "agents" && (
           <AgentMiniStrip
@@ -3175,24 +3219,34 @@ export function AppShell() {
 
         {/* Embedded views share the conversation workspace. */}
         <div ref={workspaceContentRef} id="workspace-conversation-content" className="workspace-content" inert={expandedFileVisible} aria-hidden={expandedFileVisible || undefined} style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-          {settingsSection && (
-            <SettingsPanel embedded
-              cwd={projectTrustCwd}
-              sessionId={selectedSession?.id ?? null}
-              initialSection={settingsSection}
-              modelsTarget={settingsModelsTarget}
-              openAtHome={settingsOpenAtHome}
-              quoteSelectionEnabled={quoteSelectionEnabled}
-              onQuoteSelectionChange={handleQuoteSelectionChange}
-              onClose={() => {
-                setSettingsSection(null);
-              }}
-              onSessionReloaded={() => setSessionKey((key) => key + 1)}
-              projectTrust={projectTrust}
-              onOpenTrustDialog={openProjectTrustDialog}
-              onProjectTrustChanged={handleProjectTrustChanged}
-            />
-          )}
+          {/* Keep the current view visible while the first settings chunk loads. */}
+          <Suspense fallback={null}>
+            {settingsSection && (
+              <SettingsPanel embedded
+                returnSessionTitle={showChat ? (selectedSession ? sessionDisplayTitle(selectedSession) : translate("navigation.chat")) : undefined}
+                workspaceActions={inlineSettingsActions && (
+                  <div ref={topBarRef} className="settings-workspace-actions">
+                    {workspaceNavigationControls}
+                    {renderProjectTrustWarning(false)}
+                    {selectedSession && renderSessionOverview(false)}
+                    {renderMainFileToggle(false)}
+                  </div>
+                )}
+                cwd={projectTrustCwd}
+                sessionId={selectedSession?.id ?? null}
+                initialSection={settingsSection}
+                modelsTarget={settingsModelsTarget}
+                openAtHome={settingsOpenAtHome}
+                quoteSelectionEnabled={quoteSelectionEnabled}
+                onQuoteSelectionChange={handleQuoteSelectionChange}
+                onClose={closeSettings}
+                onSessionReloaded={handleSettingsReload}
+                projectTrust={projectTrust}
+                onOpenTrustDialog={openProjectTrustDialog}
+                onProjectTrustChanged={handleProjectTrustChanged}
+              />
+            )}
+          </Suspense>
           {activeTopPanel && !settingsSection && <section className="workspace-page" ref={workspacePanelRef} tabIndex={-1}
             id={activeTopPanel === "session" ? "workspace-usage-page" : undefined}
             data-theme={activeTopPanel === "history" ? "dark" : undefined}

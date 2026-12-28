@@ -31,12 +31,15 @@ test("A: a settled closed sidebar stops rendering its contents, after the slide"
   // on a desktop and 250 ms on a phone, and a panel that stops drawing at once
   // would go blank instead of sliding away.
   assert.ok(SIDEBAR_SETTLE_MS > 250, `${SIDEBAR_SETTLE_MS} must outlast both transitions`);
-  const settle = between(shell, "useEffect(() => {\n    if (sidebarOpen) return;\n    const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);", "}, [sidebarOpen]);");
+  const settle = between(shell, "useEffect(() => {\n    if (sidebarVisible || desktopSettings) return;\n    const timer = setTimeout(() => setSidebarSettled(true), SIDEBAR_SETTLE_MS);", "}, [sidebarVisible, desktopSettings]);");
   assert.match(settle, /return \(\) => clearTimeout\(timer\);/);
   // Cleared before the reopening paint, or that frame shows an empty panel.
-  assert.match(shell, /useLayoutEffect\(\(\) => \{\s*if \(sidebarOpen\) setSidebarSettled\(false\);\s*\}, \[sidebarOpen\]\);/);
+  assert.match(shell, /useLayoutEffect\(\(\) => \{\s*if \(sidebarVisible\) setSidebarSettled\(false\);\s*\}, \[sidebarVisible\]\);/);
+  // Swapping to desktop Settings has no slide. A manual toggle still waits for its motion.
+  assert.ok(shell.includes("const sidebarAtRest = desktopSettings ? !sidebarMotionPhase : sidebarSettled;"));
+  assert.ok(shell.includes("const sidebarHidden = !sidebarVisible && !sidebarPeek.open;"));
   // The class is never on an open sidebar, whatever the state says.
-  assert.match(shell, /\$\{sidebarSettled && !sidebarOpen && !sidebarPeek\.open \? " sidebar-settled" : ""\}/);
+  assert.match(shell, /\$\{sidebarAtRest && sidebarHidden \? " sidebar-settled" : ""\}/);
 });
 
 test("B: the tree's clock runs only while the tree is on screen", () => {
@@ -63,5 +66,6 @@ test("C: the file tree follows the dock when docked and defers refreshes while h
 test("a phone's closed drawer gets the same treatment", () => {
   // The class and the prop follow `sidebarOpen`, which on a phone is the drawer.
   assert.equal(sidebarOpenAtBreakpoint(true, true), false, "the phone's drawer is closed even for a desktop that is open");
-  assert.match(shell, /visible=\{sidebarOpen \|\| sidebarPeek\.open\}/);
+  assert.match(shell, /const sidebarVisible = desktopSettings \? settingsSidebarOpen : sidebarOpen;/);
+  assert.match(shell, /visible=\{sidebarVisible \|\| sidebarPeek\.open\}/);
 });

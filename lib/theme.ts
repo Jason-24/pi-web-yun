@@ -1,4 +1,4 @@
-// Shared theme order for the toolbar menu. The appearance grid puts Breeze beside System.
+// Shared theme order for the toolbar menu. Settings promotes four previews.
 // The rows line up by hue: each light theme sits above its dark counterpart; Rose and Slate have none.
 export const THEME_OPTIONS = [
   { id: "auto", label: "settings.themeSystem", scheme: null },
@@ -16,6 +16,7 @@ export const THEME_OPTIONS = [
   { id: "contrast-dark", label: "settings.themeContrastDark", scheme: "dark" },
   { id: "zenburn", label: "settings.themeZenburn", scheme: "dark" },
   { id: "breeze", label: "settings.themeBreeze", scheme: "light" },
+  { id: "looseleaf", label: "settings.themeLooseleaf", scheme: "light" },
 ] as const;
 
 export type ThemePreference = (typeof THEME_OPTIONS)[number]["id"];

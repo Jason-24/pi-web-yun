@@ -1,0 +1,118 @@
+/* PI-YUN · Looseleaf. Only the active notebook needs these pen marks. */
+html[data-theme="looseleaf"] {
+  --paper-dots: radial-gradient(circle, rgb(87 81 61 / .12) .8px, transparent 1px) 0 0 / 19px 19px;
+  --ink-radius: 12px 8px 14px 9px / 8px 13px 9px 14px;
+  --ink-shadow: 2px 2px 0 var(--text);
+  --pencil-line: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 10' preserveAspectRatio='none'%3E%3Cpath d='M3 6Q43 1 115 3L29 8Q75 5 118 7' stroke='%23efad32' stroke-width='2.7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+@media (min-width: 641px) {
+  html[data-theme="looseleaf"] .workspace-frame {
+    border-color: var(--text);
+    box-shadow: 0 0 0 .5px var(--text), var(--workspace-shadow);
+  }
+}
+
+html[data-theme="looseleaf"] :is(.settings-dialog-header, .workspace-frame > .sidebar-container) {
+  border-inline-end-color: var(--text) !important;
+}
+html[data-theme="looseleaf"] :is(.settings-general, .chat-content) {
+  background: var(--paper-dots), var(--bg);
+}
+
+html[data-theme="looseleaf"] .settings-page-title {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+html[data-theme="looseleaf"] .settings-page-title::after {
+  content: "";
+  position: absolute;
+  inset: auto -3px -7px;
+  height: 9px;
+  background: var(--pencil-line) center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+/* Rough corners and solid offset shadows keep text and hit areas square to the page. */
+html[data-theme="looseleaf"] :is(.settings-section-tab[aria-current="page"], .settings-phone-home-item:active,
+  .workbench-view-button[aria-current="page"], .session-tree-session.is-selected) {
+  color: var(--text);
+  background: var(--bg-selected);
+  border-radius: var(--ink-radius);
+  box-shadow: inset 0 0 0 1.5px var(--text), 1px 1.5px 0 var(--text);
+}
+html[data-theme="looseleaf"] :is(.settings-font-presets, .settings-type-sample, .settings-theme-swatch,
+  .chat-composer-card, .user-message-bubble:not([data-editing]), .config-confirm-dialog) {
+  border-color: var(--text) !important;
+  border-radius: var(--ink-radius) !important;
+  box-shadow: 0 0 0 .5px var(--text), var(--ink-shadow);
+}
+html[data-theme="looseleaf"] :is(.settings-font-presets, .settings-type-sample, .settings-font-input) {
+  background-color: var(--bg);
+}
+html[data-theme="looseleaf"] .settings-type-sample {
+  background-image: repeating-linear-gradient(transparent 0 25px, rgb(40 76 154 / .08) 25px 26px);
+}
+html[data-theme="looseleaf"] .settings-type-sample p:first-child {
+  border-radius: var(--ink-radius);
+  box-shadow: 0 0 0 1.3px var(--text);
+}
+html[data-theme="looseleaf"] .settings-type-sample code { background: var(--bg-selected); }
+html[data-theme="looseleaf"] .settings-font-preset + .settings-font-preset {
+  border-color: var(--text-muted);
+}
+html[data-theme="looseleaf"] .settings-font-preset:has(input:checked) {
+  background: var(--user-bg);
+}
+html[data-theme="looseleaf"] .settings-font-input {
+  border-color: var(--text-muted);
+  border-radius: 7px 5px 9px 6px / 6px 9px 5px 7px;
+}
+html[data-theme="looseleaf"] .settings-general .config-switch {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  border-radius: 12px 10px 13px 10px;
+  border-width: 0;
+}
+html[data-theme="looseleaf"] .settings-general .config-switch-knob {
+  box-shadow: 0 0 0 1px var(--text);
+}
+html[data-theme="looseleaf"] .settings-send-mode-options:not(.settings-builtin-tools) {
+  border-radius: var(--ink-radius);
+  background: var(--bg-panel);
+}
+html[data-theme="looseleaf"] .settings-send-mode-option:has(input:checked) {
+  color: var(--text);
+  border-radius: var(--ink-radius);
+  background: var(--bg-selected);
+  box-shadow: inset 0 0 0 1.3px var(--text);
+}
+html[data-theme="looseleaf"] .settings-builtin-tools .settings-send-mode-option:has(input:checked) {
+  border-color: var(--text);
+  box-shadow: 1.5px 1.5px 0 var(--text);
+}
+html[data-theme="looseleaf"] .settings-general .settings-chat-switch-option {
+  border-top-style: dashed;
+}
+html[data-theme="looseleaf"] .settings-general .settings-chat-switch-option:first-child {
+  border-top: 0;
+}
+html[data-theme="looseleaf"] .settings-theme-option:has(input:checked) .settings-theme-swatch,
+html[data-theme="looseleaf"] .workspace-shell .chat-composer-card:focus-within {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 1px var(--accent), 3px 3px 0 var(--accent);
+}
+html[data-theme="looseleaf"] .workspace-shell .chat-composer-card {
+  background-color: var(--bg);
+  border-radius: 19px 13px 21px 15px / 14px 21px 13px 22px !important;
+}
+html[data-theme="looseleaf"] .workspace-shell .user-message-bubble:not([data-editing]) {
+  border-color: var(--text) !important;
+}
+html[data-theme="looseleaf"] .chat-transcript .markdown-body :is(h1, h2) {
+  border-bottom: 1px dashed var(--border);
+}
+html[data-theme="looseleaf"] .config-button-primary:not(:disabled) {
+  border-radius: var(--ink-radius);
+  box-shadow: 1.5px 2px 0 var(--text);
+}

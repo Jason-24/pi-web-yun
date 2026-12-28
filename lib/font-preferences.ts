@@ -1,4 +1,13 @@
 export type FontKind = "ui" | "mono";
+
+// Store ordinary family names so a custom list and a preset share one preference.
+// A local copy takes precedence over the bundled web-only subsets.
+export const UI_FONT_PRESETS = [
+  { family: "", label: "settings.uiFontPlaceholder", web: "" },
+  { family: "Source Han Serif CN", label: "settings.fontSourceHanSerif", web: "PI-YUN Song" },
+  { family: "LXGW WenKai", label: "settings.fontWenKai", web: "PI-YUN Kai" },
+] as const;
+
 /**
  * Base weights stop at Semi Bold (600): headings and labels use 600, bold text,
  * syntax-highlighted bold and the terminal's bold use 700. A heavier base would
@@ -58,8 +67,13 @@ export function fontFamilyCss(value: unknown): string {
   }).join(", ");
 }
 
+export function readingFontFamily(value: unknown): string | undefined {
+  return UI_FONT_PRESETS.find((item) => item.family === value)?.web || undefined;
+}
+
 /** Custom names come first, but unavailable fonts retain the original fallback stack. */
 export function fontFamilyOverride(kind: FontKind, value: unknown): string {
-  const family = fontFamilyCss(value);
+  const web = kind === "ui" && readingFontFamily(value);
+  const family = fontFamilyCss(web ? `${value}, ${web}, ${web} Text, ${web} Rare` : value);
   return family ? `${family}, var(--font-${kind}-default)` : "";
 }

@@ -2,8 +2,28 @@
 
 import { useI18n } from "@/hooks/useI18n";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
-import { FONT_FAMILY_MAX_LENGTH, FONT_WEIGHT_DEFAULT, FONT_WEIGHT_OPTIONS } from "@/lib/font-preferences";
+import { FONT_FAMILY_MAX_LENGTH, FONT_WEIGHT_DEFAULT, FONT_WEIGHT_OPTIONS, UI_FONT_PRESETS } from "@/lib/font-preferences";
 import { ConfigButton } from "./SettingsUi";
+
+/** The two sample faces contain only the characters shown here. */
+export function FontPresets() {
+  const { t } = useI18n();
+  const fonts = useFontPreferences();
+  return (
+    <div className="settings-font-presets" role="radiogroup" aria-label={t("settings.uiFontFamily")}>
+      {UI_FONT_PRESETS.map(({ family, label, web }) => (
+        <label className="settings-font-preset" key={family}>
+          <input type="radio" name="ui-font" value={family} checked={fonts.ui === family}
+            onChange={() => fonts.setFontPreference("ui", family)} />
+          <span>{t(label)}</span>
+          <span aria-hidden="true" style={{ fontFamily: web ? `"${web} Sample", var(--font-ui-default)` : "var(--font-ui-default)" }}>
+            海风 Aa 123
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
 
 const FONT_FIELDS = [
   { kind: "ui", label: "settings.uiFontFamily", placeholder: "settings.uiFontPlaceholder", reset: "settings.resetUiFont", weightLabel: "settings.uiFontWeight" },
@@ -41,7 +61,7 @@ export function FontSettings() {
             spellCheck={false}
             onChange={(event) => fonts.setFontPreference(kind, event.target.value)}
           />
-          <output htmlFor={`settings-font-${kind}-weight`} title={`${t(weightLabel)}: ${weight}`}>{t(FONT_WEIGHT_OPTIONS[weightIndex].label)}</output>
+          <output htmlFor={`settings-font-${kind}-weight`} title={`${t(weightLabel)}: ${weight}`}>{t("settings.fontWeightName")} · {t(FONT_WEIGHT_OPTIONS[weightIndex].label)}</output>
           <ConfigButton
             variant="ghost"
             size="small"

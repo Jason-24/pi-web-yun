@@ -1,14 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { dropPageEntries } from "@/lib/back-entries";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { useSurfaceTransition } from "@/hooks/useSurfaceTransition";
 import { useTheme } from "@/hooks/useTheme";
-import { THEME_OPTIONS } from "@/lib/theme";
+import { THEME_OPTIONS, type ResolvedTheme, type ThemePreference } from "@/lib/theme";
 import {
   CHAT_CONTENT_WIDTH_DEFAULT,
   CHAT_CONTENT_WIDTH_MAX,
@@ -38,21 +37,23 @@ import {
 import { setupPushSubscription } from "@/lib/push-client";
 import { setNotificationPreference, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
 import { ConfigButton, ConfigConfirmDialog, ConfigDetailNavigationContext, ConfigSwitch, type ConfigDetailNavigation } from "./SettingsUi";
-import { FontSettings } from "./FontSettings";
+import { FontPresets, FontSettings } from "./FontSettings";
 import { HttpProxyForm } from "./HttpProxyForm";
 import { SettingsSectionIcon } from "./SettingsSectionIcon";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
 // Settings sections stay unmounted until visited; load each heavy section chunk on demand.
-const ModelsConfig = dynamic(() => import("./ModelsConfig").then((mod) => mod.ModelsConfig), { ssr: false });
-const SkillsConfig = dynamic(() => import("./SkillsConfig").then((mod) => mod.SkillsConfig), { ssr: false });
-const AgentsConfig = dynamic(() => import("./AgentsConfig").then((mod) => mod.AgentsConfig), { ssr: false });
-const PluginsConfig = dynamic(() => import("./PluginsConfig").then((mod) => mod.PluginsConfig), { ssr: false });
-const McpConfig = dynamic(() => import("./McpConfig").then((mod) => mod.McpConfig), { ssr: false });
+const ModelsConfig = memo(dynamic(() => import("./ModelsConfig").then((mod) => mod.ModelsConfig)));
+const SkillsConfig = memo(dynamic(() => import("./SkillsConfig").then((mod) => mod.SkillsConfig)));
+const AgentsConfig = memo(dynamic(() => import("./AgentsConfig").then((mod) => mod.AgentsConfig)));
+const PluginsConfig = memo(dynamic(() => import("./PluginsConfig").then((mod) => mod.PluginsConfig)));
+const McpConfig = memo(dynamic(() => import("./McpConfig").then((mod) => mod.McpConfig)));
 
 interface Props {
   embedded?: boolean;
+  workspaceActions?: ReactNode;
+  returnSessionTitle?: string;
   cwd: string | null;
   sessionId: string | null;
   initialSection: SettingsSection;
@@ -72,10 +73,89 @@ interface Props {
   onProjectTrustChanged?: (cwd: string, status: ProjectTrustStatus) => void;
 }
 
-const APPEARANCE_THEME_OPTIONS = [
-  ...THEME_OPTIONS.filter(({ id }) => id === "auto" || id === "breeze"),
-  ...THEME_OPTIONS.filter(({ id }) => id !== "auto" && id !== "breeze"),
-];
+const PREVIEW_THEMES: ThemePreference[] = ["auto", "light", "dark", "breeze"];
+const themeRank = (id: ThemePreference) => PREVIEW_THEMES.includes(id) ? PREVIEW_THEMES.indexOf(id) : PREVIEW_THEMES.length;
+const APPEARANCE_THEME_OPTIONS = [...THEME_OPTIONS].sort((a, b) => themeRank(a.id) - themeRank(b.id));
+
+function ThemePreview({ theme }: { theme: ResolvedTheme }) {
+  return (
+    <span className="settings-theme-fill" data-theme={theme}>
+      <span className="settings-theme-rail"><i /><i /><i /><i /></span>
+      <span className="settings-theme-chat"><i /><i /><i /><i /></span>
+    </span>
+  );
+}
+
+function AppearanceSettings() {
+  const { locale, setLocale, supportedLocales, t } = useI18n();
+  const { preference, setThemePreference } = useTheme();
+  const [expanded, setExpanded] = useState(false);
+  const featured = PREVIEW_THEMES.includes(preference) ? "breeze" : preference;
+  const visibleThemes = APPEARANCE_THEME_OPTIONS.filter(({ id }) =>
+    expanded || id === "auto" || id === "light" || id === "dark" || id === featured,
+  );
+
+  return (
+    <section className="settings-general-section">
+      <div className="settings-heading-row">
+        <h3 className="settings-general-heading">{t("settings.appearance")}</h3>
+        <button
+          type="button"
+          className="settings-theme-toggle"
+          aria-expanded={expanded}
+          aria-controls="settings-themes"
+          onClick={() => setExpanded(!expanded)}
+        >
+          {t("settings.allThemes")}
+          <SettingsChevron />
+        </button>
+      </div>
+      <div id="settings-themes" role="radiogroup" aria-label={t("settings.appearance")} className="settings-theme-options">
+        {visibleThemes.map((option) => (
+          <label key={option.id} className="settings-theme-option">
+            <input
+              type="radio"
+              name="theme"
+              value={option.id}
+              checked={preference === option.id}
+              onChange={() => setThemePreference(option.id)}
+              className="sr-only"
+            />
+            <span className="settings-theme-swatch" aria-hidden="true">
+              {option.id === "auto" ? (
+                <>
+                  <ThemePreview theme="light" />
+                  <ThemePreview theme="dark" />
+                </>
+              ) : <ThemePreview theme={option.id} />}
+            </span>
+            <span className="settings-theme-name">{t(option.label)}</span>
+          </label>
+        ))}
+      </div>
+      <label className="settings-chat-option settings-chat-switch-option">
+        <span>{t("common.language")}</span>
+        <span className="settings-choice">
+          <select value={locale} onChange={(event) => setLocale(event.target.value as typeof locale)}>
+            {supportedLocales.map((plugin) => (
+              <option key={plugin.id} value={plugin.id} lang={plugin.id}>{plugin.label}</option>
+            ))}
+          </select>
+          <SettingsChevron />
+        </span>
+      </label>
+    </section>
+  );
+}
+
+function SettingsChevron() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
 type QueueMode = "one-at-a-time" | "all";
 type QueueModes = { steeringMode: QueueMode; followUpMode: QueueMode };
 const QUEUE_MODE_SETTINGS = [
@@ -91,26 +171,13 @@ const NOTIFICATION_KIND_SWITCHES = [
   ["needsInput", "settings.notifyNeedsInput"],
 ] as const;
 
-function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, onQuoteSelectionChange }: Pick<Props, "sessionId" | "onSessionReloaded" | "quoteSelectionEnabled" | "onQuoteSelectionChange">) {
-  const { locale, setLocale, supportedLocales, t } = useI18n();
-  const { preference, setThemePreference } = useTheme();
-  const { width: chatContentWidth, setWidth: setChatContentWidth, fontSize, setFontSize } = useChatAppearance();
+const GeneralSettings = memo(function GeneralSettings({ quoteSelectionEnabled, onQuoteSelectionChange }: Pick<Props, "quoteSelectionEnabled" | "onQuoteSelectionChange">) {
+  const { t } = useI18n();
   const enterSendMode = useEnterSendMode();
-  const [shellSettings, setShellSettings] = useState<ToolSettingsResponse | null>(null);
-  const [shellSaving, setShellSaving] = useState(false);
-  const [shellError, setShellError] = useState<string | null>(null);
-  const [builtinToolsSaving, setBuiltinToolsSaving] = useState(false);
-  const [builtinToolsError, setBuiltinToolsError] = useState<string | null>(null);
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
-  const [notices, setNotices] = useState<NoticeSettings | null>(null);
-  const [noticeSaving, setNoticeSaving] = useState<NoticeSettingKey | null>(null);
-  const [noticesError, setNoticesError] = useState<string | null>(null);
   const [queueModes, setQueueModes] = useState<QueueModes | null>(null);
   const [queueModesSaving, setQueueModesSaving] = useState(false);
   const [queueModesError, setQueueModesError] = useState<string | null>(null);
-  const notificationPreferences = useNotificationPreferences();
-  const [pushRegistering, setPushRegistering] = useState(false);
-  const [pushStatus, setPushStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
   const [webAuthEnabled, setWebAuthEnabled] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -138,32 +205,6 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
       setLoggingOut(false);
     }
   };
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetch("/api/tools/settings")
-      .then(async (response) => {
-        const data = await readJsonOrThrow<ToolSettingsResponse>(response);
-        if (!cancelled) setShellSettings(data);
-      })
-      .catch((cause) => {
-        if (!cancelled) setShellError(errorMessage(cause));
-      });
-    return () => { cancelled = true; };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetch("/api/notices")
-      .then(async (response) => {
-        const data = await readJsonOrThrow<{ notices: NoticeSettings }>(response);
-        if (!cancelled) setNotices(data.notices);
-      })
-      .catch((cause) => {
-        if (!cancelled) setNoticesError(errorMessage(cause));
-      });
-    return () => { cancelled = true; };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -196,157 +237,13 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
     }
   };
 
-  // pi's notices.* (#1265); the open chat is read again to show or drop them.
-  const toggleNotice = async (key: NoticeSettingKey, shown: boolean) => {
-    setNoticeSaving(key);
-    setNoticesError(null);
-    try {
-      const response = await fetch("/api/notices", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key, shown }),
-      });
-      const data = await readJsonOrThrow<{ notices: NoticeSettings }>(response);
-      setNotices(data.notices);
-      if (sessionId) onSessionReloaded();
-    } catch (cause) {
-      setNoticesError(errorMessage(cause));
-    } finally {
-      setNoticeSaving(null);
-    }
-  };
-
-  const togglePowerShell = async (enabled: boolean) => {
-    setShellSaving(true);
-    setShellError(null);
-    try {
-      const response = await fetch("/api/tools/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled }),
-      });
-      const data = await readJsonOrThrow<ToolSettingsResponse>(response);
-      setShellSettings(data);
-      if (sessionId) {
-        await sendAgentCommand(sessionId, { type: "reload" });
-        onSessionReloaded();
-      }
-    } catch (cause) {
-      setShellError(errorMessage(cause));
-    } finally {
-      setShellSaving(false);
-    }
-  };
-
-  // The global defaultTools the configured preset follows: new sessions only.
-  const toggleBuiltinTool = async (name: string, enabled: boolean) => {
-    if (!shellSettings) return;
-    setBuiltinToolsSaving(true);
-    setBuiltinToolsError(null);
-    try {
-      const builtinTools = enabled ? [...shellSettings.builtinTools, name] : shellSettings.builtinTools.filter((tool) => tool !== name);
-      const response = await fetch("/api/tools/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ builtinTools }),
-      });
-      const data = await readJsonOrThrow<ToolSettingsResponse>(response);
-      setShellSettings(data);
-    } catch (cause) {
-      setBuiltinToolsError(errorMessage(cause));
-    } finally {
-      setBuiltinToolsSaving(false);
-    }
-  };
-
-  const registerPush = async () => {
-    if (pushRegistering) return;
-    setPushRegistering(true);
-    setPushStatus(null);
-    try {
-      if (typeof window === "undefined" || !("Notification" in window)) {
-        throw new Error(t("settings.pushUnsupportedOrDenied"));
-      }
-      const permission = Notification.permission === "default"
-        ? await Notification.requestPermission()
-        : Notification.permission;
-      if (permission !== "granted") throw new Error(t("settings.pushUnsupportedOrDenied"));
-      const ok = await setupPushSubscription(locale, notificationPreferences);
-      if (!ok) throw new Error(t("settings.pushUnsupportedOrDenied"));
-      setPushStatus({ kind: "ok", message: t("settings.pushRegistered") });
-    } catch (cause) {
-      setPushStatus({ kind: "error", message: `${t("settings.pushRegisterFailed")} ${errorMessage(cause)}` });
-    } finally {
-      setPushRegistering(false);
-    }
-  };
-
   return (
     <div className="settings-general">
-      <section className="settings-general-section">
-        <h3 className="settings-general-heading">{t("settings.appearance")}</h3>
-        <div role="radiogroup" aria-label={t("settings.appearance")} className="settings-theme-options">
-          {APPEARANCE_THEME_OPTIONS.map((option) => {
-            const selected = preference === option.id;
-            return (
-              <label
-                key={option.id}
-                className="settings-theme-option"
-                data-system={option.id === "auto" || undefined}
-                data-wide={option.id === "contrast-light" || option.id === "contrast-dark" || option.id === "zenburn" || undefined}
-              >
-                <input
-                  type="radio"
-                  name="theme"
-                  value={option.id}
-                  checked={selected}
-                  onChange={() => setThemePreference(option.id)}
-                  className="sr-only"
-                />
-                {/* A data-theme span paints with that theme's own variables. System is a switch, not a
-                    palette: a neutral tile with a light and a dark chip beside its name. */}
-                {option.id === "auto" ? (
-                  <span className="settings-theme-swatch settings-theme-system" aria-hidden="true">
-                    <span data-theme="light" className="settings-theme-chip" />
-                    <span data-theme="dark" className="settings-theme-chip" />
-                    <span className="settings-theme-system-name">{t(option.label)}</span>
-                  </span>
-                ) : (
-                  <span className="settings-theme-swatch" aria-hidden="true">
-                    <span data-theme={option.id} className="settings-theme-fill">
-                      <span className="settings-theme-name">{t(option.label)}</span>
-                    </span>
-                  </span>
-                )}
-                <span className="sr-only">{t(option.label)}</span>
-              </label>
-            );
-          })}
-        </div>
-      </section>
-
+      <h2 className="settings-page-title">{t("settings.general")}</h2>
+      <AppearanceSettings />
       <section className="settings-general-section">
         <h3 className="settings-general-heading">{t("settings.chat")}</h3>
         <div className="settings-chat-options">
-          <div className="settings-chat-option settings-chat-switch-option">
-            <span>{t("settings.thinkingExpandedDefault")}</span>
-            <ConfigSwitch
-              checked={thinkingExpanded}
-              label={t("settings.thinkingExpandedDefault")}
-              onChange={(enabled) => {
-                setThinkingExpandedByDefault(enabled);
-                setThinkingExpanded(enabled);
-              }}
-            />
-          </div>
-          <div className="settings-chat-option settings-chat-switch-option">
-            <span>{t("settings.quoteSelection")}</span>
-            <ConfigSwitch
-              checked={quoteSelectionEnabled}
-              label={t("settings.quoteSelection")}
-              onChange={onQuoteSelectionChange}
-            />
-          </div>
           <div className="settings-chat-option settings-chat-switch-option" role="radiogroup" aria-label={t("settings.enterSendMode")}>
             <span>{t("settings.enterSendMode")}</span>
             <div className="settings-send-mode-options">
@@ -374,57 +271,97 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
               </label>
             </div>
           </div>
+          <div className="settings-chat-option settings-chat-switch-option">
+            <span>{t("settings.thinkingExpandedDefault")}</span>
+            <ConfigSwitch
+              checked={thinkingExpanded}
+              label={t("settings.thinkingExpandedDefault")}
+              onChange={(enabled) => {
+                setThinkingExpandedByDefault(enabled);
+                setThinkingExpanded(enabled);
+              }}
+            />
+          </div>
+          <div className="settings-chat-option settings-chat-switch-option">
+            <span>{t("settings.quoteSelection")}</span>
+            <ConfigSwitch
+              checked={quoteSelectionEnabled}
+              label={t("settings.quoteSelection")}
+              onChange={onQuoteSelectionChange}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-general-section">
+        <div className="settings-heading-row">
+          <h3 className="settings-general-heading">{t("settings.queue")}</h3>
+          <span className="settings-scope">{t("settings.queueScope")}</span>
+        </div>
+        <div className="settings-chat-options">
           {QUEUE_MODE_SETTINGS.map(([key, heading]) => (
-            <div key={key} className="settings-chat-option settings-chat-switch-option" role="radiogroup" aria-label={t(heading)}>
+            <label key={key} className="settings-chat-option settings-chat-switch-option">
               <span>{t(heading)}</span>
-              <div className="settings-send-mode-options">
-                {QUEUE_MODES.map(([mode, label]) => (
-                  <label key={mode} className="settings-send-mode-option">
-                    <input
-                      type="radio"
-                      name={key}
-                      value={mode}
-                      checked={queueModes?.[key] === mode}
-                      disabled={queueModes === null || queueModesSaving}
-                      onChange={() => void chooseQueueMode(key, mode)}
-                      className="sr-only"
-                    />
-                    <span className="settings-send-mode-label">{t(label)}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
+              <span className="settings-choice">
+                <select
+                  name={key}
+                  value={queueModes?.[key] ?? ""}
+                  disabled={queueModes === null || queueModesSaving}
+                  onChange={(event) => void chooseQueueMode(key, event.target.value as QueueMode)}
+                >
+                  {!queueModes?.[key] && <option value="" disabled>—</option>}
+                  {QUEUE_MODES.map(([mode, label]) => <option key={mode} value={mode}>{t(label)}</option>)}
+                </select>
+                <SettingsChevron />
+              </span>
+            </label>
           ))}
         </div>
         {queueModesError && <p role="alert" className="settings-general-error">{queueModesError}</p>}
       </section>
 
-      <section className="settings-general-section">
-        <h3 className="settings-general-heading">{t("settings.notices")}</h3>
-        <div className="settings-chat-options">
-          {NOTICE_SETTING_KEYS.map((key) => (
-            <div key={key} className="settings-chat-option settings-chat-switch-option">
-              <span>{t(`settings.notice.${key}`)}</span>
-              <ConfigSwitch
-                checked={notices?.[key] === true}
-                loading={(notices === null && !noticesError) || noticeSaving === key}
-                disabled={noticeSaving !== null}
-                label={t(`settings.notice.${key}`)}
-                describedBy="settings-notices-description"
-                onChange={(shown) => void toggleNotice(key, shown)}
-              />
-            </div>
-          ))}
-        </div>
-        <p id="settings-notices-description" className="settings-general-description">{t("settings.noticesDescription")}</p>
-        {noticesError && <p role="alert" className="settings-general-error">{noticesError}</p>}
-      </section>
+      {webAuthEnabled && (
+        <section className="settings-general-section">
+          <ConfigButton variant="secondary" disabled={loggingOut} onClick={() => void logOut()}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+            </svg>
+            {loggingOut ? t("auth.loggingOut") : t("auth.logOut")}
+          </ConfigButton>
+          {logoutError && <p role="alert" className="settings-general-error">{logoutError}</p>}
+        </section>
+      )}
+    </div>
+  );
+});
 
+const TypographySettings = memo(function TypographySettings() {
+  const { t } = useI18n();
+  const { width: chatContentWidth, setWidth: setChatContentWidth, fontSize, setFontSize } = useChatAppearance();
+  const widthRatio = (chatContentWidth - CHAT_CONTENT_WIDTH_MIN) / (CHAT_CONTENT_WIDTH_MAX - CHAT_CONTENT_WIDTH_MIN);
+  return (
+    <div className="settings-general">
+      <h2 className="settings-page-title">{t("settings.typography")}</h2>
+      <div className="settings-font-gallery">
+        <FontPresets />
+        <div className="settings-type-sample">
+          <div style={{ width: `${76 + 24 * widthRatio}%` }}>
+            <p>{t("settings.fontSampleQuestion")}</p>
+            <p>{t("settings.fontSampleAnswer")}</p>
+            <code>saveDraft(sessionId, text)</code>
+          </div>
+        </div>
+      </div>
       <section className="settings-general-section">
-        <h3 className="settings-general-heading">{t("settings.typography")}</h3>
+        <h3 className="settings-general-heading">{t("settings.customFonts")}</h3>
         <p id="settings-typography-description" className="settings-general-description">{t("settings.fontDescription")}</p>
         <div className="settings-chat-options">
           <FontSettings />
+        </div>
+      </section>
+      <section className="settings-general-section">
+        <h3 className="settings-general-heading">{t("settings.chatDisplay")}</h3>
+        <div className="settings-chat-options">
           <div className="settings-chat-option settings-chat-range-option">
             <div className="settings-chat-range-header">
               <label htmlFor="settings-chat-content-font-size">{t("settings.chatContentFontSize")}</label>
@@ -483,53 +420,98 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
           </div>
         </div>
       </section>
+    </div>
+  );
+});
 
-      {shellSettings && (
-        <section className="settings-general-section">
-          <h3 className="settings-general-heading">{t("settings.builtinTools")}</h3>
-          <p id="settings-builtin-tools-description" className="settings-general-description">{t("settings.builtinToolsDescription")}</p>
-          <div className="settings-send-mode-options settings-builtin-tools" role="group" aria-label={t("settings.builtinTools")} aria-describedby="settings-builtin-tools-description">
-            {SETTINGS_BUILTIN_TOOLS.map((name) => (
-              <label key={name} className="settings-send-mode-option">
-                <input
-                  type="checkbox"
-                  checked={shellSettings.builtinTools.includes(name)}
-                  disabled={builtinToolsSaving}
-                  onChange={(event) => void toggleBuiltinTool(name, event.target.checked)}
-                  className="sr-only"
-                />
-                <span className="settings-send-mode-label">{name === "bash" && shellSettings.powerShellEnabled ? "powershell" : name}</span>
-              </label>
-            ))}
-          </div>
-          {builtinToolsError && <p role="alert" className="settings-general-error">{builtinToolsError}</p>}
-          {shellSettings.isWindows && (
-            <div className="settings-general-subsection">
-              <h3 className="settings-general-heading">{t("settings.shellTool")}</h3>
-              <p className="settings-general-description">{t("settings.shellToolDescription")}</p>
-              <div className="settings-shell-option">
-                <span>{t("settings.usePowerShell")}</span>
-                <ConfigSwitch
-                  checked={shellSettings.powerShellEnabled}
-                  loading={shellSaving}
-                  label={t("settings.usePowerShell")}
-                  onChange={(enabled) => void togglePowerShell(enabled)}
-                />
-              </div>
-              {shellError && <p role="alert" className="settings-general-error">{shellError}</p>}
-            </div>
-          )}
-        </section>
-      )}
-      {!shellSettings && shellError && (
-        <section className="settings-general-section">
-          <h3 className="settings-general-heading">{t("settings.builtinTools")}</h3>
-          <p role="alert" className="settings-general-error">{shellError}</p>
-        </section>
-      )}
+type ReloadProps = Pick<Props, "sessionId" | "onSessionReloaded">;
 
+const NotificationSettings = memo(function NotificationSettings({ sessionId, onSessionReloaded }: ReloadProps) {
+  const { t, locale } = useI18n();
+  const [notices, setNotices] = useState<NoticeSettings | null>(null);
+  const [noticeSaving, setNoticeSaving] = useState<NoticeSettingKey | null>(null);
+  const [noticesError, setNoticesError] = useState<string | null>(null);
+  const notificationPreferences = useNotificationPreferences();
+  const [pushRegistering, setPushRegistering] = useState(false);
+  const [pushStatus, setPushStatus] = useState<{ kind: "ok" | "error"; message: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/notices")
+      .then(async (response) => {
+        const data = await readJsonOrThrow<{ notices: NoticeSettings }>(response);
+        if (!cancelled) setNotices(data.notices);
+      })
+      .catch((cause) => {
+        if (!cancelled) setNoticesError(errorMessage(cause));
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  // pi's notices.* (#1265); the open chat is read again to show or drop them.
+  const toggleNotice = async (key: NoticeSettingKey, shown: boolean) => {
+    setNoticeSaving(key);
+    setNoticesError(null);
+    try {
+      const response = await fetch("/api/notices", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, shown }),
+      });
+      const data = await readJsonOrThrow<{ notices: NoticeSettings }>(response);
+      setNotices(data.notices);
+      if (sessionId) onSessionReloaded();
+    } catch (cause) {
+      setNoticesError(errorMessage(cause));
+    } finally {
+      setNoticeSaving(null);
+    }
+  };
+
+  const registerPush = async () => {
+    if (pushRegistering) return;
+    setPushRegistering(true);
+    setPushStatus(null);
+    try {
+      if (typeof window === "undefined" || !("Notification" in window)) {
+        throw new Error(t("settings.pushUnsupportedOrDenied"));
+      }
+      const permission = Notification.permission === "default"
+        ? await Notification.requestPermission()
+        : Notification.permission;
+      if (permission !== "granted") throw new Error(t("settings.pushUnsupportedOrDenied"));
+      const ok = await setupPushSubscription(locale, notificationPreferences);
+      if (!ok) throw new Error(t("settings.pushUnsupportedOrDenied"));
+      setPushStatus({ kind: "ok", message: t("settings.pushRegistered") });
+    } catch (cause) {
+      setPushStatus({ kind: "error", message: `${t("settings.pushRegisterFailed")} ${errorMessage(cause)}` });
+    } finally {
+      setPushRegistering(false);
+    }
+  };
+
+  return (
+    <div className="settings-general">
+      <h2 className="settings-page-title">{t("settings.noticesAndNotifications")}</h2>
       <section className="settings-general-section">
-        <HttpProxyForm label={t("settings.httpProxy")} />
+        <h3 className="settings-general-heading">{t("settings.notices")}</h3>
+        <div className="settings-chat-options">
+          {NOTICE_SETTING_KEYS.map((key) => (
+            <div key={key} className="settings-chat-option settings-chat-switch-option">
+              <span>{t(`settings.notice.${key}`)}</span>
+              <ConfigSwitch
+                checked={notices?.[key] === true}
+                loading={(notices === null && !noticesError) || noticeSaving === key}
+                disabled={noticeSaving !== null}
+                label={t(`settings.notice.${key}`)}
+                describedBy="settings-notices-description"
+                onChange={(shown) => void toggleNotice(key, shown)}
+              />
+            </div>
+          ))}
+        </div>
+        <p id="settings-notices-description" className="settings-general-description">{t("settings.noticesDescription")}</p>
+        {noticesError && <p role="alert" className="settings-general-error">{noticesError}</p>}
       </section>
 
       <section className="settings-general-section">
@@ -583,46 +565,127 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
           </p>
         )}
       </section>
-
-      <section className="settings-general-section">
-        <h3 className="settings-general-heading">{t("common.language")}</h3>
-        <div role="radiogroup" aria-label={t("common.language")} className="settings-language-options">
-          {supportedLocales.map((plugin) => {
-            const selected = locale === plugin.id;
-            return (
-              <button
-                key={plugin.id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => setLocale(plugin.id as typeof locale)}
-                className="settings-language-option"
-              >
-                <span className="settings-language-radio">
-                  {selected && <span className="settings-language-radio-dot" />}
-                </span>
-                <span className="settings-language-label">{plugin.label}</span>
-                <span className="settings-language-code">{plugin.id}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {webAuthEnabled && (
-        <section className="settings-general-section">
-          <ConfigButton variant="secondary" disabled={loggingOut} onClick={() => void logOut()}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-            </svg>
-            {loggingOut ? t("auth.loggingOut") : t("auth.logOut")}
-          </ConfigButton>
-          {logoutError && <p role="alert" className="settings-general-error">{logoutError}</p>}
-        </section>
-      )}
     </div>
   );
-}
+});
+
+const ToolSettings = memo(function ToolSettings({ sessionId, onSessionReloaded }: ReloadProps) {
+  const { t } = useI18n();
+  const [shellSettings, setShellSettings] = useState<ToolSettingsResponse | null>(null);
+  const [shellSaving, setShellSaving] = useState(false);
+  const [shellError, setShellError] = useState<string | null>(null);
+  const [builtinToolsSaving, setBuiltinToolsSaving] = useState(false);
+  const [builtinToolsError, setBuiltinToolsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/tools/settings")
+      .then(async (response) => {
+        const data = await readJsonOrThrow<ToolSettingsResponse>(response);
+        if (!cancelled) setShellSettings(data);
+      })
+      .catch((cause) => {
+        if (!cancelled) setShellError(errorMessage(cause));
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const togglePowerShell = async (enabled: boolean) => {
+    setShellSaving(true);
+    setShellError(null);
+    try {
+      const response = await fetch("/api/tools/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await readJsonOrThrow<ToolSettingsResponse>(response);
+      setShellSettings(data);
+      if (sessionId) {
+        await sendAgentCommand(sessionId, { type: "reload" });
+        onSessionReloaded();
+      }
+    } catch (cause) {
+      setShellError(errorMessage(cause));
+    } finally {
+      setShellSaving(false);
+    }
+  };
+
+  // The global defaultTools the configured preset follows: new sessions only.
+  const toggleBuiltinTool = async (name: string, enabled: boolean) => {
+    if (!shellSettings) return;
+    setBuiltinToolsSaving(true);
+    setBuiltinToolsError(null);
+    try {
+      const builtinTools = enabled ? [...shellSettings.builtinTools, name] : shellSettings.builtinTools.filter((tool) => tool !== name);
+      const response = await fetch("/api/tools/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ builtinTools }),
+      });
+      const data = await readJsonOrThrow<ToolSettingsResponse>(response);
+      setShellSettings(data);
+    } catch (cause) {
+      setBuiltinToolsError(errorMessage(cause));
+    } finally {
+      setBuiltinToolsSaving(false);
+    }
+  };
+
+  return (
+    <div className="settings-general">
+      <h2 className="settings-page-title">{t("settings.toolsAndNetwork")}</h2>
+      {shellSettings && (
+        <section className="settings-general-section">
+          <h3 className="settings-general-heading">{t("settings.builtinTools")}</h3>
+          <p id="settings-builtin-tools-description" className="settings-general-description">{t("settings.builtinToolsDescription")}</p>
+          <div className="settings-send-mode-options settings-builtin-tools" role="group" aria-label={t("settings.builtinTools")} aria-describedby="settings-builtin-tools-description">
+            {SETTINGS_BUILTIN_TOOLS.map((name) => (
+              <label key={name} className="settings-send-mode-option">
+                <input
+                  type="checkbox"
+                  checked={shellSettings.builtinTools.includes(name)}
+                  disabled={builtinToolsSaving}
+                  onChange={(event) => void toggleBuiltinTool(name, event.target.checked)}
+                  className="sr-only"
+                />
+                <span className="settings-send-mode-label">{name === "bash" && shellSettings.powerShellEnabled ? "powershell" : name}</span>
+              </label>
+            ))}
+          </div>
+          {builtinToolsError && <p role="alert" className="settings-general-error">{builtinToolsError}</p>}
+          {shellSettings.isWindows && (
+            <div className="settings-general-subsection">
+              <h3 className="settings-general-heading">{t("settings.shellTool")}</h3>
+              <p className="settings-general-description">{t("settings.shellToolDescription")}</p>
+              <div className="settings-shell-option">
+                <span>{t("settings.usePowerShell")}</span>
+                <ConfigSwitch
+                  checked={shellSettings.powerShellEnabled}
+                  loading={shellSaving}
+                  label={t("settings.usePowerShell")}
+                  onChange={(enabled) => void togglePowerShell(enabled)}
+                />
+              </div>
+              {shellError && <p role="alert" className="settings-general-error">{shellError}</p>}
+            </div>
+          )}
+        </section>
+      )}
+      {!shellSettings && shellError && (
+        <section className="settings-general-section">
+          <h3 className="settings-general-heading">{t("settings.builtinTools")}</h3>
+          <p role="alert" className="settings-general-error">{shellError}</p>
+        </section>
+      )}
+
+      <section className="settings-general-section">
+        <HttpProxyForm label={t("settings.httpProxy")} />
+      </section>
+    </div>
+  );
+});
 
 // A phone shows Settings one level at a time: the sections, a section (its list), a row's detail.
 type PhoneLevel = "home" | "section" | "detail";
@@ -673,12 +736,18 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
   const levelRef = useRef(level);
   levelRef.current = level;
   const pushedRef = useRef(0);
+  const pendingEnterRef = useRef<PhoneLevel | null>(null);
+
+  useLayoutEffect(() => {
+    pendingEnterRef.current = null;
+  }, [level]);
 
   useEffect(() => {
     if (!isPhone) return;
     const onPopState = () => {
       if (pushedRef.current === 0) return;
       pushedRef.current -= 1;
+      pendingEnterRef.current = null;
       setLevel((current) => PHONE_PARENT_LEVEL[current]);
     };
     window.addEventListener("popstate", onPopState);
@@ -687,8 +756,12 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
 
   const enter = useCallback((next: PhoneLevel) => {
     if (!isPhone) return;
-    window.history.pushState(window.history.state, "");
-    pushedRef.current += 1;
+    if (levelRef.current === next) return;
+    if (pendingEnterRef.current !== next) {
+      window.history.pushState(window.history.state, "");
+      pushedRef.current += 1;
+      pendingEnterRef.current = next;
+    }
     setLevel(next);
   }, [isPhone]);
 
@@ -699,6 +772,7 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
   }, []);
 
   const dropHistory = useCallback(() => {
+    pendingEnterRef.current = null;
     const pushed = pushedRef.current;
     pushedRef.current = 0;
     if (pushed > 0) dropPageEntries(pushed);
@@ -709,6 +783,8 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
 
 export function SettingsPanel({
   embedded = false,
+  workspaceActions,
+  returnSessionTitle,
   cwd,
   sessionId,
   initialSection,
@@ -730,6 +806,9 @@ export function SettingsPanel({
   // Which sections need a project is decided once, in lib/settings-navigation.ts.
   const sections: { id: SettingsSection; label: string; requiresProject: boolean }[] = ([
     { id: "general", label: t("settings.general") },
+    { id: "typography", label: t("settings.typography") },
+    { id: "notifications", label: t("settings.noticesAndNotifications") },
+    { id: "tools", label: t("settings.toolsAndNetwork") },
     { id: "models", label: t("common.models") },
     { id: "skills", label: t("common.skills") },
     { id: "agents", label: t("common.agents") },
@@ -741,25 +820,9 @@ export function SettingsPanel({
   const phone = usePhoneSettingsLevel(isPhone, openAtHome);
   const { dropHistory, enter: enterPhoneLevel, goUp: goUpPhoneLevel, levelRef: phoneLevelRef } = phone;
   const headerRef = useRef<HTMLDivElement>(null);
-  const tabsRef = useRef<HTMLElement>(null);
-  const indicatorRef = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const tabs = tabsRef.current;
-    const indicator = indicatorRef.current;
-    if (!tabs || !indicator) return;
-    const update = () => {
-      const active = tabs.querySelector<HTMLElement>('[aria-current="page"]');
-      if (active) indicator.style.transform = `translateX(${active.offsetLeft + (active.offsetWidth - 24) / 2}px)`;
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(tabs);
-    tabs.querySelectorAll("button").forEach((tab) => observer.observe(tab));
-    return () => observer.disconnect();
-  }, [section, t]);
+  const sectionNavRef = useRef<HTMLElement>(null);
   const backdropPressRef = useRef(false);
   const mainRef = useRef<HTMLElement>(null);
-  useSurfaceTransition(mainRef, section, { desktopOnly: true });
   const shownPhoneLevelRef = useRef(phone.level);
   // Before paint, so the new level never shows in place first.
   useLayoutEffect(() => {
@@ -767,6 +830,27 @@ export function SettingsPanel({
     shownPhoneLevelRef.current = phone.level;
     if (isPhone && from !== phone.level) animatePhoneLevelChange(mainRef.current, headerRef.current, from, phone.level);
   }, [isPhone, phone.level]);
+  // A docked panel can turn the sidebar into a horizontal strip without changing sections.
+  useLayoutEffect(() => {
+    if (isPhone) return;
+    const nav = sectionNavRef.current;
+    if (!nav) return;
+    // ResizeObserver also delivers an initial entry after layout. Avoid forcing
+    // layout synchronously on every click, or scrolling an already visible tab.
+    const observer = new ResizeObserver(() => {
+      if (nav.scrollWidth <= nav.clientWidth && nav.scrollHeight <= nav.clientHeight) return;
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) return;
+      const bounds = nav.getBoundingClientRect();
+      const tab = active.getBoundingClientRect();
+      if (tab.left < bounds.left - 1 || tab.right > bounds.right + 1 ||
+          tab.top < bounds.top - 1 || tab.bottom > bounds.bottom + 1) {
+        active.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    });
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [isPhone, section, t]);
   const onClose = useCallback(() => {
     dropHistory();
     closeSettings();
@@ -810,7 +894,8 @@ export function SettingsPanel({
     reportDetailTitle: setDetailTitle,
   }), [enterPhoneLevel, goUpPhoneLevel, phone.level, phoneLevelRef]);
 
-  useEffect(() => setLastSettingsSection(initialSection), [initialSection]);
+  // Only remember a section that actually opened, even if a pending switch was interrupted.
+  useEffect(() => setLastSettingsSection(section), [section]);
 
   // Bubble phase, unless something nearer handled the key. The trust dialog,
   // which opens above Settings, takes Escape in the capture phase and stops it,
@@ -830,18 +915,18 @@ export function SettingsPanel({
     if (cwd || !sectionRequiresProject) return;
     setSection("general");
     setMountedSections((current) => new Set(current).add("general"));
-    setLastSettingsSection("general");
   }, [cwd, sectionRequiresProject]);
 
   const activateSection = (nextSection: SettingsSection) => {
-    setMountedSections((current) => new Set(current).add(nextSection));
+    setMountedSections((current) => current.has(nextSection) ? current : new Set(current).add(nextSection));
     setSection(nextSection);
-    setLastSettingsSection(nextSection);
   };
 
   const openSectionFromHome = (nextSection: SettingsSection) => {
-    activateSection(nextSection);
-    enterPhoneLevel("section");
+    startTransition(() => {
+      activateSection(nextSection);
+      enterPhoneLevel("section");
+    });
   };
 
   const sectionHost = (id: SettingsSection, content: ReactNode) => mountedSections.has(id) ? (
@@ -871,10 +956,19 @@ export function SettingsPanel({
         backdropPressRef.current = false;
         if (!embedded && pressedBackdrop && event.target === event.currentTarget) requestClose();
       }}
-      className={`settings-dialog-backdrop motion-open-backdrop${embedded ? " is-embedded" : ""}`}
+      className={`settings-dialog-backdrop${embedded ? " is-embedded" : " motion-open-backdrop"}`}
     >
-      <div className="settings-dialog-surface motion-open-dialog">
+      <div className={`settings-dialog-surface${embedded ? "" : " motion-open-dialog"}`}>
         <div ref={headerRef} className="settings-dialog-header">
+          {embedded && !isPhone && (
+            <div className="settings-workspace-row">
+              <button type="button" className="settings-workspace-back" onClick={requestClose} title={returnSessionTitle}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m10 6-6 6 6 6M4 12h16" /></svg>
+                <span>{returnSessionTitle ? t("settings.backToConversation") : t("settings.backTo", { name: t("navigation.home") })}</span>
+              </button>
+              {workspaceActions}
+            </div>
+          )}
           {isPhone && phone.level !== "home" && (() => {
             const backName = phone.level === "detail" ? sectionLabel : t("settings.title");
             return (
@@ -897,7 +991,7 @@ export function SettingsPanel({
               ? t("settings.title")
               : phone.level === "section" ? sectionLabel : detailTitle}
           </strong>}
-          <nav ref={tabsRef} aria-label={t("settings.title")} className="settings-section-tabs">
+          <nav ref={sectionNavRef} aria-label={t("settings.title")} className="settings-section-tabs">
             {sections.map((item) => {
               const selected = section === item.id;
               const disabled = item.requiresProject && !cwd;
@@ -906,19 +1000,21 @@ export function SettingsPanel({
                   key={item.id}
                   type="button"
                   className="settings-section-tab"
+                  data-section={item.id}
                   disabled={disabled}
                   title={disabled ? t("settings.projectRequired") : item.label}
                   aria-current={selected ? "page" : undefined}
-                  onClick={() => activateSection(item.id)}
+                  onClick={() => startTransition(() => activateSection(item.id))}
                 >
-                  <SettingsSectionIcon section={item.id} />
+                  <SettingsSectionIcon section={item.id} size={18} strokeWidth={1.65} />
                   <span>{item.label}</span>
                 </button>
               );
             })}
-            <span ref={indicatorRef} className="settings-section-indicator" aria-hidden="true" />
           </nav>
-          <button type="button" onClick={requestClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close">×</button>
+          {(!embedded || isPhone) && (
+            <button type="button" onClick={requestClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close">×</button>
+          )}
         </div>
 
         <main ref={mainRef} className="settings-dialog-main">
@@ -953,7 +1049,10 @@ export function SettingsPanel({
             </nav>
           )}
           <ConfigDetailNavigationContext.Provider value={detailNavigation}>
-          {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} />)}
+          {sectionHost("general", <GeneralSettings quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} />)}
+          {sectionHost("typography", <TypographySettings />)}
+          {sectionHost("notifications", <NotificationSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} />)}
+          {sectionHost("tools", <ToolSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} />)}
           {sectionHost("models", <ModelsConfig embedded cwd={cwd} initialTarget={initialSection === "models" ? modelsTarget : null} onDirtyChange={onModelsDirtyChange} onClose={requestClose} />)}
           {/* Visited sections stay mounted, so the ones whose answer depends on trust take the page's
               status and load again in place when trusting from Settings › MCP changes it. */}

@@ -1,3 +1,73 @@
+/* Regular web subsets. Browser matching loads the sample only inside the picker.
+   Latin and UI glyphs share a family. The rest of GB 2312 is the next fallback. */
+@font-face {
+  font-family: "PI-YUN Song Sample";
+  src: url(/fonts/reading/serif-sample.woff2) format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "PI-YUN Song";
+  src: url(/fonts/reading/serif-latin.woff2) format("woff2");
+  font-display: swap;
+  unicode-range: U+0020-024F, U+0400-04FF, U+2000-206F, U+20AC, U+2122, U+2190-2193;
+}
+
+@font-face {
+  font-family: "PI-YUN Song";
+  src: url(/fonts/reading/serif-ui.woff2) format("woff2");
+  font-display: swap;
+  unicode-range: U+3000-9FFF, U+FF01-FF5F;
+}
+
+@font-face {
+  font-family: "PI-YUN Song Text";
+  src: url(/fonts/reading/serif-text.woff2) format("woff2");
+  font-display: swap;
+  unicode-range: U+4E00-9FFF;
+}
+
+@font-face {
+  font-family: "PI-YUN Song Rare";
+  src: url(/fonts/reading/serif-rare.woff2) format("woff2");
+  font-display: swap;
+  unicode-range: U+4E00-9FFF;
+}
+
+@font-face {
+  font-family: "PI-YUN Kai Sample";
+  src: url(/fonts/reading/wenkai-sample.woff2) format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "PI-YUN Kai";
+  src: url(/fonts/reading/wenkai-latin.woff2) format("woff2");
+  font-display: swap;
+  unicode-range: U+0020-024F, U+0400-04FF, U+2000-206F, U+20AC, U+2122, U+2190-2193;
+}
+
+@font-face {
+  font-family: "PI-YUN Kai";
+  src: url(/fonts/reading/wenkai-ui.woff2) format("woff2");
+  font-display: swap;
+  unicode-range: U+3000-9FFF, U+FF01-FF5F;
+}
+
+@font-face {
+  font-family: "PI-YUN Kai Text";
+  src: url(/fonts/reading/wenkai-text.woff2) format("woff2");
+  font-display: swap;
+  unicode-range: U+4E00-9FFF;
+}
+
+@font-face {
+  font-family: "PI-YUN Kai Rare";
+  src: url(/fonts/reading/wenkai-rare.woff2) format("woff2");
+  font-display: swap;
+  unicode-range: U+4E00-9FFF;
+}
+
 /* Noto Sans Mono from @fontsource-variable/noto-sans-mono 5.3.0.
  * Copyright and OFL 1.1: public/fonts/noto-sans-mono/OFL.txt.
  * Keep these files local so development and release builds need no font downloads.

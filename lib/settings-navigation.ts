@@ -2,6 +2,9 @@ import { getBrowserStorage } from "./browser-storage";
 
 export const SETTINGS_SECTION_VALUES = [
   "general",
+  "typography",
+  "notifications",
+  "tools",
   "models",
   "skills",
   "agents",
@@ -10,7 +13,7 @@ export const SETTINGS_SECTION_VALUES = [
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTION_VALUES)[number];
-export type SettingsDetailSection = Exclude<SettingsSection, "general">;
+export type SettingsDetailSection = Exclude<SettingsSection, "general" | "typography" | "notifications" | "tools">;
 
 /** Where Settings › Models opens: a provider's sign-in or API-key pane, or the Add provider picker. */
 export type ModelsSettingsTarget =

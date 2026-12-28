@@ -56,6 +56,7 @@ import { useEnterSendMode } from "@/hooks/useEnterSendMode";
 import { useI18n } from "@/hooks/useI18n";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
+import { readingFontFamily } from "@/lib/font-preferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { ComposerModelControl } from "./ComposerModelControl";
 import type { ModelSelectorOption } from "./ModelSelector";
@@ -800,6 +801,17 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, []);
 
   useLayoutEffect(resizeTextarea, [value, fontSize, uiFontFamily, uiWeight, resizeTextarea]);
+
+  // A downloaded glyph set can change line breaks without changing the input's width.
+  useEffect(() => {
+    const web = readingFontFamily(uiFontFamily);
+    if (!web || !document.fonts) return;
+    const onLoaded = (event: FontFaceSetLoadEvent) => {
+      if (event.fontfaces.some((face) => face.family.includes(web))) resizeTextarea();
+    };
+    document.fonts.addEventListener("loadingdone", onLoaded);
+    return () => document.fonts.removeEventListener("loadingdone", onLoaded);
+  }, [uiFontFamily, resizeTextarea]);
 
   useEffect(() => {
     const ta = textareaRef.current;

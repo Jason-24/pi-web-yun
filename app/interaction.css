@@ -12,6 +12,9 @@
 
 /* Both directions share the same geometry and easing, including a quick reversal. */
 @media (min-width: 641px) {
+  .workspace-frame > .sidebar-container:not(.is-sidebar-toggling):not(.is-peeking) {
+    transition: none;
+  }
   .workspace-frame > .sidebar-container.is-sidebar-toggling:not(.is-peeking):not(.sidebar-resizing) {
     transition: width var(--ui-motion-panel) var(--ui-ease-out),
       min-width var(--ui-motion-panel) var(--ui-ease-out);
