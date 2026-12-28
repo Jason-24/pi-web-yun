@@ -82,7 +82,9 @@ export async function checkPanelSizes({ browser, base, project }) {
     }
     await page.locator(".new-session-hero").waitFor();
     await showSidebarFiles(page);
-    await page.getByTitle(`${project.replace(/\\/g, "/")}/preview.css`, { exact: true }).click();
+    // On reload the restored editor tab has the same title as the file row.
+    const files = page.locator("#session-sidebar-panel-files");
+    await files.getByTitle(`${project.replace(/\\/g, "/")}/preview.css`, { exact: true }).click();
     await page.locator("#file-panel.right-panel-open").waitFor();
     opened();
     await page.locator("a.session-tree-main").first().waitFor();
