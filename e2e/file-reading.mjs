@@ -81,48 +81,47 @@ try {
   await showSidebarFiles(page);
   const panel = page.locator("#file-panel");
   const tree = panel.locator("#workbench-file-tree");
-  const toggleDirectory = async () => {
-    const restore = panel.locator(".workbench-tree-restore");
-    if (await restore.isVisible()) await restore.click();
-    else {
-      const collapse = panel.locator(".workbench-tree-collapse");
-      await collapse.hover();
-      await collapse.click();
-    }
-  };
+  const directoryToggle = panel.locator(".file-panel-header .file-tree-toggle");
+  const toggleDirectory = () => directoryToggle.click();
   const openFile = async name => {
-    if (await panel.locator(".workbench-tree-restore").isVisible()) await toggleDirectory();
+    if (await directoryToggle.getAttribute("aria-expanded") === "false") await toggleDirectory();
     await tree.getByTitle(`${cwd}/${name}`, { exact: true }).click();
     await panel.locator(".file-viewer-content:visible").waitFor();
   };
   const opener = panel.getByRole("tab", { name: "打开文件", exact: true });
   await opener.waitFor();
   await openFile("reading.txt");
-  assert.equal(await panel.locator(".workbench-tree-restore").count(), 1, "a narrow first file leaves room for reading");
-  assert.equal(await panel.locator(".file-panel-header .file-tree-toggle").count(), 0, "the header has no duplicate directory toggle");
-  assert.equal(await panel.locator(".workbench-tree-restore-label").textContent(), "目录", "the edge tab visibly names the collapsed directory");
-  assert.ok((await panel.locator(".workbench-tree-restore-rail").boundingBox()).width <= 28, "the edge tab reserves only a narrow reading gutter");
-  await panel.locator(".workbench-tree-restore").focus();
-  await panel.screenshot({ path: resolve(artifacts, "directory-edge-tab-light.png") });
-  const edgePanel = await panel.boundingBox();
-  const edgeClip = { x: edgePanel.x, y: edgePanel.y, width: edgePanel.width, height: 125 };
-  await page.screenshot({ path: resolve(artifacts, "directory-edge-tab-detail.png"), clip: edgeClip });
+  assert.equal(await directoryToggle.getAttribute("aria-expanded"), "false", "a narrow first file leaves room for reading");
+  assert.equal(await directoryToggle.textContent(), "目录");
+  await page.waitForFunction(() => document.querySelector("#workbench-file-tree").offsetWidth === 0);
+  assert.equal(await panel.locator(".workbench-file-preview").evaluate(el => el.offsetWidth === el.parentElement.clientWidth), true, "a collapsed tree leaves no gutter");
+  await directoryToggle.focus();
+  const headerClip = await panel.locator(".file-panel-header").boundingBox();
+  await page.screenshot({ path: resolve(artifacts, "directory-header-light.png"), clip: headerClip });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-  await page.screenshot({ path: resolve(artifacts, "directory-edge-tab-dark.png"), clip: edgeClip });
+  await page.screenshot({ path: resolve(artifacts, "directory-header-dark.png"), clip: headerClip });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
-  await panel.locator(".workbench-tree-restore").press("Enter");
+  await directoryToggle.press("Enter");
   await page.waitForFunction(() => document.querySelector("#workbench-file-tree").getBoundingClientRect().width > 0);
-  assert.equal(await panel.locator(".workbench-tree-collapse").evaluate(el => el === document.activeElement), true, "keyboard expansion returns focus to the directory boundary");
+  assert.equal(await directoryToggle.evaluate(el => el === document.activeElement), true, "keyboard expansion keeps focus on the header toggle");
   await openFile("notes.md");
   assert.equal(await tree.getAttribute("inert"), null, "opening another file keeps the user's directory choice");
+  await panel.locator(".file-tab-add").click();
+  assert.equal(await directoryToggle.getAttribute("aria-expanded"), "false");
+  await panel.getByRole("tab", { name: "notes.md", exact: true }).click();
+  assert.equal(await directoryToggle.getAttribute("aria-expanded"), "true", "the launcher preserves the file's open directory");
   await toggleDirectory();
+  await panel.locator(".file-tab-add").click();
+  await toggleDirectory();
+  await panel.getByRole("tab", { name: "notes.md", exact: true }).click();
+  assert.equal(await directoryToggle.getAttribute("aria-expanded"), "false", "opening the launcher's tree leaves the file's directory collapsed");
   await panel.locator(".file-panel-expand-button").click();
   await page.reload({ waitUntil: "domcontentloaded" });
   await panel.locator(".markdown-file-preview").waitFor();
   assert.equal(await page.locator("#session-sidebar").evaluate(el => el.inert), false, "the visible sidebar still works after reload");
   assert.equal(await panel.getByRole("tab", { name: "notes.md", exact: true }).getAttribute("aria-selected"), "true");
   assert.equal(await panel.locator(".file-panel-expand-button").getAttribute("aria-pressed"), "true");
-  assert.equal(await panel.locator(".workbench-tree-restore").count(), 1, "reload restores a collapsed directory");
+  assert.equal(await directoryToggle.getAttribute("aria-expanded"), "false", "reload restores a collapsed directory");
   await panel.locator(".file-panel-expand-button").click();
   await toggleDirectory();
   await panel.getByRole("tab", { name: "reading.txt", exact: true }).getByRole("button").click();
@@ -158,12 +157,12 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem("pi-workbench-file-tree-width")), String(pickerTreeWidth));
   await page.reload({ waitUntil: "domcontentloaded" });
   await opener.waitFor();
-  await panel.locator(".workbench-tree-restore").waitFor();
+  await directoryToggle.waitFor();
   assert.equal(await tree.getAttribute("inert"), "", "reloading the picker preserves its collapsed tree");
-  await panel.locator(".workbench-tree-restore").click();
+  await toggleDirectory();
   await page.waitForFunction(width => Math.abs(document.querySelector("#workbench-file-tree").getBoundingClientRect().width - width) < 1, pickerTreeWidth);
   await dragTreeClosed(true);
-  assert.equal(await panel.locator(".workbench-tree-restore").count(), 0, "Cancelling a drag never collapses the directory");
+  assert.equal(await directoryToggle.getAttribute("aria-expanded"), "true", "Cancelling a drag never collapses the directory");
   await panel.locator(".workbench-tree-resizer").press("Enter");
   await page.waitForFunction(width => Math.abs(document.querySelector("#workbench-file-tree").getBoundingClientRect().width - width) < 1, pickerTreeWidth);
   const fileFilter = tree.getByRole("textbox", { name: "搜索文件", exact: true });
@@ -273,7 +272,7 @@ try {
   await dragTreeClosed();
   await page.waitForFunction(() => document.querySelector("#workbench-file-tree").getBoundingClientRect().width === 0);
   await assertFileFocused();
-  await panel.locator(".workbench-tree-restore").click();
+  await toggleDirectory();
   await tree.getByTitle(`${cwd}/notes.md`, { exact: true }).waitFor();
   await assertFileFocused();
   await toggleDirectory();
@@ -314,7 +313,7 @@ try {
   await toggleDirectory();
   await panel.locator(".file-panel-expand-button").click();
   await panel.locator(".file-panel-expand-button").click();
-  assert.equal(await panel.locator(".workbench-tree-restore").count(), 1, "restoring the split preserves a previously collapsed directory");
+  assert.equal(await directoryToggle.getAttribute("aria-expanded"), "false", "restoring the split preserves a previously collapsed directory");
   await panel.getByRole("button", { name: "关闭 reading.txt", exact: true }).click();
   await tree.getByTitle(`${cwd}/reading.txt`, { exact: true }).waitFor();
   assert.equal(await panel.locator(".workbench-file-empty").isVisible(), true, "closing the last file returns to the complete open-file picker");
@@ -422,10 +421,16 @@ try {
   await content.locator("span.token").first().waitFor();
   assert.equal(await panel.locator(".file-breadcrumb-current:visible").textContent(), "FileViewer.tsx");
   assert.equal(await panel.locator(".file-breadcrumb-parents:visible").textContent(), "pi-web-yuncomponents");
-  const tabNames = await panel.getByRole("tab").evaluateAll(tabs => tabs.map(tab => tab.getAttribute("aria-label")));
-  for (const name of tabNames) {
-    if (name !== "FileViewer.tsx") await panel.getByRole("tab", { name, exact: true }).getByRole("button").click();
-  }
+  const viewerTab = panel.getByRole("tab", { name: "FileViewer.tsx", exact: true });
+  await viewerTab.click({ button: "right" });
+  const tabMenu = page.getByRole("menu", { name: "FileViewer.tsx", exact: true });
+  await tabMenu.getByRole("menuitem", { name: "关闭全部标签页" }).waitFor();
+  const tabHeader = await resourceHeader.boundingBox();
+  await page.screenshot({ path: resolve(artifacts, "tab-actions-dark.png"), animations: "disabled",
+    clip: { x: tabHeader.x, y: tabHeader.y, width: tabHeader.width, height: 230 } });
+  await tabMenu.getByRole("menuitem", { name: "关闭其他标签页" }).click();
+  assert.equal(await panel.getByRole("tab").count(), 1);
+  assert.equal(await viewerTab.getAttribute("aria-selected"), "true");
   await panel.locator(".file-panel-expand-button").click();
   await tree.getByTitle(`${cwd}/components/FileViewer.tsx`, { exact: true }).waitFor();
   await page.waitForFunction(() => {

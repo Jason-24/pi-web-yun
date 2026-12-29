@@ -14,6 +14,7 @@ export function installIdleAgentStream(context) {
         const target = new URL(url, location.href);
         if (!/^\/api\/agent\/[^/]+\/events$/.test(target.pathname)) return new NativeEventSource(url, options);
         this.url = target.href;
+        window.idleAgentHolder = target.searchParams.get("holder");
         const send = data => this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(data) }));
         this.openTimer = setTimeout(() => {
           this.readyState = NativeEventSource.OPEN;

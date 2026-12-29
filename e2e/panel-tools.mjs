@@ -28,7 +28,7 @@ try {
     await context.route("**/api/**", async route => {
       const request = route.request(), url = new URL(request.url()), path = url.pathname;
       const reply = json => route.fulfill({ json });
-      if (request.method() !== "GET") writes.push({ path, body: request.postData() });
+      if (request.method() !== "GET") writes.push({ path, method: request.method(), body: request.postData() });
       if (path === "/api/models") return reply({ models: { "fixture/base": "Fixture" }, modelList: [{ provider: "fixture", id: "base", name: "Fixture" }], defaultModel: { provider: "fixture", modelId: "base" }, thinkingLevels: { "fixture:base": ["off"] } });
       if (path === "/api/sessions") return reply({ sessions: created ? [session, child] : [session], sessionListVersion: created ? 2 : 1, runningSessionIds: [], awaitingInputSessionIds: [] });
       if (path === "/api/sessions/ui-state") return reply({ state: { version: 1, revision: 1, sessions: {}, projects: {}, projectOrder: [cwd] } });
@@ -68,7 +68,8 @@ try {
         if (type === "watch") return route.fulfill({ contentType: "text/event-stream", body: "" });
         if (type === "list") return reply({ entries: ["doc.txt", "change.ts"].map(name => ({ name, isDir: false, size: 17 })) });
         if (type === "meta") return reply({ size: 17, mtimeMs: 1 });
-        if (type === "read") return reply({ content: "fixture file body", language: "text", size: 17, nextOffset: 17, truncated: false });
+        if (type === "read") return reply({ content: "fixture file body", language: "text", size: 17, nextOffset: 17, truncated: false,
+          edit: { editable: true, sha256: "a".repeat(64) } });
       }
       if (path === "/api/cwd/validate") return reply({ valid: true, cwd, projectRoot: cwd, projectKey: cwd });
       if (path === "/api/home") return reply({ home: "C:/Users/test" });
@@ -92,15 +93,63 @@ try {
       const menu = await openTabs();
       await menu.getByRole("menuitemradio", { name: label, exact: true }).click();
     };
+    const confirmAction = async (button, accept) => {
+      const confirmation = page.waitForEvent("dialog").then(async dialog => {
+        assert.equal(dialog.type(), "confirm");
+        if (accept) await dialog.accept();
+        else await dialog.dismiss();
+        return dialog.message();
+      });
+      await button.click();
+      return confirmation;
+    };
     try {
       await page.goto(`${base}/?session=${id}`, { waitUntil: "domcontentloaded", timeout: 120000 });
       await mainInput.fill("Main draft stays here");
+      const header = page.locator(".workspace-chat-header");
+      if (width > 640) {
+        const title = await header.getByText(session.name, { exact: true }).boundingBox();
+        const generate = await header.locator(".workspace-title-action").boundingBox();
+        const gap = generate.x - (title.x + title.width);
+        assert.ok(gap >= 0 && gap <= 14, "the title action stays beside a short title");
+        const icons = await header.locator(".workspace-title-action svg, .workspace-header-actions > button > svg")
+          .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
+        assert.deepEqual(icons, [18, 18, 18, 18], "button padding never squeezes the header icons");
+      }
       await page.locator(".panel-tab-switcher").first().click();
       await panel.locator(".panel-tool-launcher").waitFor();
+      assert.equal(await panel.locator(".file-tab-add").count(), 0, "the launcher does not offer another copy of itself");
+      const directory = panel.locator(".file-panel-header .file-tree-toggle");
+      const tree = panel.locator("#workbench-file-tree");
+      if (width >= 1200) {
+        assert.equal(await directory.getAttribute("aria-expanded"), "false");
+        assert.equal(await tree.evaluate(el => el.inert && el.offsetWidth === 0), true, "the launcher starts without a directory gutter");
+        assert.equal((await panel.getByRole("tab", { selected: true }).boundingBox()).height, 36);
+        assert.equal(await panel.locator(".panel-tool-grid button").evaluateAll(buttons =>
+          buttons.every(button => button.scrollWidth <= button.clientWidth && button.getBoundingClientRect().height >= 52)), true);
+      } else assert.equal(await directory.count(), 0);
       assert.equal(writes.some(w => w.path.endsWith("/fork") || w.path === "/api/terminal"), false);
       await page.screenshot({ path: resolve(artifacts, `launcher-${theme}-${width}.png`), animations: "disabled" });
+      if (width >= 1200) {
+        const position = await directory.boundingBox();
+        await directory.click();
+        await tree.getByTitle(`${cwd}/doc.txt`, { exact: true }).waitFor();
+        assert.equal(await directory.getAttribute("aria-expanded"), "true");
+        assert.deepEqual(await directory.boundingBox(), position, "one fixed control opens and closes the directory");
+        assert.equal(await panel.getByRole("tab").count(), 1, "revealing the directory keeps the launcher active");
+        await panel.locator(".file-panel-close-button").click();
+        await page.locator(".panel-tab-switcher").first().click();
+        await panel.locator(".panel-tool-launcher").waitFor();
+        assert.equal(await directory.getAttribute("aria-expanded"), "false", "opening the launcher again starts collapsed");
+      }
       await tool("Files").click();
       await panel.getByRole("tab", { name: "Open file", exact: true }).waitFor();
+      assert.equal(await panel.locator("#file-search-input").evaluate(el => el === document.activeElement), false);
+      if (width >= 1200) {
+        await panel.locator(".workbench-file-empty button").click();
+        await page.waitForFunction(() => document.activeElement?.id === "file-search-input");
+      }
+      if (width > 640) assert.ok(await header.locator(".panel-tab-count").isVisible(), "the switcher shows the tab count in split view");
       await panel.locator("#workbench-file-tree").getByTitle(`${cwd}/doc.txt`, { exact: true }).click();
       await panel.getByText("fixture file body", { exact: true }).waitFor();
       let menu = await openTabs();
@@ -119,6 +168,7 @@ try {
       await page.locator(".panel-tab-switcher").first().click();
       await tool("Files").click();
       await newTab();
+      if (width >= 1200) assert.equal(await directory.getAttribute("aria-expanded"), "false", "a new tab starts collapsed even beside an open Files tab");
       failFork = true;
       await tool("Side chat").click();
       await panel.getByRole("alert").filter({ hasText: "fixture fork refused" }).waitFor();
@@ -153,12 +203,17 @@ try {
       await panel.locator(".panel-change-row").click();
       await panel.getByRole("tab", { name: "change.ts", exact: true }).waitFor();
       await newTab();
+      // The tab is visible before the lazy terminal panel sends its creation request.
+      const terminalCreated = page.waitForResponse(response => new URL(response.url()).pathname === "/api/terminal"
+        && response.request().method() === "POST");
       await tool("Terminal").click();
       await panel.getByRole("tab", { selected: true }).filter({ hasText: "panel-tools" }).waitFor();
+      await terminalCreated;
       const terminalCreates = writes.filter(w => w.path === "/api/terminal");
       assert.equal(new Set(terminalCreates.map(w => JSON.parse(w.body).id)).size, 1);
       await page.keyboard.press("Control+p");
       await panel.getByRole("tab", { name: "Open file", exact: true, selected: true }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === "file-search-input");
       await page.keyboard.press("Control+Shift+G");
       await panel.locator(".panel-changes").waitFor();
       await page.keyboard.press("Control+`");
@@ -166,6 +221,11 @@ try {
       assert.equal(writes.filter(w => w.path === "/api/terminal").length, terminalCreates.length, "terminal shortcut reuses the existing terminal");
       menu = await openTabs();
       const activeTerminalLabel = await panel.getByRole("tab", { selected: true }).getAttribute("aria-label");
+      const beforeCancel = await panel.getByRole("tab").count();
+      assert.match(await confirmAction(menu.getByRole("menuitem", { name: "Close all tabs", exact: true }), false), /terminate.*terminal/i);
+      assert.equal(await panel.getByRole("tab").count(), beforeCancel, "cancelling leaves every tab open");
+      assert.equal(writes.some(write => write.method === "DELETE"), false);
+      menu = await openTabs();
       if (width > 640) await menu.getByRole("menuitemradio", { name: "change.ts", exact: true }).hover();
       await menu.getByRole("menuitem", { name: "Close change.ts", exact: true }).click();
       await menu.getByRole("menuitemradio", { name: "change.ts", exact: true }).waitFor({ state: "detached" });
@@ -182,7 +242,60 @@ try {
       assert.equal(await menu.getByRole("menuitemradio", { checked: true }).count(), 1, "terminating the active terminal selects a remaining tab");
       await page.keyboard.press("Escape");
       assert.equal(commands.some(c => c.type === "abort"), false);
-      await panel.locator(".file-panel-close-button").click();
+      await page.keyboard.press("Control+p");
+      await tree.getByTitle(`${cwd}/change.ts`, { exact: true }).click();
+      const otherFile = panel.getByRole("tab", { name: "change.ts", exact: true });
+      await otherFile.waitFor();
+      await page.keyboard.press("Control+p");
+      await tree.getByTitle(`${cwd}/doc.txt`, { exact: true }).click();
+      const doc = panel.getByRole("tab", { name: "doc.txt", exact: true });
+      await panel.getByRole("button", { name: "Edit", exact: true }).click();
+      const editor = panel.locator(".file-text-editor:visible");
+      await editor.fill("Unsaved document");
+      if (width > 640) {
+        await otherFile.click({ button: "right" });
+        const actions = page.getByRole("menu", { name: "change.ts", exact: true });
+        await actions.waitFor();
+        await page.screenshot({ path: resolve(artifacts, `tab-actions-${theme}-${width}.png`), animations: "disabled" });
+        assert.equal(await doc.getAttribute("aria-selected"), "true", "opening a context menu does not switch tabs");
+        const count = await panel.getByRole("tab").count();
+        assert.match(await confirmAction(actions.getByRole("menuitem", { name: "Close other tabs" }), false), /doc\.txt/);
+        assert.equal(await panel.getByRole("tab").count(), count);
+        assert.equal(await editor.inputValue(), "Unsaved document");
+        await otherFile.press("Shift+F10");
+        await confirmAction(actions.getByRole("menuitem", { name: "Close other tabs" }), true);
+        assert.equal(await otherFile.getAttribute("aria-selected"), "true", "keeps the targeted tab even when it was inactive");
+      } else {
+        menu = await openTabs();
+        await menu.getByRole("menuitem", { name: "Close other tabs" }).click();
+        assert.equal(await editor.inputValue(), "Unsaved document", "the current edit survives closing the other tabs");
+      }
+      assert.equal(await panel.getByRole("tab").count(), 1);
+      menu = await openTabs();
+      assert.equal(await menu.getByRole("menuitem", { name: "Close other tabs" }).isDisabled(), true);
+      const mixed = theme === "dark" || width === 390;
+      if (mixed) {
+        await page.keyboard.press("Escape");
+        const createdAgain = page.waitForResponse(response => new URL(response.url()).pathname === "/api/terminal"
+          && response.request().method() === "POST");
+        await page.keyboard.press("Control+`");
+        await createdAgain;
+        menu = await openTabs();
+      }
+      const closeAll = menu.getByRole("menuitem", { name: "Close all tabs", exact: true });
+      if (mixed || width <= 640) {
+        const terminatedAgain = mixed && page.waitForResponse(response => new URL(response.url()).pathname.startsWith("/api/terminal/")
+          && response.request().method() === "DELETE");
+        const message = await confirmAction(closeAll, true);
+        if (width <= 640) assert.match(message, /doc\.txt/);
+        if (mixed) {
+          assert.match(message, /terminate.*terminal/i);
+          await terminatedAgain;
+        }
+      } else await closeAll.click();
+      await panel.locator(".file-panel-header").waitFor({ state: "hidden" });
+      await page.locator(".panel-tab-count").first().waitFor({ state: "detached" });
+      assert.equal(writes.some(write => write.path.startsWith("/api/files/")), false, "closing tabs does not modify files");
       assert.equal(await mainInput.inputValue(), "Main draft stays here");
       await page.goto(`${base}/?session=${childId}`, { waitUntil: "domcontentloaded", timeout: 120000 });
       const backToMain = page.getByRole("button", { name: "Back to main chat" });
@@ -193,7 +306,7 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       assert.deepEqual(errors, []);
       assert.equal(writes.filter(w => w.path.endsWith("/fork")).length, 2);
-      console.log(`PASS panel tools ${theme} ${width}px: /side invocation, refusal/retry and shared pending guard, drafts, isolated send, files, terminal and shortcuts`);
+      console.log(`PASS panel tools ${theme} ${width}px: /side invocation, refusal/retry and shared pending guard, drafts, isolated send, files, terminal, shortcuts and bulk tab close`);
     } catch (error) {
       await page.screenshot({ path: resolve(artifacts, `failure-${theme}-${width}.png`) });
       throw error;

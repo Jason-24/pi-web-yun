@@ -9,7 +9,7 @@ import { useSurfaceTransition } from "@/hooks/useSurfaceTransition";
 import { useSidebarMotion } from "@/hooks/useSidebarMotion";
 import { OpenSessionContext } from "./open-session-context";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
-import { ComposeIcon, SidebarToggleIcon } from "./SidebarIcons";
+import { ComposeIcon, FolderIcon, SidebarToggleIcon } from "./SidebarIcons";
 import { useSidebarPeek } from "@/hooks/useSidebarPeek";
 import { ChatWindow } from "./ChatWindow";
 import { ContextUsageIndicator } from "./ContextUsageIndicator";
@@ -42,7 +42,7 @@ import { SessionInfoPanel, type SessionCopyField } from "./SessionInfoPanel";
 import { AgentsButton, ProjectTrustWarningButton } from "./TopBarButtons";
 import { DebugPanelBoundary } from "./DebugPanelBoundary";
 import { SessionOverview } from "./SessionOverview";
-import { PanelChanges, PanelTabSwitcher, PanelToolLauncher } from "./PanelTools";
+import { PanelChanges, PanelFileEmpty, PanelTabSwitcher, PanelToolLauncher } from "./PanelTools";
 import { PANEL_CHANGES_ID, PANEL_FILES_ID, PANEL_LAUNCHER_ID, isFileWorkspaceTab, panelToolShortcut, workspaceShortcut, type PanelTool } from "@/lib/panel-tools";
 import { SessionChatPanel } from "./SessionChatPanel";
 import { SessionExportButton } from "./SessionExportButton";
@@ -413,6 +413,8 @@ export function AppShell() {
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>(null);
   const filePickerActive = activeFileTabId === PANEL_FILES_ID;
+  const panelLauncherActive = !activeFileTabId || activeFileTabId === PANEL_LAUNCHER_ID;
+  const desktopLauncherActive = isWorkbenchDesktop && panelLauncherActive && rightPanelOpen;
   const fileWorkspaceOpen = rightPanelOpen;
   const inlineSettingsActions = desktopSettings && !fileWorkspaceOpen;
   const [rightPanelExpanded, setRightPanelExpanded] = useState(false);
@@ -422,9 +424,10 @@ export function AppShell() {
   const expandedConversationVisible = rightPanelReadingExpanded && expandedPane === "conversation";
   const canFocusWorkspace = isWorkbenchDesktop && fileWorkspaceOpen;
   const [fileTreeCollapsed, setFileTreeCollapsed] = useState(false);
-  const fileTreeHidden = isWorkbenchDesktop && fileTreeCollapsed;
-  const fileTreeCollapseRef = useRef<HTMLButtonElement>(null);
-  const fileTreeRestoreRef = useRef<HTMLButtonElement>(null);
+  // Opening the transient launcher must not change the saved reading layout.
+  const [launcherTreeOpen, setLauncherTreeOpen] = useState(false);
+  const fileTreeHidden = isWorkbenchDesktop && (panelLauncherActive ? !launcherTreeOpen : fileTreeCollapsed);
+  const fileTreeToggleRef = useRef<HTMLButtonElement>(null);
   const restoringPickerRef = useRef(false);
   useEffect(() => {
     // Choosing Files reveals the tree. Reloading an existing Files tab
@@ -433,16 +436,10 @@ export function AppShell() {
     if (!restoringPickerRef.current) setFileTreeCollapsed(false);
     restoringPickerRef.current = false;
   }, [filePickerActive]);
-  const toggleFileTree = useCallback(() => {
-    setExpandedPane("file");
-    setFileTreeCollapsed(fileTreeHidden ? false : true);
-    requestAnimationFrame(() => {
-      const target = fileTreeHidden
-        ? fileTreeCollapseRef.current ?? document.querySelector<HTMLElement>("#file-panel .workbench-tree-resizer")
-        : fileTreeRestoreRef.current;
-      if (!target?.closest("[inert]")) target?.focus({ preventScroll: true });
-    });
-  }, [fileTreeHidden]);
+  const setDirectoryVisible = useCallback((visible: boolean) => {
+    if (panelLauncherActive) setLauncherTreeOpen(visible);
+    else setFileTreeCollapsed(!visible);
+  }, [panelLauncherActive]);
   useEffect(() => {
     if (!fileWorkspaceOpen || !isWorkbenchDesktop) setRightPanelExpanded(false);
   }, [fileWorkspaceOpen, isWorkbenchDesktop]);
@@ -519,9 +516,9 @@ export function AppShell() {
     persistClamp: false,
     collapseAt: 120,
     onCollapse: useCallback(() => {
-      setFileTreeCollapsed(true);
-      requestAnimationFrame(() => fileTreeRestoreRef.current?.focus({ preventScroll: true }));
-    }, []),
+      setDirectoryVisible(false);
+      fileTreeToggleRef.current?.focus({ preventScroll: true });
+    }, [setDirectoryVisible]),
     storageKey: "pi-workbench-file-tree-width",
     widthRef: fileTreeWidthRef,
   });
@@ -1649,7 +1646,7 @@ export function AppShell() {
     setExpandedPane("file");
     // When a first file replaces the chooser, avoid leaving a sliver of text
     // beside the directory. An explicit later directory choice is preserved.
-    if (filePickerActive && !rightPanelReadingExpanded &&
+    if ((filePickerActive || (desktopLauncherActive && launcherTreeOpen)) && !rightPanelReadingExpanded &&
         shouldCollapseFileTreeForReading(rightPanelWidthRef.current, fileTreeWidthRef.current)) {
       setFileTreeCollapsed(true);
     }
@@ -1673,7 +1670,7 @@ export function AppShell() {
     setRightPanelOpen(true);
     // On mobile the file panel is full-screen; close the drawer so it shows.
     if (isMobile) setSidebarOpen(false);
-  }, [filePickerActive, isMobile, rightPanelReadingExpanded]);
+  }, [filePickerActive, desktopLauncherActive, launcherTreeOpen, isMobile, rightPanelReadingExpanded]);
 
   // The explorer moved, renamed or deleted an entry: open tabs of it (or of
   // anything below a folder) follow it or close, parked workspaces included.
@@ -1850,7 +1847,7 @@ export function AppShell() {
     const next = panelTabAfterClosing(panelStripIds, [tab.id], replacement?.id);
     setTerminalTabs((tabs) => tabs.flatMap((item) => item.id !== tab.id ? [item] : replacement ? [replacement] : []));
     setActiveFileTabId((current) => current !== tab.id ? current : next);
-    if (!next) setRightPanelOpen(false);
+    if (!next && activeFileTabId !== PANEL_LAUNCHER_ID) setRightPanelOpen(false);
   };
 
   // A long-lived UI opening shows its tab at once, as pi's TUI shows the component (a phone
@@ -1882,38 +1879,49 @@ export function AppShell() {
     // The strip no longer has the closed UIs' tabs.
     const next = panelTabAfterClosing(panelStripIds, closed);
     setActiveFileTabId((current) => current && closed.includes(current) ? next : current);
-    if (!next) setRightPanelOpen(false);
-  }, [longLivedTabIds, isMobile, panelStripIds]);
+    if (!next && activeFileTabId !== PANEL_LAUNCHER_ID) setRightPanelOpen(false);
+  }, [activeFileTabId, longLivedTabIds, isMobile, panelStripIds]);
 
-  const handleCloseFileTab = useCallback((tabId: string) => {
-    // A long-lived UI closes itself: its card is cancelled, or its TUI gets Esc, and its tab
-    // goes once the UI is gone.
-    if (tabId.startsWith(LONG_LIVED_UI_TAB_PREFIX)) {
-      longLivedUiFeed?.close(tabId.slice(LONG_LIVED_UI_TAB_PREFIX.length));
-      return;
+  const closePanelTabs = useCallback((action: { tabId: string } | { keepId: string | null }) => {
+    const bulk = "keepId" in action;
+    const ids = bulk ? panelStripIds.filter(id => id !== action.keepId) : [action.tabId];
+    const closing = new Set(ids);
+    const files = fileTabs.filter(tab => closing.has(tab.id));
+    const terminals = terminalTabs.filter(tab => closing.has(tab.id) && !tab.closing);
+    const extensions = ids.filter(id => id.startsWith(LONG_LIVED_UI_TAB_PREFIX));
+
+    // Collect every warning before ending any edit or sending any close request.
+    const dirty = files.filter(tab => tab.filePath && hasUnsavedFileDraft(tab.filePath));
+    const warnings: string[] = [];
+    if (dirty.length) warnings.push(translate("files.discardEdit", {
+      file: dirty.length === 1 ? dirty[0].label : dirty.map(tab => tab.filePath).join(", "),
+    }));
+    if (bulk && terminals.length) warnings.push(translate("panel.confirmCloseTerminals", { count: terminals.length }));
+    if (bulk && extensions.length) warnings.push(translate("panel.confirmCloseExtensions", { count: extensions.length }));
+    if (warnings.length && !window.confirm(warnings.join("\n\n"))) return;
+
+    for (const tab of files) if (tab.filePath) endFileDraft(tab.filePath);
+    if (files.length) setFileTabs(tabs => tabs.filter(tab => !closing.has(tab.id)));
+    if (ids.some(id => id.startsWith("agent:"))) {
+      setAgentTabs(tabs => tabs.filter(tab => !closing.has(`agent:${tab.sessionId}`)));
     }
-    if (terminalTabs.some((tab) => tab.id === tabId)) {
-      setTerminalTabs((tabs) => tabs.map((tab) => tab.id === tabId && !tab.closing ? { ...tab, closing: "close" } : tab));
-      return;
+    // Terminals and extension panels remove their own tabs when closing completes.
+    if (terminals.length) setTerminalTabs(tabs => tabs.map(tab =>
+      closing.has(tab.id) && !tab.closing ? { ...tab, closing: "close" } : tab));
+    for (const id of extensions) longLivedUiFeed?.close(id.slice(LONG_LIVED_UI_TAB_PREFIX.length));
+
+    if (bulk) {
+      setActiveFileTabId(action.keepId);
+      if (action.keepId) setExpandedPane("file");
+      else handleRightPanelClose();
+    } else if (!extensions.length && !terminalTabs.some(tab => tab.id === action.tabId)) {
+      const next = panelTabAfterClosing(panelStripIds, ids);
+      setActiveFileTabId(current => current === action.tabId ? next : current);
+      if (!next) setRightPanelOpen(false);
     }
-    // A file with unsaved edits asks first; closing its tab ends the edit.
-    const fileTab = tabId.startsWith("file:") ? fileTabs.find((tab) => tab.id === tabId) : undefined;
-    if (fileTab?.filePath) {
-      if (
-        hasUnsavedFileDraft(fileTab.filePath)
-        && !window.confirm(translate("files.discardEdit", { file: fileTab.label }))
-      ) return;
-      endFileDraft(fileTab.filePath);
-    }
-    const next = panelTabAfterClosing(panelStripIds, [tabId]);
-    if (tabId.startsWith("agent:")) {
-      setAgentTabs((tabs) => tabs.filter((tab) => `agent:${tab.sessionId}` !== tabId));
-    } else {
-      setFileTabs((tabs) => tabs.filter((tab) => tab.id !== tabId));
-    }
-    setActiveFileTabId((cur) => (cur === tabId ? next : cur));
-    if (!next) setRightPanelOpen(false);
-  }, [terminalTabs, longLivedUiFeed, panelStripIds, fileTabs, translate]);
+  }, [terminalTabs, longLivedUiFeed, panelStripIds, fileTabs, translate, handleRightPanelClose]);
+  const handleCloseFileTab = useCallback((tabId: string) => closePanelTabs({ tabId }), [closePanelTabs]);
+  const handleCloseTabs = (keepId: string | null) => closePanelTabs({ keepId });
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
@@ -2217,8 +2225,7 @@ export function AppShell() {
   const activeFileTab = fileTabs.find((tab) => tab.id === activeFileTabId) ?? null;
   const subagentListFamily = activeFileTab?.kind === "subagents"
     ? getSessionFamily(sessionsWithSelection, activeFileTab.sourceSessionId) : null;
-  const panelLauncherActive = !activeFileTabId || activeFileTabId === PANEL_LAUNCHER_ID;
-  const fileTreeApplicable = filePickerActive || activeFileTab?.kind === "changes" || Boolean(activeFileTab?.filePath);
+  const fileTreeApplicable = desktopLauncherActive || filePickerActive || activeFileTab?.kind === "changes" || Boolean(activeFileTab?.filePath);
   const effectiveFileTreeHidden = fileTreeHidden || !fileTreeApplicable;
   // Subagent work tabs: like files, only the active one is mounted.
   const activeAgentTab = agentTabs.find((tab) => `agent:${tab.sessionId}` === activeFileTabId) ?? null;
@@ -2227,6 +2234,7 @@ export function AppShell() {
   const windowTitle = activeCwdName ? `${activeCwdName} - PI-YUN` : "PI-YUN";
 
   const openPanelLauncher = useCallback(() => {
+    setLauncherTreeOpen(false);
     setExpandedPane("file"); setActiveFileTabId(PANEL_LAUNCHER_ID); setRightPanelOpen(true);
     if (isMobile) { setSidebarOpen(false); setMobileToolbarMoreOpen(false); }
   }, [isMobile]);
@@ -2243,6 +2251,15 @@ export function AppShell() {
     setFileTreeCollapsed(false);
     selectPanelTab(PANEL_FILES_ID);
   }, [selectPanelTab, translate]);
+  const openFileSearch = useCallback(() => {
+    handleRevealFiles();
+    // Let the existing explorer move into the panel and leave its inert state.
+    requestAnimationFrame(() => {
+      const input = fileExplorerDock?.querySelector<HTMLInputElement>("#file-search-input");
+      input?.focus({ preventScroll: true });
+      input?.select();
+    });
+  }, [fileExplorerDock, handleRevealFiles]);
   const openPanelTool = useCallback((tool: PanelTool): void | Promise<string | null> => {
     const cwd = selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd;
     if (!cwd) return;
@@ -2259,13 +2276,12 @@ export function AppShell() {
       return input.openSideChat().then(result => result.handled ? result.error ?? null : translate("panel.openFailed"));
     }
     if (tool === "terminal") { handleOpenTerminal(cwd); return; }
-    const id = tool === "files" ? PANEL_FILES_ID : PANEL_CHANGES_ID;
-    setFileTabs(tabs => tabs.some(tab => tab.id === id) ? tabs : [...tabs, {
-      id, label: translate(tool === "files" ? "workbench.openFile" : "panel.changes"), filePath: "", kind: tool,
+    if (tool === "files") { handleRevealFiles(); return; }
+    setFileTabs(tabs => tabs.some(tab => tab.id === PANEL_CHANGES_ID) ? tabs : [...tabs, {
+      id: PANEL_CHANGES_ID, label: translate("panel.changes"), filePath: "", kind: tool,
     }]);
-    if (tool === "files") setFileTreeCollapsed(false);
-    selectPanelTab(id);
-  }, [selectedSession, effectiveNewSessionCwd, activeCwd, homeOpen, isMobile, handleOpenTerminal, selectPanelTab, translate]);
+    selectPanelTab(PANEL_CHANGES_ID);
+  }, [selectedSession, effectiveNewSessionCwd, activeCwd, homeOpen, isMobile, handleOpenTerminal, handleRevealFiles, selectPanelTab, translate]);
 
   useEffect(() => {
     const keyDown = (event: KeyboardEvent) => {
@@ -2301,13 +2317,14 @@ export function AppShell() {
       }
       if (!tool || !(selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd) || (tool === "side" && sideToolDisabled)) return;
       event.preventDefault();
-      void openPanelTool(tool);
+      if (tool === "files") openFileSearch();
+      else void openPanelTool(tool);
     };
     // Run before xterm's input handler so its Ctrl+P / Ctrl+` do not consume
     // workspace shortcuts. Open menus and dialogs keep their own keys.
     window.addEventListener("keydown", keyDown, true);
     return () => window.removeEventListener("keydown", keyDown, true);
-  }, [desktopSettings, dismissSidebarPeek, handleSidebarToggle, isMobile, openPanelTool, selectedSession?.cwd, effectiveNewSessionCwd, activeCwd, sideToolDisabled]);
+  }, [desktopSettings, dismissSidebarPeek, handleSidebarToggle, isMobile, openFileSearch, openPanelTool, selectedSession?.cwd, effectiveNewSessionCwd, activeCwd, sideToolDisabled]);
 
   useEffect(() => {
     const syncWindowTitle = () => {
@@ -2321,6 +2338,13 @@ export function AppShell() {
   }, [windowTitle]);
 
   const currentView: WorkspaceView = settingsSection ? "settings" : activeTopPanel ?? (homeOpen ? "home" : "chat");
+  // Debug owns the live status and session title. Keep project context in the outer bar.
+  const workspaceLocation = currentView === "debug" ? activeCwdName ?? translate("navigation.chat") : translate(WORKSPACE_VIEW_LABELS[currentView]);
+  const workspaceBackButton = (
+    <button type="button" className="workspace-page-back" onClick={() => setActiveTopPanel(null)}>
+      {translate(homeOpen ? "navigation.backHome" : "navigation.backChat")}
+    </button>
+  );
   const openArchiveWorkspace = useCallback((projectKey?: string) => {
     setExpandedPane("conversation");
     dismissSidebarPeek();
@@ -2831,26 +2855,19 @@ export function AppShell() {
         title={translate("debug.title")}
         aria-label={translate("debug.title")}
         aria-pressed={open}
-        style={{
-          marginLeft: mobile ? 0 : "auto",
+        style={mobile ? {
           display: "flex", alignItems: "center", justifyContent: "center",
           width: TOP_BAR_ICON_BUTTON_SIZE, height: "100%", padding: 0,
           background: open ? "var(--bg-selected)" : "none",
           border: "none",
           borderTop: open ? "2px solid var(--accent)" : "2px solid transparent",
-          ...(mobile ? { borderRight: "1px solid var(--border)" } : { borderLeft: "1px solid var(--border)" }),
-          color: open ? "var(--text)" : "var(--text-muted)",
+          borderRight: "1px solid var(--border)",
+          color: open ? "var(--accent)" : "var(--text-dim)",
           cursor: "pointer", flexShrink: 0,
-        }}
-        onMouseEnter={(event) => {
-          event.currentTarget.style.color = "var(--text)";
-        }}
-        onMouseLeave={(event) => {
-          event.currentTarget.style.color = open ? "var(--text)" : "var(--text-muted)";
-        }}
+        } : undefined}
         data-mobile-toolbar-action={mobile ? "debug" : undefined}
       >
-        <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: open ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M8 2l1.9 1.9M16 2l-1.9 1.9M9 7.1v-1a3 3 0 0 1 6 0v1" />
           <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6zM12 20v-9" />
           <path d="M6.5 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M21 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4" />
@@ -2916,7 +2933,7 @@ export function AppShell() {
   const renderMainFileToggle = (mobile: boolean) => {
     const covered = mobile && isNarrowMobile && mobileToolbarMoreOpen;
     return <PanelTabSwitcher tabs={panelTabs} activeId={activeFileTabId} mobile={mobile} covered={covered}
-      onSelect={selectPanelTab} onNew={openPanelLauncher} onClose={handleCloseFileTab} />;
+      onSelect={selectPanelTab} onNew={openPanelLauncher} onClose={handleCloseFileTab} onCloseTabs={handleCloseTabs} />;
   };
 
   // On a phone the minimap opens a full-screen list, next to the file panel toggle.
@@ -3091,21 +3108,23 @@ export function AppShell() {
             aria-controls="workspace-conversation-content"
             aria-pressed={canFocusWorkspace ? expandedConversationVisible : undefined}
             onClick={() => { setRightPanelExpanded(true); setExpandedPane("conversation"); }}>
-            <span>{translate(WORKSPACE_VIEW_LABELS[currentView])}</span>
-            {selectedSession && currentView !== "home" && <strong dir="auto" title={sessionRowTitle(selectedSession)}>{sessionRowTitle(selectedSession)}</strong>}
+            <span>{workspaceLocation}</span>
+            {currentView !== "debug" && selectedSession && currentView !== "home" && <strong dir="auto" title={sessionRowTitle(selectedSession)}>{sessionRowTitle(selectedSession)}</strong>}
             {!selectedSession && currentView === "chat" && <strong>{translate("navigation.chat")}</strong>}
+          </button>}
+          {!isMobile && currentView === "chat" && selectedSession && <button type="button" className="workspace-title-action"
+            onClick={() => void handleAutoName()} disabled={selectedSession.transient || autoNameStatus.kind === "naming" || !((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0)}
+            title={autoNameStatus.kind === "error" ? autoNameStatus.message : translate("title.generateSession")}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10.5 4.5c1.2 5.9 2.6 7.3 8.5 8.5-5.9 1.2-7.3 2.6-8.5 8.5C9.3 15.6 7.9 14.2 2 13c5.9-1.2 7.3-2.6 8.5-8.5ZM19 2v5m-2.5-2.5h5" />
+            </svg>
+            <span>{translate(autoNameStatus.kind === "naming" ? "title.generating" : autoNameStatus.kind === "success" ? "title.updated" : autoNameStatus.kind === "error" ? "title.failed" : "title.generate")}</span>
           </button>}
           {currentView === "chat" && selectedSession?.relation?.kind === "side" && activeSessionFamily && <button type="button"
             className="workspace-return-session workspace-return-main" onClick={() => handleSelectSession(activeSessionFamily.root)}
             title={translate("sideChat.backToMain")} aria-label={translate("sideChat.backToMain")}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m10 6-6 6 6 6M4 12h16" /></svg>
             <span>{translate("sideChat.backToMain")}</span>
-          </button>}
-          {!isMobile && currentView === "chat" && selectedSession && <button type="button" className="workspace-title-action"
-            onClick={() => void handleAutoName()} disabled={selectedSession.transient || autoNameStatus.kind === "naming" || !((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0)}
-            title={autoNameStatus.kind === "error" ? autoNameStatus.message : translate("title.generateSession")}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4ZM20 2v4m-2-2h4" /></svg>
-            <span>{translate(autoNameStatus.kind === "naming" ? "title.generating" : autoNameStatus.kind === "success" ? "title.updated" : autoNameStatus.kind === "error" ? "title.failed" : "title.generate")}</span>
           </button>}
           {isMobile && (
             <div
@@ -3120,7 +3139,7 @@ export function AppShell() {
                 height: "100%",
               }}
             >
-              {currentView !== "chat" && <span className="workspace-mobile-location">{translate(WORKSPACE_VIEW_LABELS[currentView])}</span>}
+              {currentView !== "chat" && <span className="workspace-mobile-location"><span>{workspaceLocation}</span></span>}
               {isNarrowMobile && currentView === "chat" && renderAgentsButton(true)}
               {isNarrowMobile && currentView === "chat" && (
                 <button
@@ -3193,13 +3212,13 @@ export function AppShell() {
           {!isMobile && (
             <>
               {renderProjectTrustWarning(false)}
-              {currentView === "chat" && renderDebugButton(false)}
-              {(currentView === "chat" || selectedSession) && renderSessionOverview(false)}
+              <div className="workspace-header-actions">
+                {currentView === "chat" && renderDebugButton(false)}
+                {(currentView === "chat" || selectedSession) && renderSessionOverview(false)}
+                {renderMainFileToggle(false)}
+              </div>
             </>
           )}
-          {!isMobile && renderMainFileToggle(false)}
-
-
         </div>
         {isMobile && renderProjectTrustWarning(true)}
         </div>}
@@ -3252,7 +3271,7 @@ export function AppShell() {
             id={activeTopPanel === "session" ? "workspace-usage-page" : undefined}
             data-theme={activeTopPanel === "history" ? "dark" : undefined}
             data-workspace-page={activeTopPanel} aria-label={translate(activeTopPanel === "agents" ? "collaboration.title" : WORKSPACE_VIEW_LABELS[activeTopPanel])}>
-            <header className="workspace-page-header">
+            {activeTopPanel !== "debug" && <header className="workspace-page-header">
               <div><h1>{translate(activeTopPanel === "agents" ? "collaboration.title" : WORKSPACE_VIEW_LABELS[activeTopPanel])}</h1>
                 <p>{activeTopPanel === "archive" ? translate("archive.subtitle") : selectedSession ? sessionDisplayTitle(selectedSession) : activeCwdName}</p>
               </div>
@@ -3260,10 +3279,8 @@ export function AppShell() {
                 <button type="button" className="workspace-page-back" onClick={() => setHistoryRefreshKey((key) => key + 1)}>{translate("i18n.refresh")}</button>
                 <SessionExportButton key={selectedSession.id} sessionId={selectedSession.id} />
               </>}
-              <button type="button" className="workspace-page-back" onClick={() => setActiveTopPanel(null)}>
-                {translate(homeOpen ? "navigation.backHome" : "navigation.backChat")}
-              </button>
-            </header>
+              {workspaceBackButton}
+            </header>}
             <div className="workspace-page-content">
               {activeTopPanel === "archive" && <ArchiveView snapshot={archiveSnapshot} projectKey={archiveProjectKey}
                 onProjectChange={setArchiveProjectKey} onSelectSession={handleSelectSession}
@@ -3324,8 +3341,10 @@ export function AppShell() {
                 />
               )}
               {activeTopPanel === "debug" && (
-                <DebugPanelBoundary fallback={translate("debug.failed")}>
+                <DebugPanelBoundary fallback={translate("debug.failed")} backButton={workspaceBackButton}>
                   <DebugPanel
+                    sessionTitle={selectedSession ? sessionDisplayTitle(selectedSession) : null}
+                    backButton={workspaceBackButton}
                     readerRef={debugSnapshotReaderRef}
                     selectedSessionId={selectedSession?.id ?? null}
                     sessions={sessionsWithSelection}
@@ -3509,16 +3528,28 @@ export function AppShell() {
               tabs={panelLauncherActive ? [...panelTabs, { id: PANEL_LAUNCHER_ID, label: translate("panel.newTab"), filePath: "", kind: "launcher" }] : panelTabs}
               activeTabId={expandedConversationVisible ? "" : activeFileTabId ?? PANEL_LAUNCHER_ID}
               onSelectTab={selectPanelTab}
+              onCloseTabs={handleCloseTabs}
               onCloseTab={tabId => {
                 if (tabId === PANEL_LAUNCHER_ID) {
                   if (panelTabs.length) selectPanelTab(panelTabs.at(-1)!.id);
                   else handleRightPanelClose();
                 } else handleCloseFileTab(tabId);
               }}
-              onOpenTools={openPanelLauncher}
+              onOpenTools={panelLauncherActive ? undefined : openPanelLauncher}
               onReorderTab={(source, target, after) => setPanelTabOrder(movePanelTab(panelTabs.map((tab) => tab.id), source, target, after))}
             />
           </div>
+          {isWorkbenchDesktop && fileTreeApplicable && !expandedConversationVisible && <>
+            <button ref={fileTreeToggleRef} type="button" className="file-tree-toggle"
+              onClick={() => setDirectoryVisible(fileTreeHidden)}
+              aria-controls="workbench-file-tree" aria-expanded={!fileTreeHidden}
+              title={translate(fileTreeHidden ? "files.showDirectory" : "files.hideDirectory")}
+              aria-label={translate(fileTreeHidden ? "files.showDirectory" : "files.hideDirectory")}>
+              <FolderIcon size={18} open={!fileTreeHidden} />
+              {translate("files.directoryTab")}
+            </button>
+            <span className="file-panel-divider" aria-hidden="true" />
+          </>}
           {isWorkbenchDesktop && <button
             type="button"
             className="right-panel-header-button file-panel-expand-button"
@@ -3529,11 +3560,11 @@ export function AppShell() {
             aria-label={translate(rightPanelReadingExpanded ? "files.restorePanelWidth" : "files.expandPanel")}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6" />
+              <path d={rightPanelReadingExpanded ? "M20 4l-6 6m0-6v6h6M4 20l6-6m0 6v-6H4" : "M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6"} />
             </svg>
           </button>}
           {isMobile && panelTabs.length > 0 && <PanelTabSwitcher tabs={panelTabs} activeId={activeFileTabId}
-            mobile covered={false} onSelect={selectPanelTab} onNew={openPanelLauncher} onClose={handleCloseFileTab} />}
+            mobile covered={false} onSelect={selectPanelTab} onNew={openPanelLauncher} onClose={handleCloseFileTab} onCloseTabs={handleCloseTabs} />}
           <button
             type="button"
             onClick={handleRightPanelClose}
@@ -3551,7 +3582,7 @@ export function AppShell() {
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="3.5" />
-              <path d="M12 4v16" />
+              <path d="M15 4v16" />
             </svg>
           </button>
         </div>
@@ -3599,18 +3630,14 @@ export function AppShell() {
           })}
           {panelLauncherActive ? <PanelToolLauncher key={`${selectedSession?.id ?? "new"}:${activeCwd ?? ""}`}
             cwd={selectedSession?.cwd ?? effectiveNewSessionCwd ?? activeCwd} sideDisabled={sideToolDisabled}
-            onOpen={openPanelTool} />
+            isMac={isMac} onOpen={openPanelTool} />
           : activeFileTab?.kind === "subagents" ? <SubagentList subagents={subagentListFamily?.subagents ?? []}
               runningSessionIds={runningSessionIds} sessionId={selectedSession?.id ?? null}
               onOpen={handleOpenSubagentTab} onOpenCollaboration={() => { setRightPanelOpen(false); navigateWorkspace("agents"); }} />
           : activeFileTab?.kind === "changes" && activeCwd ? <PanelChanges cwd={activeCwd} refreshKey={explorerRefreshKey}
             onOpenFile={path => handleOpenFile(path, getFileName(path), { modeHint: "diff", sourceSessionId: selectedSession?.id })} />
           : !activeFileTab?.filePath && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab && !activeLongLivedTab ? (
-            <div className="workbench-file-empty">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
-              <strong>{translate("workbench.openFile")}</strong>
-              <span>{translate(isWorkbenchDesktop ? "workbench.pickFile" : "files.noneOpen")}</span>
-            </div>
+            <PanelFileEmpty isMac={isMac} onSearch={isWorkbenchDesktop && activeCwd ? openFileSearch : undefined} />
           ) : null}
           {terminalTabs.map((tab) => (
             <div key={tab.id} hidden={tab.id !== activeFileTabId} style={{ width: "100%", height: "100%" }}>
@@ -3661,20 +3688,8 @@ export function AppShell() {
         </div>
         <div className="workbench-tree-boundary" inert={effectiveFileTreeHidden} aria-hidden={effectiveFileTreeHidden || undefined}>
           <div className="workbench-tree-resizer" {...fileTreeResizer.separatorProps} aria-controls="workbench-file-tree" />
-          {!filePickerActive && <button ref={fileTreeCollapseRef} type="button" className="workbench-tree-collapse" onClick={toggleFileTree}
-            aria-controls="workbench-file-tree" aria-expanded={!fileTreeHidden}
-            title={translate("files.hideDirectory")} aria-label={translate("files.hideDirectory")}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-          </button>}
         </div>
         <div ref={attachFileExplorerDock} id="workbench-file-tree" className="workbench-file-tree" inert={effectiveFileTreeHidden} aria-hidden={effectiveFileTreeHidden || undefined} />
-        {isWorkbenchDesktop && fileTreeApplicable && <div className="workbench-tree-restore-rail" inert={!fileTreeHidden} aria-hidden={!fileTreeHidden || undefined}>{fileTreeHidden && <button ref={fileTreeRestoreRef}
-          type="button" className="workbench-tree-restore" onClick={toggleFileTree}
-          aria-label={translate("files.showDirectory")} title={translate("files.showDirectory")}
-          aria-controls="workbench-file-tree" aria-expanded={false}>
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m7.5 3-3 3 3 3" /></svg>
-            <span className="workbench-tree-restore-label" aria-hidden="true">{translate("files.directoryTab")}</span>
-        </button>}</div>}
         </div>
       </div>
       </div>

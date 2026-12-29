@@ -8,7 +8,7 @@ import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import { StatusIcon } from "./AgentStatus";
 import { MCP_SESSION_STATE_KEYS } from "./mcp-config-helpers";
 import { sessionRowTitle } from "./SessionTree";
-import { FolderIcon, SpinnerIcon } from "./SidebarIcons";
+import { CheckIcon, CopyIcon, FolderIcon, MessageIcon, SpinnerIcon } from "./SidebarIcons";
 import {
   DEBUG_CLOSE_REASON_KEYS,
   DEBUG_LEASE_OUTCOME_KEYS,
@@ -87,7 +87,12 @@ import type { MessageKey, Translate } from "@/lib/i18n/types";
  * shows nothing: the panel lists the server's sessions itself.
  */
 
-interface Props {
+interface DebugHeaderProps {
+  sessionTitle: string | null;
+  backButton: ReactNode;
+}
+
+interface Props extends DebugHeaderProps {
   /** The chat's snapshot reader, registered by ChatWindow; read in the tick, never in render. */
   readerRef: RefObject<(() => DebugClientSession) | null>;
   selectedSessionId: string | null;
@@ -95,7 +100,7 @@ interface Props {
   sessions: readonly SessionInfo[];
 }
 
-export function DebugPanel({ readerRef, selectedSessionId, sessions }: Props) {
+export function DebugPanel({ readerRef, selectedSessionId, sessions, sessionTitle, backButton }: Props) {
   const { t } = useI18n();
   const selectedRef = useRef(selectedSessionId);
   selectedRef.current = selectedSessionId;
@@ -123,7 +128,7 @@ export function DebugPanel({ readerRef, selectedSessionId, sessions }: Props) {
     const onPointerOver = (event: PointerEvent) => {
       if (event.pointerType !== "mouse") return;
       const titled = event.target instanceof Element ? event.target.closest("[title]") : null;
-      const target = titled && section.contains(titled) ? titled : null;
+      const target = titled?.closest(".debug-panel-scroll") && section.contains(titled) ? titled : null;
       if (target === heldOn) return;
       heldOn = target;
       // Another tooltip: the view as it is now, held from here.
@@ -210,6 +215,8 @@ export function DebugPanel({ readerRef, selectedSessionId, sessions }: Props) {
   const shown = held ?? { page, server, samples };
   return (
     <DebugPanelView
+      sessionTitle={sessionTitle}
+      backButton={backButton}
       page={shown.page}
       server={shown.server}
       samples={shown.samples}
@@ -229,7 +236,7 @@ interface HeldView {
   samples: DebugSamples;
 }
 
-interface ViewProps {
+interface ViewProps extends DebugHeaderProps {
   page: DebugPageReading | null;
   server: DebugServerReading;
   /** Round trips of the panel's poll and the sidebar's running poll, newest last. */
@@ -256,7 +263,7 @@ interface Ctx {
 }
 
 /** The panel itself, from what DebugPanel read; pure, so tests render it from fixtures. */
-export function DebugPanelView({ page, server, samples = EMPTY_DEBUG_SAMPLES, selectedSessionId, sessions, copied, onCopy, t, sectionRef }: ViewProps) {
+export function DebugPanelView({ page, server, samples = EMPTY_DEBUG_SAMPLES, selectedSessionId, sessions, copied, onCopy, t, sectionRef, sessionTitle, backButton }: ViewProps) {
   const now = page?.at ?? server.receivedAt ?? 0;
   const client = page?.client ?? null;
   const targetSessionId = debugTargetSessionId(client, selectedSessionId);
@@ -275,17 +282,27 @@ export function DebugPanelView({ page, server, samples = EMPTY_DEBUG_SAMPLES, se
   const issues = page ? debugIssues({ page, server, detail, t, titleOf }) : [];
   const verdict = debugVerdict(page, server, issues);
   const ctx: Ctx = { t, now, clock, myHolder, titleOf };
+  const reading = reply && clock && groups ? { reply, groups, ctx: { ...ctx, clock } } : null;
+  const pending = !server.failure && verdict.kind !== "hidden"
+    ? <div className="debug-placeholder" aria-hidden="true"><span /><span /><span /><span /></div>
+    : <span className="debug-empty">—</span>;
+  const copyLabel = t(copied ? "debug.copied" : "debug.copyJson");
 
   return (
     <section ref={sectionRef} className="debug-panel" aria-label={t("debug.panelLabel")}>
-      <div className="debug-panel-header">
-        <span className="debug-panel-heading" title={t("debug.readOnly")}>{t("debug.title")}</span>
+      <header className="debug-panel-header">
+        <h1 className="debug-panel-heading" title={t("debug.readOnly")}>{t("debug.title")}</h1>
         {/* Plain text, no live region: a screen reader would read out every change. */}
         <VerdictView verdict={verdict} t={t} />
-        <button type="button" className="debug-panel-copy" onClick={onCopy} title={t("debug.copyTitle")}>
-          {copied ? t("debug.copied") : t("debug.copyJson")}
-        </button>
-      </div>
+        {sessionTitle && <span className="debug-session-title" title={sessionTitle}>{sessionTitle}</span>}
+        <div className="debug-panel-actions">
+          <button type="button" className="debug-panel-copy" onClick={onCopy} title={t("debug.copyTitle")} aria-label={copyLabel}>
+            {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+            <span>{copyLabel}</span>
+          </button>
+          {backButton}
+        </div>
+      </header>
       {page !== null && (
         <div className="debug-panel-scroll">
           {issues.length > 0 && <IssueList issues={issues} />}
@@ -296,11 +313,15 @@ export function DebugPanelView({ page, server, samples = EMPTY_DEBUG_SAMPLES, se
           <div className="debug-cols">
             <PageColumn page={page} samples={samples} reply={reply} ctx={ctx} />
             <div className="debug-col debug-col-server">
-              <ServerHead reply={reply} ctx={ctx} />
-              <PageList reply={reply} ctx={ctx} />
+              <h2 className="debug-col-head"><Glyph kind="server" size={16} /><span className="debug-section-title">{t("debug.section.server")}</span></h2>
+              {reading ? <>
+                <ServerHead reply={reading.reply} ctx={reading.ctx} />
+                <PageList reply={reading.reply} ctx={reading.ctx} />
+              </> : pending}
             </div>
             <div className="debug-col debug-col-sessions">
-              <SessionList reply={reply} detail={detail} groups={groups} targetSessionId={targetSessionId} sources={page.sources} ctx={ctx} />
+              <h2 className="debug-col-head"><MessageIcon size={16} /><span className="debug-section-title">{t("sidebar.tabSessions")}</span></h2>
+              {reading ? <SessionList {...reading} detail={detail} targetSessionId={targetSessionId} sources={page.sources} /> : pending}
             </div>
           </div>
         </div>
@@ -311,7 +332,7 @@ export function DebugPanelView({ page, server, samples = EMPTY_DEBUG_SAMPLES, se
 
 // ── Primitives ──
 
-type GlyphKind = "server" | "warning" | "error";
+type GlyphKind = "page" | "server" | "warning" | "error";
 
 /** One 24-grid stroke glyph in `currentColor`; decorative, the text beside it says what it is. */
 function Glyph({ kind, size = 12 }: { kind: GlyphKind; size?: number }) {
@@ -327,6 +348,10 @@ function Glyph({ kind, size = 12 }: { kind: GlyphKind; size?: number }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
+      {kind === "page" && <>
+        <rect x="3" y="4" width="18" height="13" rx="2" />
+        <path d="M12 17v3M8 20h8" />
+      </>}
       {kind === "server" && (
         <>
           <rect x="3" y="3" width="18" height="8" rx="2" />
@@ -572,7 +597,7 @@ function VerdictView({ verdict, t }: { verdict: DebugVerdict; t: Translate }) {
     ok: () => t("debug.health.ok"),
   }[verdict.kind]();
   return (
-    <span className={`debug-panel-status is-${verdict.kind === "ok" ? "muted" : verdict.tone}`}>
+    <span className={`debug-panel-status is-${verdict.tone}`}>
       {verdict.kind === "issues" && <Glyph kind={verdict.tone === "error" ? "error" : "warning"} />}
       {verdict.kind === "ok" && <Dot tone="ok" />}
       {(verdict.kind === "hidden" || verdict.kind === "waiting") && <Dot tone="dim" ring />}
@@ -620,9 +645,10 @@ function PageColumn({ page, samples, reply, ctx }: { page: DebugPageReading; sam
   const running = page.runningPoll;
   return (
     <div className="debug-col debug-col-page">
-      <div className="debug-col-head">
+      <h2 className="debug-col-head">
+        <Glyph kind="page" size={16} />
         <span className="debug-section-title">{t("debug.section.page")}</span>
-      </div>
+      </h2>
       <Meter pool={pool} ctx={ctx} />
       <div className="debug-measures">
         <span className="debug-measure-name"><span className="debug-label">{t("debug.page.debugPoll")}</span></span>
@@ -870,17 +896,8 @@ function LeaseRows({ page, ctx }: { page: DebugPageReading; ctx: Ctx }) {
 // ── C2. Server: totals in the head ──
 
 
-function ServerHead({ reply, ctx }: { reply: DebugSnapshotResponse | null; ctx: Ctx }) {
+function ServerHead({ reply, ctx }: { reply: DebugSnapshotResponse; ctx: Ctx & { clock: DebugServerClock } }) {
   const { t, clock } = ctx;
-  const title = <span className="debug-section-title">{t("debug.section.server")}</span>;
-  if (!reply || !clock) {
-    return (
-      <div className="debug-col-head debug-server-head">
-        {title}
-        <span>{t("debug.poll.waiting")}</span>
-      </div>
-    );
-  }
   const global = reply.server;
   const wrappers = t("debug.global.wrappersValue", { ...global.wrappers });
   const timers = `${t("debug.global.timers")}: ${t("debug.global.timersValue", {
@@ -906,11 +923,10 @@ function ServerHead({ reply, ctx }: { reply: DebugSnapshotResponse | null; ctx: 
   const watchesLabel = `${t("debug.global.fileWatches")}: ${global.fileWatches}`;
   const starting = global.wrappers.starting;
   return (
-    <div className="debug-col-head debug-server-head">
-      {title}
+    <div className="debug-server-head">
       <span className="debug-server-item" title={timers}>
-        <Glyph kind="server" />
-        <span>{`${t("debug.global.uptime")} ${formatDebugDuration(clock.age(global.startedAt), t)}`}</span>
+        <span>{t("debug.global.uptime")}</span>
+        <span className="debug-value">{formatDebugDuration(clock.age(global.startedAt), t)}</span>
       </span>
       {/* Wrappers still starting: the status slot's dashed ring each, as on the rows. */}
       {starting > 0 && (
@@ -921,13 +937,20 @@ function ServerHead({ reply, ctx }: { reply: DebugSnapshotResponse | null; ctx: 
           {starting > 4 && <span className="debug-run-more">{`+${starting - 4}`}</span>}
         </span>
       )}
-      <BadgeRun
-        text={t("debug.box.file")}
-        items={Array.from({ length: global.fileWatches }, () => ({ tone: "muted" as const, title: watchesLabel }))}
-        cap={4}
-        label={watchesLabel}
-      />
-      <BadgeRun text={t("debug.box.terminal")} items={terminalItems} cap={4} label={terminalsLabel} />
+      <span className="debug-server-item" title={terminalsLabel}>
+        <span>{t("debug.global.terminals")}</span>
+        {terminalItems.length ? <BadgeRun text={t("debug.box.terminal")} items={terminalItems} cap={4} label={terminalsLabel} />
+          : <span className="debug-value">0</span>}
+      </span>
+      {global.fileWatches > 0 && <span className="debug-server-item">
+        <span>{t("debug.global.fileWatches")}</span>
+        <BadgeRun
+          text={t("debug.box.file")}
+          items={Array.from({ length: global.fileWatches }, () => ({ tone: "muted" as const, title: watchesLabel }))}
+          cap={4}
+          label={watchesLabel}
+        />
+      </span>}
     </div>
   );
 }
@@ -939,9 +962,8 @@ function ServerHead({ reply, ctx }: { reply: DebugSnapshotResponse | null; ctx: 
  * server's total in the head. This page first, on the current row's tint. What a page is lives
  * here once rather than in every badge of every session it holds.
  */
-function PageList({ reply, ctx }: { reply: DebugSnapshotResponse | null; ctx: Ctx }) {
+function PageList({ reply, ctx }: { reply: DebugSnapshotResponse; ctx: Ctx }) {
   const { t, myHolder } = ctx;
-  if (!reply) return null;
   const { pages, sseTotal } = reply.server;
   if (sseTotal === 0 && pages.length === 0) return null;
   const holders = thisPageFirst(pages, myHolder);
@@ -983,16 +1005,15 @@ function PageList({ reply, ctx }: { reply: DebugSnapshotResponse | null; ctx: Ct
 // ── C3. Sessions on the server, the chat's details under its row ──
 
 function SessionList({ reply, detail, groups, targetSessionId, sources, ctx }: {
-  reply: DebugSnapshotResponse | null;
+  reply: DebugSnapshotResponse;
   /** The chat's session in full: its row shows the holders the summaries lack, its details below. */
   detail: DebugSessionDetail | null;
-  groups: readonly DebugSessionGroup[] | null;
+  groups: readonly DebugSessionGroup[];
   targetSessionId: string | null;
   sources: DebugPageReading["sources"];
-  ctx: Ctx;
+  ctx: Ctx & { clock: DebugServerClock };
 }) {
   const { t, clock } = ctx;
-  if (!reply || !clock || !groups) return <div className="debug-empty">{t("debug.poll.waiting")}</div>;
   const listed = detail !== null && groups.some((group) => group.rows.some((row) => row.current && row.id === detail.sessionId));
   // Above the groups: no chat, an answer still about another one, or a chat the server holds
   // nothing for, which has no row to sit under.

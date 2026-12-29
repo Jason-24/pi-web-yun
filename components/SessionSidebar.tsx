@@ -129,7 +129,7 @@ import { ProjectWorktreePicker, type ProjectWorktreePickerHandle, type WorktreeR
 import { SessionSearch } from "./SessionSearch";
 import { checkUnlistedRunningSessions } from "./session-catalog-helpers";
 import { SessionTree, sessionRowTitle, type SessionTreeReveal } from "./SessionTree";
-import { menuFocusReturnTarget, SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor } from "./SidebarMenu";
+import { menuFocusReturnTarget, SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { SidebarToast, type SidebarToastAction, type SidebarToastData } from "./SidebarToast";
 import {
   ChangesIcon,
@@ -346,7 +346,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
   const previousSuppressedCompletionSessionIdsRef = useRef<Set<string>>(new Set());
   const explorerRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileExplorerRef = useRef<FileExplorerHandle>(null);
-  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const fileMenuButtonRef = useRef<HTMLButtonElement>(null);
 
   // The files below the sessions (desktop, by default: both in view, a
   // separator between them, the files section foldable to its header row),
@@ -2295,6 +2295,16 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     />
   );
 
+  const explorerCwd = selectedCwd ?? selectedCwdProp ?? null;
+  const changesKeyDisabled = !explorerCwd || changesCount === 0;
+  const showingChanges = !changesKeyDisabled && !changesCollapsed;
+  const toggleIgnoredFiles = () => {
+    const next = !showIgnoredFiles;
+    setShowIgnoredFiles(next);
+    saveShowIgnoredFiles(next);
+  };
+  const fileMenuLabel = t(filesDocked ? "sidebar.fileActions" : "sidebar.uploadFilesTitle");
+
   // The open menu: its items (lib/sidebar-menus.ts), with this render's
   // actions, and its delete question when it asks one.
   let menuTitle: string | undefined;
@@ -2302,6 +2312,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
   // Room for "Archive sessions older than 7 days · N".
   let menuWidth: number | undefined;
   let menuEntries: SidebarMenuEntry[] | undefined;
+  let menuItems: SidebarMenuItem[] | undefined;
   let menuBody: ReactNode = null;
   if (menu?.kind === "row" && menuRow) {
     const row = menuRow;
@@ -2371,14 +2382,29 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
       );
     }
     menuWidth = 248;
-  } else if (menu?.kind === "upload") {
-    menuLabel = t("sidebar.uploadFilesTitle");
+  } else if (menu?.kind === "files") {
+    menuLabel = fileMenuLabel;
     // Picked from the menu's click, so the browser still opens its file dialog.
-    menuEntries = uploadMenuItems((kind) => {
+    const uploads = uploadMenuItems((kind) => {
       // The upload's progress and summary are the tree's: a folded section opens.
       if (stacked && filesCollapsed) setFilesSectionCollapsed(false);
       fileExplorerRef.current?.openUploadPicker(kind);
     }, t);
+    menuItems = withMenuIcons(uploads).map(item => item.type === "item" ? { ...item, disabled: explorerUploadBusy || !explorerCwd } : item);
+    if (filesDocked) {
+      menuWidth = 252;
+      if (onOpenTerminal && explorerCwd) menuItems.unshift(
+        { type: "item", id: "terminal", label: t("terminal.open"), icon: <TerminalIcon size={15} />, onSelect: () => onOpenTerminal(explorerCwd) },
+        { type: "separator", id: "upload" },
+      );
+      menuItems.push(
+        { type: "separator", id: "views" },
+        { type: "item", id: "ignored", label: t("sidebar.showIgnoredFiles"), icon: <EyeIcon size={15} />,
+          toggled: showIgnoredFiles, onSelect: toggleIgnoredFiles },
+        { type: "item", id: "changes", label: t("sidebar.onlyChangedFiles"), icon: <ChangesIcon size={15} />,
+          disabled: changesKeyDisabled, toggled: showingChanges, onSelect: () => setChangesCollapsed(collapsed => !collapsed) },
+      );
+    }
   } else if (menu?.kind === "archive") {
     const all = archiveDeleteIds("all");
     const old = archiveDeleteIds("old");
@@ -2404,7 +2430,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     }
     menuWidth = 280;
   }
-  const menuItems = menuEntries && withMenuIcons(menuEntries);
+  if (menuEntries) menuItems = withMenuIcons(menuEntries);
 
   // The tree row (and the button in it) that the open menu belongs to.
   const activeMenuRowKey = menu?.kind === "row"
@@ -2467,7 +2493,6 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     onMoveGroup: moveProject,
   } as const;
 
-  const explorerCwd = selectedCwd ?? selectedCwdProp ?? null;
   const changedFilesTitle = explorerCwd && changesCount > 0 ? t("sidebar.changedFiles", { count: changesCount }) : undefined;
   // The changes view's key turns disabled once nothing is changed (a
   // commit, a revert), under a keyboard user too. The browser blurs it to
@@ -2477,7 +2502,6 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
   // nearest key still enabled (the file search after it below the
   // sessions, the ignored-files switch before it in the tab).
   const changesKeyRef = useRef<HTMLButtonElement>(null);
-  const changesKeyDisabled = !explorerCwd || changesCount === 0;
   useLayoutEffect(() => {
     const key = changesKeyRef.current;
     if (!changesKeyDisabled || !key || sidebarFocusRef.current !== key) return;
@@ -2522,20 +2546,21 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
       <TerminalIcon size={keyIconSize} />
     </ToolbarIconButton>
   );
-  const uploadButton = (
+  const fileMenuButton = (
     <ToolbarIconButton
-      ref={uploadButtonRef}
+      ref={fileMenuButtonRef}
       onClick={() => {
-        const opener = uploadButtonRef.current;
+        const opener = fileMenuButtonRef.current;
         if (!opener) return;
-        setMenu((current) => (current?.kind === "upload" ? null : { kind: "upload", anchor: buttonAnchor(opener, "end"), opener }));
+        setMenu((current) => (current?.kind === "files" ? null : { kind: "files", anchor: buttonAnchor(opener, "end"), opener }));
       }}
-      disabled={!explorerCwd || explorerUploadBusy}
+      disabled={!explorerCwd || (!filesDocked && explorerUploadBusy)}
       menu
-      expanded={menu?.kind === "upload"}
-      title={t("sidebar.uploadFilesTitle")}
+      expanded={menu?.kind === "files"}
+      title={fileMenuLabel}
+      className={filesDocked && (showIgnoredFiles || showingChanges) ? "has-view-filter" : undefined}
     >
-      <UploadIcon size={keyIconSize} />
+      {filesDocked ? <MoreIcon size={16} /> : <UploadIcon size={keyIconSize} />}
     </ToolbarIconButton>
   );
   const newFolderButton = (
@@ -2571,11 +2596,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
   );
   const ignoredFilesButton = (className?: string) => (
     <ToolbarIconButton
-      onClick={() => {
-        const next = !showIgnoredFiles;
-        setShowIgnoredFiles(next);
-        saveShowIgnoredFiles(next);
-      }}
+      onClick={toggleIgnoredFiles}
       disabled={!explorerCwd}
       title={t("sidebar.showIgnoredFiles")}
       pressed={showIgnoredFiles}
@@ -2601,7 +2622,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
       }}
       disabled={changesKeyDisabled}
       title={t("sidebar.changedFiles", { count: changesCount })}
-      pressed={!changesKeyDisabled && !changesCollapsed}
+      pressed={showingChanges}
     >
       <ChangesIcon size={keyIconSize} />
     </ToolbarIconButton>
@@ -2908,7 +2929,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
             </button>
             <div className="sidebar-files-keys" role="group" aria-label={t("sidebar.fileActions")}>
               {terminalButton}
-              {uploadButton}
+              {fileMenuButton}
               {newFolderButton}
               {refreshButton}
               {ignoredFilesButton()}
@@ -2970,20 +2991,18 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
               onCreateWorktree={createWorktree}
               onRemoveWorktree={handleRemoveWorktree}
             />
-            {/* The files tab's keys, under the picker. Always the same
-                buttons in the same places: the changes view stays (disabled)
-                while there is nothing changed, so nothing moves as an agent
-                edits files and commits. The folder's actions first, the
-                tree's two views last (what it lists, then its changes); its
-                search is the toolbar row's search button. */}
+            {/* The dock shares the path row with its actions. The sidebar
+                tab keeps all six keys below the picker. */}
             {!stacked && explorerCwd && (
               <div className="sidebar-files-actions" role="group" aria-label={t("sidebar.fileActions")}>
-                {onOpenTerminal && terminalButton}
-                {uploadButton}
-                {newFolderButton}
-                {refreshButton}
-                {ignoredFilesButton("sidebar-files-views-start")}
-                {changesButton}
+                {filesDocked ? <>{newFolderButton}{refreshButton}{fileMenuButton}</> : <>
+                  {onOpenTerminal && terminalButton}
+                  {fileMenuButton}
+                  {newFolderButton}
+                  {refreshButton}
+                  {ignoredFilesButton("sidebar-files-views-start")}
+                  {changesButton}
+                </>}
               </div>
             )}
           </div>
@@ -3008,6 +3027,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
                 onAtMentions={onAtMentions}
                 onUploadBusyChange={setExplorerUploadBusy}
                 changesCollapsed={changesCollapsed}
+                onShowAllFiles={filesDocked ? () => setChangesCollapsed(true) : undefined}
                 onChangesCountChange={setChangesCount}
                 fileSearchOpen={fileSearchOpen}
                 searchAlwaysVisible={filesDocked}

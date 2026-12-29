@@ -2,7 +2,7 @@
 
 import { createContext, forwardRef, useContext, useState, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { getFileIcon, FolderIcon } from "./FileIcons";
-import { CopyIcon, DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MentionPathIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
+import { ChevronIcon, CopyIcon, DownloadIcon, FolderOpenIcon, FolderPlusIcon, MentionIcon, MentionPathIcon, MoreIcon, PencilIcon, TrashIcon } from "./SidebarIcons";
 import { Disclosure } from "./Disclosure";
 import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem, type SidebarMenuSelectEvent } from "./SidebarMenu";
 import {
@@ -78,6 +78,7 @@ interface Props {
   onAtMentions?: (entries: Array<{ path: string; isDir: boolean }>) => void;
   onUploadBusyChange?: (busy: boolean) => void;
   changesCollapsed: boolean;
+  onShowAllFiles?: () => void;
   onChangesCountChange?: (count: number) => void;
   fileSearchOpen?: boolean;
   /** Keep a passive filter field visible in the desktop file dock. */
@@ -710,7 +711,7 @@ export function TreeNode({
             <polyline points="3 2 7 5 3 8" />
           </svg>
         )}
-        {!node.isDir && <span style={{ width: 10, flexShrink: 0 }} />}
+        {!node.isDir && <span className="file-tree-indent" style={{ width: 10, flexShrink: 0 }} />}
         <span style={{ flexShrink: 0, display: "flex", alignItems: "center", opacity: hidden ? HIDDEN_ENTRY_OPACITY : 1 }}>
           {node.isDir ? <FolderIcon size={14} open={open} /> : getFileIcon(node.name, 14)}
         </span>
@@ -1188,6 +1189,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
   onAtMentions,
   onUploadBusyChange,
   changesCollapsed,
+  onShowAllFiles,
   onChangesCountChange,
   fileSearchOpen = false,
   searchAlwaysVisible = false,
@@ -1893,7 +1895,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
       )}
 
       {searchEnabled && (
-      <div className="file-explorer-search" style={{ padding: "2px 8px 6px" }}>
+      <div className="file-explorer-search">
         <div style={{ position: "relative" }}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", color: "var(--text-dim)", pointerEvents: "none" }}>
             <circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" />
@@ -1928,7 +1930,6 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
             }}
             placeholder={t("sidebar.searchFilesPlaceholder")}
             aria-label={t("sidebar.searchFiles")}
-            style={{ width: "100%", boxSizing: "border-box", padding: "6px 24px", border: "1px solid var(--border)", borderRadius: 8, outline: "none", background: "var(--bg)", color: "var(--text)", fontFamily: "var(--font-mono)", fontSize: 11 }}
           />
           {searchQuery && (
             <button
@@ -1987,6 +1988,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, Props>(function FileE
 
       {!changesCollapsed && gitFiles.length > 0 && (
         <div style={{ padding: "0 4px 2px" }}>
+          {onShowAllFiles && (
+            <button type="button" className="file-explorer-show-all" onClick={onShowAllFiles}>
+              <ChevronIcon size={12} />{t("workbench.allFiles")}
+            </button>
+          )}
           <div
             aria-label={t("files.changeStats", {
               count: gitFiles.length,

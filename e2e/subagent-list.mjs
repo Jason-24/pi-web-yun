@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 
 const base = process.env.E2E_URL || "http://127.0.0.1:30141";
 const artifacts = resolve("test-results/subagent-list");
 await mkdir(artifacts, { recursive: true });
 const browser = await chromium.launch({ headless: true, channel: process.env.E2E_BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: "zh-CN" });
+// Reconnecting the main conversation during openList would add unrelated detail reads.
+await installIdleAgentStream(context);
 const cwd = "D:/workspace/collaboration";
 const root = { id: "collaboration-main", name: "你好", path: "", cwd, projectRoot: cwd, projectKey: cwd,
   firstMessage: "你好", messageCount: 2, created: "2026-11-10T00:00:00Z", modified: "2026-11-11T00:00:00Z" };
@@ -36,7 +39,8 @@ await context.route("**/api/**", async route => {
   if (path === "/api/models") return reply({ models: {}, modelList: [], defaultModel: null });
   if (path === "/api/home") return reply({ home: "C:/Users/test" });
   if (path === "/api/web-auth") return reply({ enabled: false });
-  if (path === "/api/git/status") return reply({ isGit: false, files: [] });
+  if (path === "/api/git/status") return reply({ isGitRepository: false, files: [], additions: 0, deletions: 0 });
+  if (path.endsWith("/sources")) return reply({ sources: [], total: 0 });
   if (path === "/api/worktrees") return reply({ projectRoot: cwd, projectKey: cwd, isGit: false, worktrees: [] });
   if (path === "/api/app-update") return reply({ latestVersion: "0.3.3" });
   if (path.endsWith("/fork")) {

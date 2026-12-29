@@ -360,7 +360,24 @@
 .workspace-conversation { background: var(--bg); }
 .workspace-location[data-view="chat"] > span { display: none; }
 .workspace-location[data-view="chat"] > strong { border-left: 0; padding-left: 0; font-size: 13px; font-weight: 600; }
-.workspace-title-action { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; }
+.workspace-header-actions { display: flex; align-items: center; flex: none; gap: 4px; margin-inline-start: auto; }
+.workspace-chat-header :is(.workspace-title-action, .workspace-header-actions > button) {
+  display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px;
+  margin: 0; padding: 0; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.workspace-chat-header :is(.workspace-title-action, .workspace-header-actions > button) > svg {
+  width: 18px; height: 18px; stroke-width: 1.75;
+}
+.workspace-chat-header :is(.workspace-title-action, .workspace-header-actions > button):is(:hover, :focus-visible):enabled {
+  color: var(--text);
+}
+.workspace-header-actions > button:is([aria-expanded="true"], [aria-pressed="true"]) {
+  background: var(--bg-selected); color: var(--text);
+}
+.workspace-header-actions .panel-tab-switcher:not([aria-haspopup]) {
+  background: color-mix(in srgb, var(--bg-hover) 70%, transparent); color: var(--text);
+}
 .workspace-title-action > span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .workspace-shell .chat-input-shell { padding-bottom: 14px !important; }
 .workspace-shell .chat-composer-card {
@@ -545,8 +562,9 @@
   .workspace-chat-header > div:first-child {
     height: calc(60px + env(safe-area-inset-top)) !important;
     padding-inline: 20px;
-    gap: 8px;
+    gap: 4px;
   }
+  .workspace-location[data-view="chat"] { flex: 0 1 auto; padding-inline: 6px; }
   .workspace-location[data-view="chat"] > strong { font-size: 14px; }
   .workspace-shell .chat-transcript-scroll { --transcript-padding-top: 28px; padding-top: var(--transcript-padding-top); }
   .workspace-shell .chat-transcript-gutter { padding-inline: 24px !important; }

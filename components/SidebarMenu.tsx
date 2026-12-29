@@ -57,6 +57,8 @@ export type SidebarMenuItem =
       title?: string;
       /** A choice: shows a check mark (true) or an empty slot (false) instead of `icon`. */
       checked?: boolean;
+      /** An independent switch. Keep its icon and put the check after its label. */
+      toggled?: boolean;
       mono?: boolean;
       /** A path (or a branch): cut at its left, where it differs least. */
       path?: boolean;
@@ -422,8 +424,8 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
   const button = (
     <button
       type="button"
-      role={choice ? "menuitemradio" : "menuitem"}
-      aria-checked={choice ? item.checked : undefined}
+      role={choice ? "menuitemradio" : item.toggled !== undefined ? "menuitemcheckbox" : "menuitem"}
+      aria-checked={item.checked ?? item.toggled}
       aria-disabled={item.disabled ? true : undefined}
       aria-keyshortcuts={item.shortcut && !item.disabled ? item.shortcut.toUpperCase() : undefined}
       tabIndex={-1}
@@ -439,6 +441,7 @@ function MenuItemButton({ item, onActivate }: { item: ActionItem; onActivate: Si
       <span className={labelClassName}>{item.path ? <span>{item.label}</span> : item.label}</span>
       {item.badge}
       {trailing}
+      {item.toggled && <CheckIcon size={14} />}
     </button>
   );
   const secondary = item.secondary;

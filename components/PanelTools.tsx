@@ -7,41 +7,44 @@ import { useI18n } from "@/hooks/useI18n";
 import { getFileName, getRelativeFilePath } from "@/lib/file-paths";
 import type { GitStatusResponse } from "@/lib/git-types";
 import type { PanelTool } from "@/lib/panel-tools";
-import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuSelectEvent } from "./SidebarMenu";
+import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem, type SidebarMenuSelectEvent } from "./SidebarMenu";
 import { getFileIcon } from "./FileIcons";
+import { PlusIcon } from "./SidebarIcons";
 import type { Tab } from "./TabBar";
 
 export function PanelToolIcon({ tool, size = 20 }: { tool: PanelTool | "launcher"; size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {tool === "files" ? <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-      : tool === "side" ? <path d="M21 11a8 8 0 0 1-8 8H5l-3 3v-10a9 9 0 0 1 19-1Z" />
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {tool === "files" ? <path d="M3 8V6q0-2 2-2h5l2 2h7q2 0 2 2v10q0 2-2 2H5q-2 0-2-2ZM3 9h18" />
+      : tool === "side" ? <path d="M20.8 11.5c0 5.1-4 8.7-9 8.7a10 10 0 0 1-4.4-1L3 20.7l1.2-4.5A8.8 8.8 0 1 1 20.8 11.5ZM8 10h8m-8 4h5" />
         : tool === "terminal" ? <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m7 9 3 3-3 3m6 0h4" /></>
           : tool === "changes" ? <><rect x="5" y="3" width="14" height="18" rx="3" /><path d="M9 9h6m-3-3v6m-3 4h6" /></>
-            : <path d="M12 4v16M4 12h16" />}
+            : <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>}
   </svg>;
 }
 
-const TOOLS: { tool: PanelTool; label: MessageKey; shortcut: string; macShortcut: string }[] = [
-  { tool: "changes", label: "panel.changes", shortcut: "Ctrl+Shift+G", macShortcut: "⌘⇧G" },
-  { tool: "terminal", label: "panel.terminal", shortcut: "Ctrl+`", macShortcut: "⌘`" },
-  { tool: "side", label: "sideChat.title", shortcut: "Ctrl+Alt+S", macShortcut: "⌘⌥S" },
-  { tool: "files", label: "panel.files", shortcut: "Ctrl+P", macShortcut: "⌘P" },
+const TOOLS: { tool: PanelTool; label: MessageKey }[] = [
+  { tool: "changes", label: "panel.changes" },
+  { tool: "terminal", label: "panel.terminal" },
+  { tool: "side", label: "sideChat.title" },
+  { tool: "files", label: "panel.files" },
 ];
 
-function useIsApplePlatform() {
-  const [apple, setApple] = useState(false);
-  useEffect(() => {
-    const platform = typeof navigator !== "undefined" ? (navigator.platform || navigator.userAgent) : "";
-    if (/mac|iphone|ipad|ipod/i.test(platform)) setApple(true);
-  }, []);
-  return apple;
+function PanelShortcut({ tool, isMac }: { tool: PanelTool; isMac: boolean }) {
+  const keys = {
+    changes: [isMac ? "⇧" : "Shift", "G"], terminal: ["`"],
+    side: [isMac ? "⌥" : "Alt", "S"], files: ["P"],
+  };
+  return <span className="panel-shortcut">
+    <kbd>{isMac ? "⌘" : "Ctrl"}</kbd>
+    {keys[tool].map(key => <kbd key={key}>{key}</kbd>)}
+  </span>;
 }
 
-export function PanelToolLauncher({ cwd, sideDisabled, onOpen }: {
-  cwd: string | null; sideDisabled: string | null; onOpen(tool: PanelTool): void | Promise<string | null>;
+export function PanelToolLauncher({ cwd, sideDisabled, isMac, onOpen }: {
+  cwd: string | null; sideDisabled: string | null; isMac: boolean; onOpen(tool: PanelTool): void | Promise<string | null>;
 }) {
   const { t } = useI18n();
-  const isApple = useIsApplePlatform();
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,24 +65,75 @@ export function PanelToolLauncher({ cwd, sideDisabled, onOpen }: {
     }
   };
   return <div className="panel-tool-launcher" aria-label={t("panel.tools")}>
-    <header><h2>{t("panel.tools")}</h2>{cwd && <p title={cwd}>{getFileName(cwd) || cwd}</p>}</header>
-    <div className="panel-tool-grid">
-      {TOOLS.map(({ tool, label, shortcut, macShortcut }) => <div key={tool}>
-        <button type="button" data-panel-tool={tool} disabled={pending || !cwd || (tool === "side" && Boolean(sideDisabled))} onClick={() => void open(tool)}>
-          <PanelToolIcon tool={tool} /><span>{t(label)}</span><kbd>{isApple ? macShortcut : shortcut}</kbd>
-        </button>
-        {tool === "side" && sideDisabled && <p className="panel-tool-unavailable">{sideDisabled}</p>}
-      </div>)}
+    <div className="panel-tool-content">
+      <header>
+        <div><h2>{t("panel.tools")}</h2>
+          {cwd && <p title={cwd}><PanelToolIcon tool="files" size={15} /><span dir="auto">{getFileName(cwd) || cwd}</span></p>}
+        </div>
+        <svg className="panel-paper-plane" viewBox="0 0 177 67" fill="none" aria-hidden="true" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.65">
+          <path d="M2 43C14 44 36 61 54 46C69 33 44 27 45 42S75 66 99 38" strokeDasharray="3 5" opacity=".6" />
+          <path d="M101 27 158 7 136 56 126 38 116 45 116 33Z" fill="var(--bg)" />
+          <path d="M101 27 158 7 116 33ZM122 36 158 7 136 56ZM83 27q1-7 7-8-6-1-7-8-1 7-7 8 6 1 7 8Z" fill="var(--bg-selected)" />
+          <path d="M116 33 158 7 122 36 116 45Z" fill="currentColor" />
+          <path d="m138 45 7-16m16-2v-8m-4 4h8M97 8h5m-2.5-2.5v5" />
+        </svg>
+      </header>
+      <div className="panel-tool-grid">
+        {TOOLS.map(({ tool, label }) => <div key={tool}>
+          <button type="button" data-panel-tool={tool} disabled={pending || !cwd || (tool === "side" && Boolean(sideDisabled))} onClick={() => void open(tool)}>
+            <PanelToolIcon tool={tool} size={21} /><span>{t(label)}</span><PanelShortcut tool={tool} isMac={isMac} />
+          </button>
+          {tool === "side" && sideDisabled && <p className="panel-tool-unavailable">{sideDisabled}</p>}
+        </div>)}
+      </div>
+      {pending && <p role="status">{t("panel.opening")}</p>}
+      {error && <p role="alert" className="panel-tool-error">{error}</p>}
+      {!cwd && <p>{t("panel.chooseProject")}</p>}
     </div>
-    {pending && <p role="status">{t("panel.opening")}</p>}
-    {error && <p role="alert" className="panel-tool-error">{error}</p>}
-    {!cwd && <p>{t("panel.chooseProject")}</p>}
   </div>;
 }
 
-export function PanelTabSwitcher({ tabs, activeId, mobile, covered, onSelect, onNew, onClose }: {
+export function PanelFileEmpty({ isMac, onSearch }: { isMac: boolean; onSearch?: () => void }) {
+  const { t } = useI18n();
+  return <div className="workbench-file-empty">
+    <svg width="46" height="42" viewBox="0 0 58 52" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M6 40 4 15q0-3 3-3h12l5 5h21v22Z" fill="var(--bg-selected)" />
+      <path d="M13 33 10 11l26-5 3 23ZM17 35 19 8l25 3-2 25Z" fill="var(--bg)" />
+      <path d="m24 15 13 2m-13 3 9 1" stroke="var(--accent)" />
+      <path d="M5 39 10 25q.5-2 4-2l36 1q3 0 2 3l-5 15q-1 2-4 2H9q-6 0-4-5Z" fill="var(--bg-selected)" />
+      <path d="M27 30h9M47 6l2-4m1 8 5-2" />
+    </svg>
+    <strong>{t(onSearch ? "workbench.pickFile" : "files.noneOpen")}</strong>
+    {onSearch && <button type="button" onClick={onSearch}>
+      {t("sidebar.searchFiles")}<PanelShortcut tool="files" isMac={isMac} />
+    </button>}
+  </div>;
+}
+
+/** The strip uses the right-clicked tab, while the switcher uses the selected tab. */
+export function panelTabCloseItems(
+  t: ReturnType<typeof useI18n>["t"], tabs: Tab[], keepId: string | null, onCloseTabs: (keepId: string | null) => void,
+): SidebarMenuItem[] {
+  const closing = tabs.some(tab => tab.closing);
+  return [
+    { type: "item", id: "close-others", label: t("panel.closeOtherTabs"),
+      disabled: closing || !keepId || !tabs.some(tab => tab.id !== keepId),
+      icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+        <rect x="8" y="4" width="8" height="16" rx="2" /><path d="M4 7v10M20 7v10" />
+      </svg>,
+      onSelect: () => onCloseTabs(keepId) },
+    { type: "item", id: "close-all", label: t("panel.closeAllTabs"), disabled: closing,
+      icon: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+        <rect x="7" y="3" width="14" height="14" rx="2" /><path d="M3 7v12q0 2 2 2h12M11.5 7.5l5 5m0-5-5 5" />
+      </svg>,
+      onSelect: () => onCloseTabs(null) },
+  ];
+}
+
+export function PanelTabSwitcher({ tabs, activeId, mobile, covered, onSelect, onNew, onClose, onCloseTabs }: {
   tabs: Tab[]; activeId: string | null; mobile: boolean; covered: boolean;
   onSelect(id: string): void; onNew(): void; onClose(id: string): void;
+  onCloseTabs(keepId: string | null): void;
 }) {
   const { t } = useI18n();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -95,7 +149,7 @@ export function PanelTabSwitcher({ tabs, activeId, mobile, covered, onSelect, on
         if (!tabs.length) { onNew(); return; }
         setAnchor(anchor ? null : { kind: "rect", rect: event.currentTarget.getBoundingClientRect(), align: "end" });
       }}>
-      {tabs.length ? <span className="panel-tab-count" aria-hidden="true">{tabs.length}</span> : <PanelToolIcon tool="launcher" />}
+      {tabs.length ? <span className="panel-tab-count" aria-hidden="true">{tabs.length}</span> : <PlusIcon size={20} />}
     </button>
     <SidebarMenu open={Boolean(anchor)} anchor={anchor} sheet={mobile} ariaLabel={t("panel.openTabs")} title={t("panel.openTabs")}
       focusKey={tabs.map(tab => tab.id).join("\n")}
@@ -114,7 +168,9 @@ export function PanelTabSwitcher({ tabs, activeId, mobile, covered, onSelect, on
           },
           onSelect: () => onSelect(tab.id) })),
         { type: "separator", id: "separator" },
-        { type: "item", id: "new", label: t("panel.newTab"), icon: <PanelToolIcon tool="launcher" size={16} />, onSelect: onNew },
+        ...panelTabCloseItems(t, tabs, activeId, onCloseTabs),
+        { type: "separator", id: "new-separator" },
+        { type: "item", id: "new", label: t("panel.newTab"), icon: <PlusIcon size={16} />, onSelect: onNew },
       ]} />
   </>;
 }

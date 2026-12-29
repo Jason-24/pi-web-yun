@@ -3,7 +3,7 @@
 import { Component, type ReactNode } from "react";
 
 /** Keeps a render error in the panel from taking the page down with it. */
-export class DebugPanelBoundary extends Component<{ fallback: string; children: ReactNode }, { failed: boolean }> {
+export class DebugPanelBoundary extends Component<{ fallback: string; backButton: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -19,9 +19,10 @@ export class DebugPanelBoundary extends Component<{ fallback: string; children: 
     return (
       <div
         role="status"
-        style={{ padding: "10px 16px", background: "var(--bg-panel)", borderBottom: "1px solid var(--border)", color: "var(--text-muted)", fontSize: 12 }}
+        className="debug-panel-header"
       >
-        {this.props.fallback}
+        <span className="debug-session-title">{this.props.fallback}</span>
+        {this.props.backButton}
       </div>
     );
   }

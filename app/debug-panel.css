@@ -1,19 +1,17 @@
-/* The Debug panel (components/DebugPanel.tsx). It looks like the session info popover: the
-   panel's background, a border below. Tones are classes setting `color`, and every mark is
-   drawn in currentColor. Nothing animates: bars and rings jump once a second. Narrow rules
-   follow the panel's own width, not the window's. */
+/* The Debug workspace. Bars and rings update without animation. Container
+   queries follow the available workspace, including split and mobile views. */
 .debug-panel {
   --dbg-ok: var(--success);
   --dbg-warn: var(--warning);
   --dbg-err: var(--danger);
+  --dbg-highlight: color-mix(in srgb, var(--bg-selected) 45%, var(--bg));
   container-type: inline-size;
   container-name: debug-panel;
   display: flex;
-  max-height: min(720px, 80dvh);
+  height: 100%;
+  min-height: 0;
   flex-direction: column;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
-  box-shadow: 0 10px 28px rgba(0,0,0,0.10);
+  background: var(--tool-bg);
   color: var(--text);
 }
 .debug-panel .is-ok { color: var(--dbg-ok); }
@@ -28,21 +26,39 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 8px 16px;
+  min-height: 60px;
+  padding: 12px 20px;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
 .debug-panel-heading {
   flex-shrink: 0;
+  margin: 0;
   color: var(--text);
   cursor: help;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.debug-session-title {
+  min-width: 0;
+  flex: 1;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .debug-panel-status {
   display: inline-flex;
   min-width: 0;
   align-items: center;
   gap: 6px;
+  border-radius: 20px;
+  padding: 4px 9px;
+  background: color-mix(in srgb, currentColor 9%, var(--bg));
   font-variant-numeric: tabular-nums;
 }
 .debug-panel-status svg {
@@ -54,16 +70,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.debug-panel-copy {
+.debug-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.debug-panel-actions .workspace-page-back, .debug-panel-copy {
+  display: inline-flex;
   flex-shrink: 0;
-  margin-left: auto;
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.debug-panel-copy {
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 11px;
 }
 .debug-panel-copy:hover {
   background: var(--bg-hover);
@@ -76,28 +106,41 @@
   flex-direction: column;
   gap: 12px;
   overflow: auto;
-  padding: 10px 16px 12px;
+  padding: 18px;
   font-size: 12px;
   line-height: 1.5;
 }
 .debug-section-title {
   color: var(--text);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
 }
+.debug-placeholder {
+  display: grid;
+  gap: 16px;
+  padding-block: 4px;
+}
+.debug-placeholder span {
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+}
+.debug-placeholder span:first-child { width: 79%; }
+.debug-placeholder span:nth-child(3) { width: 62%; }
+.debug-placeholder span:last-child { width: 88%; }
 .debug-empty,
 .debug-note {
   color: var(--text-dim);
   font-size: 12px;
 }
 .debug-label {
-  color: var(--text-dim);
-  font-size: 11px;
+  color: var(--text-muted);
+  font-size: 12px;
   white-space: nowrap;
 }
 .debug-value {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -140,19 +183,27 @@
   overflow-wrap: anywhere;
 }
 
-/* Three columns when the panel is wide: the page's as wide as its table, the server's and the
-   sessions' each capped, so names never stretch and push the badges to the far edge. */
+/* Bound the width so values stay near their labels. */
+.debug-cols, .debug-issues {
+  width: 100%;
+  max-width: 1510px;
+  margin-inline: auto;
+}
 .debug-cols {
   display: grid;
   grid-template-areas: "page server sessions";
-  grid-template-columns: minmax(320px, max-content) minmax(340px, 480px) minmax(360px, 560px);
-  gap: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.35fr);
+  gap: 14px;
 }
 .debug-col {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, var(--bg));
+  background: var(--bg);
 }
 .debug-col-page {
   grid-area: page;
@@ -162,12 +213,6 @@
 }
 .debug-col-sessions {
   grid-area: sessions;
-}
-.debug-col-server,
-.debug-col-sessions {
-  margin-left: 20px;
-  padding-left: 20px;
-  border-left: 1px solid var(--border);
 }
 .debug-list,
 .debug-block {
@@ -181,7 +226,9 @@
 }
 .debug-col-head {
   display: flex;
-  min-height: 18px;
+  margin: 0;
+  color: var(--text-muted);
+  min-height: 22px;
   align-items: center;
   gap: 8px;
 }
@@ -190,10 +237,12 @@
 .debug-measures {
   display: grid;
   max-width: 400px;
-  grid-template-columns: max-content minmax(max-content, 1fr) max-content;
+  grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) max-content;
   align-items: center;
-  gap: 4px 10px;
+  gap: 9px;
 }
+.debug-measures .debug-spark, .debug-measures .debug-bar, .debug-spark svg { max-width: 100%; }
+.debug-measure-name .debug-label { white-space: normal; overflow-wrap: anywhere; }
 /* Numbers line up on the right, as the count in the column's head does. */
 .debug-measures > .debug-value {
   justify-self: end;
@@ -301,11 +350,14 @@
 .debug-pages {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
 }
 .debug-page-row {
   position: relative;
   display: grid;
-  min-height: 22px;
+  min-height: 30px;
   grid-template-columns: 30px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 32px;
   align-items: center;
   column-gap: 8px;
@@ -316,16 +368,16 @@
 .debug-page-row.debug-list-head {
   min-height: 18px;
   grid-template-columns: minmax(0, 1fr) auto;
-  color: var(--text-dim);
-  font-size: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 .debug-page-row.is-current {
-  background: var(--bg-selected);
+  background: var(--dbg-highlight);
 }
 .debug-page-row.is-current::before {
   content: "";
   position: absolute;
-  top: 4px;
+  top: 8px;
   left: 0;
   width: 3px;
   height: 14px;
@@ -496,9 +548,9 @@
   flex-direction: column;
   gap: 4px;
   margin-bottom: 2px;
-  padding: 0 4px 5px 24px;
+  padding: 0 8px 8px 24px;
   border-radius: 0 0 4px 4px;
-  background: var(--bg-selected);
+  background: var(--dbg-highlight);
 }
 .debug-detail-line {
   display: flex;
@@ -579,11 +631,11 @@
 }
 .debug-group-head {
   display: flex;
-  min-height: 22px;
+  min-height: 28px;
   align-items: center;
   gap: 5px;
-  color: var(--text-dim);
-  font-size: 11px;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 .debug-group-head svg {
   flex-shrink: 0;
@@ -602,7 +654,7 @@
 }
 .debug-row {
   display: grid;
-  min-height: 24px;
+  min-height: 30px;
   /* The title keeps room for a few characters; the badges wrap before they take it all. */
   grid-template-columns: 14px minmax(96px, 1fr) auto 104px;
   align-items: center;
@@ -611,9 +663,9 @@
   border-radius: 4px;
 }
 .debug-row.debug-list-head {
-  min-height: 18px;
-  color: var(--text-dim);
-  font-size: 10px;
+  min-height: 20px;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 /* At the end of their columns, spilling left rather than out of the row when wider. */
 .debug-list-head-holders,
@@ -623,7 +675,7 @@
 }
 .debug-row.is-current {
   position: relative;
-  background: var(--bg-selected);
+  background: var(--dbg-highlight);
 }
 .debug-row.has-detail {
   border-radius: 4px 4px 0 0;
@@ -716,30 +768,30 @@
   text-align: right;
 }
 
-/* The server's totals beside its title. */
+/* Keep the server's totals aligned, including when there are no terminals. */
 .debug-server-head {
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  color: var(--text-dim);
-  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 .debug-server-item {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
   gap: 3px 4px;
 }
+.debug-server-item .debug-value { color: var(--text); }
 
-/* Narrower: the sessions under the server's pages, one border down both; the page's column
-   beside them, its height going to the sessions' row rather than opening a gap under the pages. */
-@container debug-panel (max-width: 1239px) {
+/* Stack sessions below the server on intermediate widths. */
+@container debug-panel (max-width: 1079px) {
   .debug-cols {
     grid-template-areas: "page server" "page sessions";
-    grid-template-columns: minmax(320px, max-content) minmax(0, 560px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     grid-template-rows: auto 1fr;
-  }
-  .debug-col-sessions {
-    padding-top: 10px;
+    align-items: start;
   }
 }
 @container debug-panel (max-width: 760px) {
@@ -748,19 +800,27 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
   }
-  .debug-col-server {
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
+  .debug-panel-header {
+    padding: 10px 14px;
+    gap: 8px;
+    flex-wrap: wrap;
   }
-  .debug-col-server,
-  .debug-col-sessions {
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
+  .debug-panel-scroll { padding: 12px; }
+  .debug-col { padding: 14px; }
+  .debug-session-title {
+    flex-basis: 100%;
+    order: 1;
+    border: 0;
+    padding: 0;
   }
 }
 @container debug-panel (max-width: 520px) {
+  .debug-panel-actions { gap: 4px; }
+  .debug-panel-copy { width: 36px; padding: 0; }
+  .debug-panel-copy span { display: none; }
+  .debug-panel-copy, .debug-panel-actions .workspace-page-back { min-height: 38px; }
+  .debug-panel-status { max-width: 68%; }
+  .debug-measures { column-gap: 6px; }
   .debug-detail-id {
     display: none;
   }
@@ -788,8 +848,5 @@
   }
   .debug-row-idle-bar {
     display: none;
-  }
-  .debug-server-head .debug-section-title {
-    flex-basis: 100%;
   }
 }

@@ -117,8 +117,8 @@ export type SidebarMenuState =
   | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement | null; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope }
-  /** The files' Upload key: files, or a folder with its subfolders. */
-  | { kind: "upload"; anchor: SidebarMenuAnchor; opener: HTMLElement };
+  /** The dock's file actions or the sidebar's upload choices. */
+  | { kind: "files"; anchor: SidebarMenuAnchor; opener: HTMLElement };
 
 /** "Archive sessions older than 7 days" in a project's menu. */
 export const ARCHIVE_OLDER_THAN_MS = 7 * 24 * 60 * 60 * 1000;

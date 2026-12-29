@@ -10,6 +10,13 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { showRightPanel, showSidebarFiles, showSidebarSessions } from "./sidebar.mjs";
 
+async function openWorkspaceTerminal(page) {
+  const menu = page.locator("#workbench-file-tree").getByRole("button", { name: "File actions", exact: true });
+  const docked = await menu.isVisible();
+  if (docked) await menu.click();
+  await page.getByRole(docked ? "menuitem" : "button", { name: "Open workspace terminal", exact: true }).click();
+}
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 assert.ok(!existsSync(join(root, ".next/dev/lock")), "Run in a checkout without an active dev server");
 const artifacts = mkdtempSync(join(tmpdir(), "pi-web-terminal-e2e-"));
@@ -105,7 +112,7 @@ try {
       await page.getByText("Terminal session one message", { exact: true }).waitFor();
       await showSidebar();
       await showTab("Files");
-      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await openWorkspaceTerminal(page);
       await ready();
       await run("export PR695_TOKEN=alive; printf '\\nTOKEN:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
       await waitOutput("TOKEN:alive:[0-9]+");
@@ -254,7 +261,7 @@ try {
       await hidePanel();
       await showSidebar();
       await showTab("Files");
-      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await openWorkspaceTerminal(page);
       await page.getByRole("button", { name: "Terminate terminal workspace-a", exact: true }).click();
       releaseCreation();
       await page.locator(".terminal-panel").waitFor({ state: "detached" });
@@ -263,7 +270,7 @@ try {
 
       await showSidebar();
       await showTab("Files");
-      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await openWorkspaceTerminal(page);
       await ready();
       await run("export PR695_WORKSPACE=retained");
 
@@ -289,7 +296,7 @@ try {
       await hidePanel();
       await showSidebar();
       await showTab("Files");
-      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await openWorkspaceTerminal(page);
       await ready();
       assert.equal(created.size, createdBeforeSecond + 1, "the terminal button must not start another shell");
       await page.getByRole("tab", { name: "Terminal: workspace-a (2)", exact: true }).click();
@@ -305,7 +312,7 @@ try {
       await filesPanel.getByRole("button").and(page.getByTitle(workspace, { exact: true })).first().click();
       await page.getByRole("menuitemradio").and(page.getByTitle(otherWorkspace, { exact: true })).click();
       await page.waitForFunction((root) => document.querySelector("#session-sidebar-panel-files .project-picker-button.is-project")?.title === root, otherWorkspace);
-      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await openWorkspaceTerminal(page);
       await ready();
       const workspaceTabs = await page.evaluate(() => JSON.parse(sessionStorage.getItem("pi-web:terminal-tabs")).tabs);
       assert.deepEqual(workspaceTabs.map((tab) => tab.cwd).sort(), [workspace, otherWorkspace].sort());
@@ -371,7 +378,7 @@ async function touchPaste(browser) {
     const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
     if (await showSidebar.count() && await showSidebar.isVisible()) await showSidebar.click();
     await showSidebarFiles(page);
-    await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+    await openWorkspaceTerminal(page);
     await page.locator(".terminal-panel:visible .is-ready").waitFor();
     const textarea = page.locator(".terminal-panel:visible .xterm-helper-textarea");
 

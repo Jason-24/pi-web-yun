@@ -31,12 +31,12 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const errors = [], commands = [], requests = [];
-    let failGit = false, failSources = false, notGit = false;
+    let failGit = false, failSources = false, notGit = false, clean = false;
     let refreshGate = null;
     page.on("pageerror", error => errors.push(error.message));
     await context.route("**/api/**", async route => {
       const request = route.request(), url = new URL(request.url()), path = url.pathname;
-      requests.push({ path, method: request.method() });
+      requests.push({ path, method: request.method(), image: url.searchParams.has("image") });
       const reply = json => route.fulfill({ json });
       if (refreshGate && (path === "/api/git/status" || path.endsWith("/sources"))) await refreshGate;
       if (path === "/api/models") return reply({ models: { "fixture/base": "Fixture" }, modelList: [{ provider: "fixture", id: "base", name: "Fixture" }], defaultModel: { provider: "fixture", modelId: "base" }, thinkingLevels: { "fixture:base": ["off"] } });
@@ -63,7 +63,7 @@ try {
       }
       if (path === "/api/git/status") {
         if (failGit) return route.fulfill({ status: 500, json: { error: "fixture" } });
-        return reply({ isGitRepository: !notGit, repositoryRoot: notGit ? null : cwd, files: notGit ? [] : files, additions: 407, deletions: 29 });
+        return reply({ isGitRepository: !notGit, repositoryRoot: notGit ? null : cwd, files: notGit || clean ? [] : files, additions: 407, deletions: 29 });
       }
       if (path === "/api/git/diff") return reply({ supported: true, status: "modified", patch: "diff --git a/change-0.ts b/change-0.ts\n--- a/change-0.ts\n+++ b/change-0.ts\n@@ -1 +1 @@\n-const value = 1;\n+const value = 2;\n" });
       if (path.startsWith("/api/files/")) {
@@ -85,6 +85,14 @@ try {
     const trigger = page.getByRole("button", { name: "Conversation overview", exact: true });
     const panel = page.getByRole("dialog", { name: "Conversation overview", exact: true });
     const open = async () => { await trigger.click(); await panel.waitFor(); };
+    const changes = panel.getByRole("button", { name: /^Project changes / });
+    const terminals = panel.getByRole("button", { name: /^Open terminals / });
+    const sources = panel.getByRole("button", { name: /^Conversation sources / });
+    const reveal = async button => {
+      if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+      assert.equal(await button.getAttribute("aria-expanded"), "true");
+      assert.equal(await panel.getByRole("region").count(), 1);
+    };
     try {
       await page.goto(`${base}/?session=${id}`, { waitUntil: "domcontentloaded", timeout: 120000 });
       await input.fill("Preserve this draft");
@@ -93,7 +101,13 @@ try {
       const commandsBefore = commands.length;
       await open();
       await panel.getByText("+407", { exact: true }).waitFor();
-      await panel.getByText("Image 1", { exact: true }).waitFor();
+      await sources.getByText("8", { exact: true }).waitFor();
+      assert.equal(await changes.getAttribute("aria-expanded"), "true");
+      assert.equal(await sources.getAttribute("aria-expanded"), "false");
+      assert.equal(requests.some(request => request.image), false, "collapsed sources do not fetch thumbnails");
+      const iconTops = await panel.locator("button[data-view] svg").evaluateAll(icons => icons.map(icon => icon.getBoundingClientRect().top));
+      assert.equal(iconTops.length, 3);
+      assert.equal(new Set(iconTops).size, 1, "wrapped shortcut labels keep the icons aligned");
       assert.equal(await panel.evaluate(el => getComputedStyle(el).animationName), "none", "reduced motion disables the panel entrance");
       assert.equal(await panel.evaluate(el => getComputedStyle(el, "::backdrop").animationName), "none");
       // A delayed refresh preserves loaded rows and their DOM instead of flashing empty.
@@ -105,20 +119,30 @@ try {
       await refresh.click();
       await page.waitForFunction(() => document.querySelector('dialog[open] button[aria-busy="true"]'));
       assert.equal(await firstChange.getAttribute("data-refresh-identity"), "retained");
-      assert.equal(await panel.getByText("Image 1", { exact: true }).isVisible(), true);
+      assert.equal(await sources.getByText("8", { exact: true }).isVisible(), true);
       refreshGate = null;
       releaseRefresh();
       await page.waitForFunction(() => document.querySelector('dialog[open] button[aria-busy="false"]'));
       assert.equal(await firstChange.getAttribute("data-refresh-identity"), "retained");
-      assert.equal(await panel.getByRole("button", { name: /^Terminal 1/ }).count(), 1);
-      assert.equal(await panel.getByText("D:/workspace/other", { exact: true }).count(), 0);
+      assert.equal(await terminals.getByText("1", { exact: true }).count(), 1);
       assert.equal(commands.length, commandsBefore, "opening never sends an agent command");
       await page.screenshot({ path: resolve(artifacts, `overview-${theme}-${width}.png`) });
       await panel.screenshot({ path: resolve(artifacts, `panel-${theme}-${width}.png`) });
       await page.emulateMedia({ reducedMotion: "no-preference" });
       assert.notEqual(await panel.evaluate(el => getComputedStyle(el).animationName), "none", "ordinary motion has a panel entrance");
       await page.emulateMedia({ reducedMotion: "reduce" });
-      for (const section of ["Project changes", "Conversation sources"]) {
+      await changes.click();
+      assert.equal(await panel.getByRole("region").count(), 0, "the selected group collapses");
+      const updated = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/sources"));
+      await refresh.click();
+      await updated;
+      await page.waitForFunction(() => document.querySelector('dialog[open] button[aria-busy="false"]'));
+      assert.equal(await panel.getByRole("region").count(), 0, "refresh respects a manual collapse");
+      await reveal(terminals);
+      assert.equal(await panel.getByRole("button", { name: /^Terminal 1/ }).count(), 1);
+      assert.equal(await panel.getByText("D:/workspace/other", { exact: true }).count(), 0);
+      for (const [section, button] of [["Project changes", changes], ["Conversation sources", sources]]) {
+        await reveal(button);
         const region = panel.getByRole("region", { name: section, exact: true });
         await region.getByRole("button", { name: /^Show all/ }).click();
         await region.getByRole("button", { name: "Show less", exact: true }).waitFor();
@@ -150,16 +174,19 @@ try {
       }
 
       await open();
+      const diffLoaded = page.waitForResponse(response => new URL(response.url()).pathname === "/api/git/diff");
       await panel.getByRole("button", { name: /change-0\.ts/ }).click();
       await page.locator("#file-panel").getByRole("tab", { name: "change-0.ts", exact: true }).waitFor();
       assert.equal(await panel.count(), 0);
-      assert.ok(requests.some(r => r.path === "/api/git/diff"), "change links reuse the existing diff viewer");
+      assert.ok((await diffLoaded).ok(), "change links reuse the existing diff viewer");
       if (width <= 640) await page.locator(".file-panel-close-button").click();
       await open();
+      await reveal(sources);
       await panel.getByRole("button", { name: /source-0\.txt/ }).click();
       await page.locator("#file-panel").getByText("fixture file body", { exact: true }).waitFor();
       if (width <= 640) await page.locator(".file-panel-close-button").click();
       await open();
+      await reveal(terminals);
       await panel.getByRole("button", { name: /Terminal 1/ }).click();
       await page.locator("#file-panel").getByRole("tab", { selected: true }).filter({ hasText: /overview/ }).waitFor();
       if (width <= 640) await page.locator(".file-panel-close-button").click();
@@ -168,37 +195,46 @@ try {
       await open();
       await panel.getByRole("alert").first().waitFor();
       assert.equal(await panel.getByRole("button", { name: /change-0\.ts/ }).count(), 1, "failed refresh retains loaded changes");
+      await reveal(sources);
       assert.equal(await panel.getByText("Image 1", { exact: true }).count(), 1, "failed refresh retains loaded sources");
       failGit = false; failSources = false; notGit = true;
       await panel.getByRole("button", { name: "Refresh overview", exact: true }).click();
-      await panel.getByText("This directory is not a Git repository.", { exact: true }).waitFor();
+      await changes.getByText("No Git repo", { exact: true }).waitFor();
+      assert.equal(await changes.isDisabled(), true);
       await panel.getByText("Image 1", { exact: true }).waitFor();
       await page.mouse.click(width - 2, 2);
       await panel.waitFor({ state: "hidden" });
       assert.equal(await input.inputValue(), "Preserve this draft");
-      notGit = false;
       const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
       if (await showSidebar.isVisible()) await showSidebar.click();
       await page.locator(`a[href*="session=${otherId}"]`).filter({ visible: true }).first().click();
       await page.waitForURL(url => url.searchParams.get("session") === otherId);
       await open();
-      const terminals = panel.getByRole("region", { name: "Open terminals", exact: true });
-      const sources = panel.getByRole("region", { name: "Conversation sources", exact: true });
-      for (const region of [terminals, sources]) {
-        await region.getByText("0", { exact: true }).waitFor();
-        assert.equal(await region.locator("p").count(), 0, "empty section shows its heading and count only");
-        assert.ok((await region.boundingBox()).height <= 36, "empty section fits on one line");
+      await changes.getByText("No Git repo", { exact: true }).waitFor();
+      for (const button of [terminals, sources]) {
+        await button.getByText("0", { exact: true }).waitFor();
+        assert.equal(await button.isDisabled(), true);
+        assert.equal((await button.boundingBox()).y, (await changes.boundingBox()).y, "empty groups share a single row");
       }
+      assert.equal(await panel.getByRole("region").count(), 0);
+      assert.ok((await panel.boundingBox()).height < 285, "the empty overview stays compact");
+      assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), true);
       assert.equal(await panel.getByText("Image 1", { exact: true }).count(), 0, "another conversation never inherits previous sources");
-      await panel.getByText("+407", { exact: true }).waitFor();
       await panel.screenshot({ path: resolve(artifacts, `panel-${theme}-${width}-empty.png`) });
 
+      notGit = false; clean = true;
+      await refresh.click();
+      await changes.getByText("0", { exact: true }).waitFor();
+      assert.equal(await changes.isDisabled(), true, "a clean repository has a zero count");
+      assert.equal(await panel.getByRole("region").count(), 0);
+      clean = false;
       failSources = true;
       await refresh.click();
-      await sources.getByRole("alert").waitFor();
+      await panel.getByText("+407", { exact: true }).waitFor();
+      await panel.getByRole("alert").filter({ hasText: "Conversation sources" }).waitFor();
       failSources = false;
-      await sources.getByRole("button", { name: "Retry", exact: true }).click();
-      await sources.getByRole("alert").waitFor({ state: "hidden" });
+      await panel.getByRole("button", { name: "Retry", exact: true }).click();
+      await panel.getByRole("alert").waitFor({ state: "hidden" });
       await sources.getByText("0", { exact: true }).waitFor();
       await page.keyboard.press("Escape");
       assert.equal(commands.some(c => ["prompt", "abort", "set_model", "get_commands"].includes(c.type)), false);

@@ -6,7 +6,9 @@ import { useHorizontalStrip } from "@/hooks/useHorizontalStrip";
 import { useI18n } from "@/hooks/useI18n";
 import type { FileLineRange } from "@/lib/file-links";
 import type { FileViewerDisplayMode, FileViewerState } from "@/lib/file-viewer-state";
-import { PanelToolIcon } from "./PanelTools";
+import { panelTabCloseItems, PanelToolIcon } from "./PanelTools";
+import { SidebarMenu, type SidebarMenuAnchor } from "./SidebarMenu";
+import { CloseIcon } from "./SidebarIcons";
 
 export interface Tab {
   id: string;
@@ -29,18 +31,24 @@ interface Props {
   activeTabId: string;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
+  onCloseTabs: (keepId: string | null) => void;
   onReorderTab?: (source: string, target: string, after: boolean) => void;
   onOpenFiles?: () => void;
   onOpenTools?: () => void;
 }
 
-export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles, onOpenTools, onReorderTab }: Props) {
+export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onCloseTabs, onOpenFiles, onOpenTools, onReorderTab }: Props) {
   const { t } = useI18n();
   // The strip has no scrollbar (globals.css): a vertical wheel scrolls it
   // sideways, and an opened or selected tab is brought into view.
   const listRef = useHorizontalStrip<HTMLDivElement>('[role="tab"][aria-selected="true"]', `${tabs.length}\n${activeTabId}`);
   const draggedId = useRef<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; after: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; anchor: SidebarMenuAnchor; opener: HTMLElement } | null>(null);
+  const menuTab = menu && tabs.find(tab => tab.id === menu.id);
+  const openTabMenu = (id: string, opener: HTMLElement, anchor?: SidebarMenuAnchor) => {
+    setMenu({ id, opener, anchor: anchor ?? { kind: "rect", rect: opener.getBoundingClientRect(), align: "start" } });
+  };
 
   const closeTabWithFocus = (tabId: string, restoreFocus: boolean) => {
     const index = tabs.findIndex((item) => item.id === tabId);
@@ -68,6 +76,13 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles
             className={`file-tab${isActive ? " is-active" : ""}`}
             aria-label={tab.kind === "terminal" ? t("terminal.tabLabel", { name: tab.label }) : tab.kind === "agent" ? t("subagent.tabLabel", { name: tab.label }) : tab.kind === "side" ? t("sideChat.tabLabel") : tab.label}
             aria-selected={isActive}
+            aria-haspopup="menu"
+            onContextMenu={event => {
+              event.preventDefault();
+              event.stopPropagation();
+              openTabMenu(tab.id, event.currentTarget, event.clientX || event.clientY
+                ? { kind: "point", x: event.clientX, y: event.clientY } : undefined);
+            }}
             draggable={Boolean(onReorderTab)}
             onDragStart={(event) => {
               if (!onReorderTab) return;
@@ -101,7 +116,10 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles
             aria-keyshortcuts={onReorderTab ? "Alt+ArrowLeft Alt+ArrowRight Delete" : "Delete"}
             onKeyDown={(event) => {
               if (event.target !== event.currentTarget || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === "Enter" || event.key === " ") {
+              if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                event.preventDefault();
+                openTabMenu(tab.id, event.currentTarget);
+              } else if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 onSelectTab(tab.id);
               } else if (event.key === "Delete" && !tab.closing) {
@@ -188,6 +206,14 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onOpenFiles
       title={t(onOpenTools ? "panel.newTab" : "files.chooseFile")} aria-label={t(onOpenTools ? "panel.newTab" : "files.chooseFile")}>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg>
     </button>}
+    {menu && menuTab && <SidebarMenu open anchor={menu.anchor} sheet={false} width={224}
+      ariaLabel={menuTab.label} cancelLabel={t("chat.close")} returnFocusTo={menu.opener}
+      onClose={() => setMenu(null)} items={[
+        { type: "item", id: "close", label: t(menuTab.kind === "terminal" ? "terminal.close" : "panel.closeTab"),
+          icon: <CloseIcon size={16} />, disabled: menuTab.closing, onSelect: () => closeTabWithFocus(menuTab.id, true) },
+        { type: "separator", id: "separator" },
+        ...panelTabCloseItems(t, tabs, menuTab.id, onCloseTabs),
+      ]} />}
     </div>
   );
 }

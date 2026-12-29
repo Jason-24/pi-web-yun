@@ -260,6 +260,8 @@ function render(props = {}) {
     server: server(),
     selectedSessionId: "s1",
     sessions: catalog,
+    sessionTitle: "Current chat",
+    backButton: h("button", null, "Back to chat"),
     copied: false,
     onCopy() {},
     t,
@@ -269,7 +271,7 @@ function render(props = {}) {
 
 test("a quiet page reads OK: no issue list, the meter's scale in its label, every section", () => {
   const html = render();
-  assert.match(html, /<span class="debug-panel-status is-muted"><span class="debug-dot is-ok" aria-hidden="true"><\/span><span class="debug-panel-status-text">OK<\/span><\/span>/);
+  assert.match(html, /<span class="debug-panel-status is-ok"><span class="debug-dot is-ok" aria-hidden="true"><\/span><span class="debug-panel-status-text">OK<\/span><\/span>/);
   assert.doesNotMatch(html, /<ul/, "no issues, no list");
   // The meter's name says what its slots count: the slots' own titles are not read inside an image.
   assert.ok(ariaLabels(html).includes("http/1.1 · six connections per origin, shared by all tabs · 2/6 · Agent 1 · File watch 1"), ariaLabels(html).join("\n"));
@@ -280,8 +282,11 @@ test("a quiet page reads OK: no issue list, the meter's scale in its label, ever
   const text = visibleText(html);
   assert.doesNotMatch(text, /six connections|every 15s|timeout 10m|stale after/);
   assert.doesNotMatch(html, /<dl|<dt|debug-panel-footer/);
-  assert.match(html, /<span class="debug-panel-heading" title="Read-only: [^"]+">Debug<\/span>/);
-  assert.match(html, /<button type="button" class="debug-panel-copy"[^>]*>Copy JSON<\/button>/);
+  assert.match(html, /<h1 class="debug-panel-heading" title="Read-only: [^"]+">Debug<\/h1>/);
+  assert.match(html, /<span class="debug-session-title" title="Current chat">Current chat<\/span>/);
+  assert.match(html, /class="debug-panel-copy"[^>]*aria-label="Copy JSON"/);
+  assert.match(html, /Back to chat<\/button><\/div><\/header>/);
+  assert.equal((html.match(/<h2 class="debug-col-head">/g) ?? []).length, 3);
   // No live region: a screen reader would read every change out.
   assert.doesNotMatch(html, /role="status"|aria-live/);
 });
@@ -490,6 +495,16 @@ test("sessions on the server: grouped by project, the chat's first and not repea
   assert.match(list, /^<div class="debug-list"><div class="debug-row debug-list-head" aria-hidden="true"><span><\/span><span>Session<\/span><span class="debug-list-head-holders">Held by<\/span><span class="debug-list-head-idle">Reap countdown<\/span><\/div><div class="debug-group">/);
 });
 
+test("the first poll has one status while the page remains readable and both remote sections reserve space", () => {
+  const waiting = render({ server: EMPTY_DEBUG_SERVER_READING });
+  assert.equal(visibleText(waiting).split(t("debug.poll.waiting")).length - 1, 1);
+  assert.equal((waiting.match(/class="debug-placeholder" aria-hidden="true"/g) ?? []).length, 2);
+  assert.match(waiting, /class="debug-measures"/);
+  const failed = render({ server: { ...EMPTY_DEBUG_SERVER_READING, failure: { kind: "timeout", status: null, at: LOCAL - SECOND } } });
+  assert.doesNotMatch(failed, /class="debug-placeholder"/);
+  assert.equal(visibleText(failed).includes(t("debug.poll.waiting")), false);
+});
+
 test("a chat that moved on waits for its own answer; a hidden page pauses", () => {
   // The chat moved to s2: the answer about s1 still on screen is not s2's.
   const moved = render({ page: page({ client: client({ sessionId: "s2" }) }), selectedSessionId: "s2" });
@@ -690,10 +705,9 @@ test("the panel keeps to the theme and to Safari 16.2: tokens, the three state c
   assert.doesNotMatch(css, /:has\(|&|transition/);
   // Rules are flat: only the container queries hold rules inside braces.
   const outside = css.replace(/@container debug-panel \(max-width: \d+px\) \{[^]*?\n\}\n/g, "");
-  // Three columns on a wide panel, each but the page's capped; the sessions under the server's
-  // pages on a narrower one (its height going to their row); one above the other on a phone.
-  assert.match(css, /\.debug-cols \{\s*display: grid;\s*grid-template-areas: "page server sessions";\s*grid-template-columns: minmax\(320px, max-content\) minmax\(340px, 480px\) minmax\(360px, 560px\);/);
-  assert.match(css, /@container debug-panel \(max-width: 1239px\) \{\s*\.debug-cols \{\s*grid-template-areas: "page server" "page sessions";\s*grid-template-columns: minmax\(320px, max-content\) minmax\(0, 560px\);\s*grid-template-rows: auto 1fr;/);
+  // The three sections adapt to the workspace width, including split views.
+  assert.match(css, /\.debug-cols \{\s*display: grid;\s*grid-template-areas: "page server sessions";/);
+  assert.match(css, /@container debug-panel \(max-width: 1079px\) \{\s*\.debug-cols \{\s*grid-template-areas: "page server" "page sessions";[^}]*grid-template-rows: auto 1fr;/);
   assert.match(css, /@container debug-panel \(max-width: 760px\) \{\s*\.debug-cols \{\s*grid-template-areas: "page" "server" "sessions";\s*grid-template-columns: minmax\(0, 1fr\);/);
   // A measure's details wrap in the table instead of widening it.
   assert.match(css, /\.debug-measure-sub,\s*\.debug-measure-empty \{\s*grid-column: 2 \/ -1;\s*width: 0;\s*min-width: 100%;/);
@@ -723,7 +737,7 @@ test("a tooltip holds the view still: the mouse on a titled element freezes what
   assert.match(panelSource, /const shown = held \?\? \{ page, server, samples \};/);
 });
 
-test("the Debug button only toggles its panel, left of the session stats", () => {
+test("the Debug button only toggles its panel, left of the session overview", () => {
   const button = between(shellSource, "const renderDebugButton = (mobile: boolean) => {", "const renderMainFileToggle");
   assert.match(button, /onClick=\{\(\) => toggleTopPanel\("debug", mobile\)\}/);
   assert.doesNotMatch(button, /handleSystemInfoToggle|sendAgentCommand|fetch\(|setSessionKey|loadSession|systemInfoLoaderRef/);
@@ -734,8 +748,8 @@ test("the Debug button only toggles its panel, left of the session stats", () =>
   assert.notEqual(enLocale.messages["debug.title"], enLocale.messages["session.title"], "e2e finds the stats button by its own name");
 
   // The fork keeps usage in the composer and Debug in the conversation header.
-  assert.match(shellSource, /currentView === "chat" && renderDebugButton\(false\)/);
-  assert.match(button, /marginLeft: mobile \? 0 : "auto"/);
+  const actions = between(shellSource, 'className="workspace-header-actions"', "</div>");
+  assert.match(actions, /currentView === "chat" && renderDebugButton\(false\)[\s\S]*renderSessionOverview\(false\)/);
   assert.match(shellSource, /!isNarrowMobile && currentView === "chat" && renderDebugButton\(true\)/);
   assert.match(shellSource, /\{renderChatToolbarActions\(true\)\}\s*\{renderDebugButton\(true\)\}\s*<\/div>/);
 });
@@ -776,7 +790,7 @@ test("AppShell reads the chat's reader through its toolbar feed and keeps the pa
   // Registering the reader renders nothing: lib/chat-toolbar-feed.test.mjs.
   assert.match(shellSource, /onToolbarFeed=\{handleToolbarFeed\}/);
   assert.match(shellSource, /readerRef=\{debugSnapshotReaderRef\}/);
-  assert.match(shellSource, /<DebugPanelBoundary fallback=\{translate\("debug\.failed"\)\}>\s*<DebugPanel\s/);
+  assert.match(shellSource, /<DebugPanelBoundary fallback=\{translate\("debug\.failed"\)\} backButton=\{workspaceBackButton\}>\s*<DebugPanel\s/);
   assert.match(shellSource, /useEffect\(\(\) => \{\s*startPageVisibilityTracking\(\);\s*\}, \[\]\);/);
   for (const [name, next] of [["handleCwdChange", "handleSelectSession"], ["handleSelectSession", "handleNewSession"], ["handleNewSession", "handleSessionCreated"], ["handleSessionDeleted", "handleOpenFile"]]) {
     const body = between(shellSource, `const ${name} = useCallback`, `const ${next} = useCallback`);

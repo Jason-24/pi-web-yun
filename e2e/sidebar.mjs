@@ -26,9 +26,10 @@ export async function showSidebarFiles(page) {
   if (page.viewportSize().width >= 1200) {
     await showRightPanel(page);
     const panel = page.locator("#file-panel");
-    const restore = panel.locator(".workbench-tree-restore");
-    if (!await panel.locator("#workbench-file-tree").isVisible() && !await restore.isVisible()) {
-      if (!await panel.locator(".panel-tool-launcher").isVisible()) await panel.locator(".file-tab-add").click();
+    const restore = panel.locator('.file-tree-toggle[aria-expanded="false"]');
+    const inLauncher = await panel.locator(".panel-tool-launcher").isVisible();
+    if (inLauncher || (!await panel.locator("#workbench-file-tree").isVisible() && !await restore.isVisible())) {
+      if (!inLauncher) await panel.locator(".file-tab-add").click();
       await panel.locator('[data-panel-tool="files"]').click();
     }
     await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished.catch(() => {}))));

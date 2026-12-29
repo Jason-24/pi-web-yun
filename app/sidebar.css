@@ -1722,6 +1722,14 @@ a.session-tree-main {
   opacity: 0.6;
 }
 
+.file-explorer-search { padding: 2px 8px 6px; }
+.file-explorer-search-input {
+  width: 100%; box-sizing: border-box; padding: 6px 24px; border: 1px solid var(--border);
+  border-radius: 8px; outline: none; background: var(--bg); color: var(--text);
+  font-family: var(--font-mono); font-size: 11px;
+}
+.file-explorer-search-input:focus { border-color: var(--accent); }
+
 /* Under the head's line, on the boxes' edges. */
 /* The tree's first row 4px under the head's line (with the tree's own 2px),
    as close as it sits under the boxes below the sessions. */

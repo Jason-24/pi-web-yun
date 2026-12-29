@@ -45,8 +45,8 @@ async function checkFilesRightClick(page, fixture) {
   await showSidebarFiles(page);
   const files = page.locator("#session-sidebar-panel-files");
   const menu = page.getByRole("menu", { name: "File actions", exact: true });
-  const changes = files.getByRole("button", { name: "2 changed files", exact: true });
-  await changes.click();
+  await files.getByRole("button", { name: "File actions", exact: true }).click();
+  await menu.getByRole("menuitemcheckbox", { name: "Show changed files only" }).click();
   const menuOf = async (name) => {
     await files.locator(".file-tree-row").filter({ hasText: name }).click({ button: "right" });
     await menu.waitFor();
@@ -64,7 +64,7 @@ async function checkFilesRightClick(page, fixture) {
   await menuOf("project-note.html");
   assert.deepEqual(await menuOf("removed-note.txt"), ["Insert path into chat", "Copy absolute path"]);
   await page.keyboard.press("Escape");
-  await changes.click();
+  await files.getByRole("button", { name: "All files", exact: true }).click();
   await files.getByTitle(fixture.note.replace(/\\/g, "/"), { exact: true }).waitFor();
 
   await files.locator(".project-picker button[aria-haspopup]").last().click();
