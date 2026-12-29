@@ -3,6 +3,8 @@
 // background tab shows it needs attention without being opened. Colors match
 // the sidebar's status dots (app/sidebar.css: awaiting amber, unread blue).
 
+import { APP_ICON_192 } from "./app-icons";
+
 export interface FaviconBadgeCounts {
   awaiting: number;
   unread: number;
@@ -13,7 +15,7 @@ export interface FaviconBadge {
   count: number;
 }
 
-export const FAVICON_BASE_ICON_URL = "/icons/yun-mark-192.png";
+export const FAVICON_BASE_ICON_URL = APP_ICON_192;
 export const FAVICON_BADGE_MAX_COUNT = 99;
 
 export const FAVICON_BADGE_COLORS = {

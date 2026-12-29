@@ -1,9 +1,27 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
 const { GET, dynamic } = await jiti.import("./manifest.webmanifest/route.ts");
+
+test("installed apps keep their identity and get new icon URLs when the artwork changes", async () => {
+  const { id, start_url, icons } = await GET().json();
+  assert.equal(id, "/");
+  assert.equal(start_url, "/");
+  assert.deepEqual(icons.map(icon => icon.sizes), ["192x192", "512x512"]);
+  const { APPLE_TOUCH_ICON } = await jiti.import("../lib/app-icons.ts");
+  const { FAVICON_BASE_ICON_URL } = await jiti.import("../lib/favicon-badge.ts");
+  assert.equal(FAVICON_BASE_ICON_URL, icons[0].src);
+  for (const src of [...icons.map(icon => icon.src), APPLE_TOUCH_ICON]) {
+    const url = new URL(src, "https://pi.test");
+    const png = readFileSync(new URL(`../public${url.pathname}`, import.meta.url));
+    const version = createHash("sha256").update(png).digest("hex").slice(0, 12);
+    assert.equal(url.searchParams.get("v"), version, "run node scripts/export-icons.mjs after updating icons");
+  }
+});
 
 test("manifest route reads the app name at runtime without changing other metadata", async () => {
   const original = process.env.PI_WEB_APP_NAME;

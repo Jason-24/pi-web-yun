@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { DevIndicatorPreference } from "@/components/DevIndicatorPreference";
 import { PwaRegistration } from "@/components/PwaRegistration";
+import { APP_ICON_192, APPLE_TOUCH_ICON } from "@/lib/app-icons";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "katex/dist/katex.min.css";
 import "./fonts.css";
@@ -26,14 +27,14 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       {
-        url: "/icons/yun-mark-192.png",
+        url: APP_ICON_192,
         sizes: "192x192",
         type: "image/png",
       },
     ],
     apple: [
       {
-        url: "/icons/yun-mark-apple-touch.png",
+        url: APPLE_TOUCH_ICON,
         sizes: "180x180",
         type: "image/png",
       },

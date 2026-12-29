@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { APP_ICON_192, APP_ICON_512 } from "../../lib/app-icons";
 
 export const dynamic = "force-dynamic";
 
@@ -18,13 +19,13 @@ export function GET() {
     lang: "en",
     icons: [
       {
-        src: "/icons/yun-mark-192.png",
+        src: APP_ICON_192,
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icons/yun-mark-512.png",
+        src: APP_ICON_512,
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
