@@ -35,7 +35,7 @@ export async function checkProviderKey(page) {
   for (const [url, answer] of Object.entries(fixtures)) await page.route(url, answer);
   try {
     const settings = await openSettings(page, "Models");
-    await settings.getByRole("complementary").getByRole("button", { name: "Add provider", exact: true }).click();
+    await settings.locator(".config-page-heading").getByRole("button", { name: "Add provider", exact: true }).click();
     await page.getByRole("dialog", { name: "Add provider" }).getByText("Acme", { exact: true }).click();
     const [ownSave, footerSave] = [settings.getByRole("button", { name: "Save", exact: true }).first(), settings.getByRole("button", { name: "Save", exact: true }).last()];
     // Not a password box: a password manager would take the pane for a login form.
@@ -54,6 +54,7 @@ export async function checkProviderKey(page) {
     await page.locator("dialog.config-confirm-dialog").getByRole("button", { name: "Delete", exact: true }).click();
     await settings.getByText("Acme Deep", { exact: true }).waitFor({ state: "detached" });
     // A key from the server's environment is not PI-YUN's to remove: the pane names it instead (#2315).
+    await settings.getByRole("button", { name: "Back to Models", exact: true }).click();
     await settings.getByRole("button", { name: "Envco", exact: true }).click();
     await settings.getByText("environment variable ENVCO_API_KEY", { exact: true }).waitFor();
     assert.equal(await settings.getByRole("button", { name: "Delete", exact: true }).count(), 0);
