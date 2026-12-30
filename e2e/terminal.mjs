@@ -8,17 +8,38 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { openSettings, closeSettings } from "./settings.mjs";
 import { showRightPanel, showSidebarFiles, showSidebarSessions } from "./sidebar.mjs";
 
 async function openWorkspaceTerminal(page) {
-  const menu = page.locator("#workbench-file-tree").getByRole("button", { name: "File actions", exact: true });
-  const docked = await menu.isVisible();
-  if (docked) await menu.click();
-  await page.getByRole(docked ? "menuitem" : "button", { name: "Open workspace terminal", exact: true }).click();
+  const files = page.locator("#session-sidebar-panel-files");
+  const menu = files.getByRole("button", { name: "File actions", exact: true });
+  const direct = files.getByRole("button", { name: "Open workspace terminal", exact: true });
+  await menu.or(direct).waitFor();
+  if (await direct.isVisible()) return direct.click();
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Open workspace terminal", exact: true }).click();
+}
+
+// PI-YUN runs PowerShell on Windows and this fixture selects bash elsewhere.
+// Keep the shell running across commands so the PID and environment prove continuity.
+function terminalCommands(page) {
+  const run = async (bash, powershell = bash) => {
+    await page.locator(".terminal-panel:visible .xterm-helper-textarea").focus();
+    await page.keyboard.type(process.platform === "win32" ? powershell : bash);
+    await page.keyboard.press("Enter");
+  };
+  const waitOutput = (pattern) => page.waitForFunction((source) => {
+    const panel = [...document.querySelectorAll(".terminal-panel")].find((element) => element.getBoundingClientRect().width > 0);
+    return new RegExp(source).test(panel?.querySelector(".xterm-rows")?.textContent ?? "");
+  }, pattern);
+  return { run, waitOutput };
 }
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-assert.ok(!existsSync(join(root, ".next/dev/lock")), "Run in a checkout without an active dev server");
+const mode = process.env.E2E_SERVER_MODE || "dev";
+assert.ok(mode === "dev" || mode === "start", "E2E_SERVER_MODE must be dev or start");
+assert.ok(mode !== "dev" || !existsSync(join(root, ".next/dev/lock")), "Run in a checkout without an active dev server");
 const artifacts = mkdtempSync(join(tmpdir(), "pi-web-terminal-e2e-"));
 console.log(`Artifacts: ${artifacts}`);
 const agentDir = join(artifacts, "agent");
@@ -48,7 +69,7 @@ const port = probe.address().port;
 await new Promise((resolve) => probe.close(resolve));
 const base = `http://127.0.0.1:${port}`;
 const log = createWriteStream(join(artifacts, "server.log"));
-const server = spawn(process.execPath, [join(root, "node_modules/next/dist/bin/next"), "dev", "-H", "127.0.0.1", "-p", String(port)], {
+const server = spawn(process.execPath, [join(root, "node_modules/next/dist/bin/next"), mode, "-H", "127.0.0.1", "-p", String(port)], {
   cwd: root,
   env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_WEB_PASSWORD: "", NEXT_TELEMETRY_DISABLED: "1", HISTFILE: process.platform === "win32" ? "NUL" : "/dev/null", BASH_SILENCE_DEPRECATION_WARNING: "1", SHELL: process.platform === "win32" ? process.env.SHELL : "/bin/bash" },
   stdio: ["ignore", "pipe", "pipe"],
@@ -64,7 +85,7 @@ try {
     assert.ok(i < 120 && server.exitCode === null, "Server did not become ready");
     await delay(500);
   }
-  browser = await chromium.launch();
+  browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL });
   // E2E_ONLY=touch-paste runs only that part.
   const only = process.env.E2E_ONLY?.split(",");
   for (const viewport of only && !only.includes("basic") ? [] : [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -85,21 +106,11 @@ try {
       const character = panel?.querySelector(`.xterm-rows span${bold ? ".xterm-bold" : ":not(.xterm-bold)"}`);
       return character && getComputedStyle(character).fontWeight === String(weight);
     }, { weight, bold });
-    const run = async (command) => {
-      await page.locator(".terminal-panel:visible .xterm-helper-textarea").focus();
-      await page.keyboard.type(command);
-      await page.keyboard.press("Enter");
-    };
-    const waitOutput = (pattern) => page.waitForFunction((source) => {
-      const panel = [...document.querySelectorAll(".terminal-panel")].find((element) => element.getBoundingClientRect().width > 0);
-      return new RegExp(source).test(panel?.querySelector(".xterm-rows")?.textContent ?? "");
-    }, pattern);
+    const { run, waitOutput } = terminalCommands(page);
     const showSidebar = async () => {
       const button = page.getByRole("button", { name: "Show sidebar", exact: true });
-      if (await button.count()) await button.click();
+      if (await button.isVisible()) await button.click();
     };
-    // The explorer and its terminal button are in the sidebar's files, the
-    // session rows in its sessions: one above the other on a desktop, tabs on a phone.
     const showTab = (name) => (name === "Files" ? showSidebarFiles(page) : showSidebarSessions(page));
     const filesPanel = page.locator("#session-sidebar-panel-files");
     const showPanel = () => showRightPanel(page);
@@ -114,9 +125,15 @@ try {
       await showTab("Files");
       await openWorkspaceTerminal(page);
       await ready();
-      await run("export PR695_TOKEN=alive; printf '\\nTOKEN:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
+      await run("export PR695_TOKEN=alive; printf '\\nTOKEN:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"",
+        "$env:PR695_TOKEN='alive'; 'TOKEN:{0}:{1}' -f $env:PR695_TOKEN, $PID");
       await waitOutput("TOKEN:alive:[0-9]+");
       const pid = (await text()).match(/TOKEN:alive:(\d+)/)[1];
+      const checkShell = async (label) => {
+        await run(`printf '\\n${label}:%s:%s\\n' "$PR695_TOKEN" "$$"`,
+          `'${label}:{0}:{1}' -f $env:PR695_TOKEN, $PID`);
+        await waitOutput(`${label}:alive:${pid}`);
+      };
       const [id] = created;
       assert.equal(created.size, 1);
 
@@ -125,24 +142,25 @@ try {
       const trackFontConnections = (request) => {
         if (/\/api\/terminal(?:$|\/events)/.test(new URL(request.url()).pathname)) fontConnections.push(request.url());
       };
-      page.on("request", trackFontConnections);
-      await hidePanel();
-      await showSidebar();
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
-      await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Fonts & layout" }).click();
-      await page.getByRole("textbox", { name: "Monospace font", exact: true }).fill("monospace");
-      await page.getByRole("slider", { name: "Monospace font weight", exact: true }).fill("600");
-      await page.keyboard.press("Escape");
-      if (viewport.width <= 640) {
-        await page.locator(".sidebar-overlay-backdrop").click({ position: { x: viewport.width - 5, y: 100 } });
-      }
-      await showPanel();
-      await ready();
+      const changeFonts = async edit => {
+        page.on("request", trackFontConnections);
+        await hidePanel();
+        await openSettings(page, "Fonts & layout");
+        await edit();
+        await closeSettings(page);
+        if (viewport.width <= 640) await page.getByRole("button", { name: "Show sidebar", exact: true }).waitFor();
+        await showPanel();
+        await ready();
+      };
+      await changeFonts(async () => {
+        await page.getByRole("textbox", { name: "Monospace font", exact: true }).fill("monospace");
+        await page.getByRole("slider", { name: "Monospace font weight", exact: true }).fill("600");
+      });
       assert.match(await page.locator(".terminal-panel:visible .xterm-rows").evaluate((el) => getComputedStyle(el).fontFamily), /^monospace,/);
       await expectFontWeight(600);
-      await run("printf '\\nFONT:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
-      await waitOutput(`FONT:alive:${pid}`);
-      await run("printf '\\033[1mBOLD_FONT\\033[0m\\n'");
+      await checkShell("FONT");
+      await run("printf '\\033[1mBOLD_FONT\\033[0m\\n'",
+        '[Console]::WriteLine("$([char]27)[1mBOLD_FONT$([char]27)[0m")');
       await expectFontWeight(700, true);
       page.off("request", trackFontConnections);
       assert.deepEqual(fontConnections, [], "Font changes must not recreate terminals or reconnect streams");
@@ -159,10 +177,10 @@ try {
       await hidePanel();
       await showSidebar();
       await showTab("Sessions");
-      await page.getByText("Terminal session two", { exact: true }).click();
+      await page.locator("#session-sidebar-panel-sessions .session-tree-session").getByRole("link", { name: "Terminal session two", exact: true }).click();
+      await page.getByText("Terminal session two message", { exact: true }).waitFor();
       await showPanel();
-      await run("printf '\\nSESSION:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
-      await waitOutput(`SESSION:alive:${pid}`);
+      await checkShell("SESSION");
 
       // The terminal's own theme swaps xterm's palette in place and survives a reload.
       const terminalBackground = () => page.locator(".terminal-panel:visible .xterm-viewport").evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -171,11 +189,11 @@ try {
       await page.locator('.terminal-panel:visible[data-terminal-theme="light"]').waitFor();
       assert.equal(await terminalBackground(), "rgb(251, 251, 252)");
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), appTheme);
-      await run("printf '\\nTHEME:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
-      await waitOutput(`THEME:alive:${pid}`);
+      await checkShell("THEME");
 
       // A program that asks the terminal a question and reads the answer, as vim does when it starts.
-      await run("printf '\\033[>c'; read -rs -d c -t 5; printf '\\nQUERY:%s\\n' done");
+      await run("printf '\\033[>c'; read -rs -d c -t 5; printf '\\nQUERY:%s\\n' done",
+        '[Console]::Write("$([char]27)[>c"); $end=(Get-Date).AddSeconds(5); while((Get-Date) -lt $end){if([Console]::KeyAvailable -and [Console]::ReadKey($true).KeyChar -eq "c"){break}}; "QUERY:"+"done"');
       await waitOutput("QUERY:done");
 
       await page.reload();
@@ -186,10 +204,9 @@ try {
       await page.getByRole("button", { name: "Switch terminal to dark theme", exact: true }).click();
       assert.equal(await terminalBackground(), "rgb(17, 19, 24)");
       assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:terminal-theme")), "dark");
-      await run("printf '\\nREFRESH:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
       // The history drawn after the reload holds the question asked above. Its answer typed at
       // the prompt would have joined this command, which then never prints its line.
-      await waitOutput(`REFRESH:alive:${pid}`);
+      await checkShell("REFRESH");
       assert.doesNotMatch(await text(), /0;276;0c/, "replayed history must not type terminal answers at the prompt");
       assert.equal(created.size, 1, "refresh must reconnect, not create");
 
@@ -197,32 +214,23 @@ try {
       await page.locator(".terminal-panel:visible .is-connecting").waitFor();
       await context.setOffline(false);
       await ready();
-      await run("printf '\\nRECONNECT:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
-      await waitOutput(`RECONNECT:alive:${pid}`);
+      await checkShell("RECONNECT");
       assert.equal(((await text()).match(new RegExp(`REFRESH:alive:${pid}`, "g")) ?? []).length, 1, "reconnect must not replay delivered output");
 
       // The chat font size also sets the live terminal's (13px at its default) and refits the PTY.
       const xtermFontSize = () => page.locator(".terminal-panel:visible .xterm-rows").evaluate((el) => getComputedStyle(el).fontSize);
       const ptyColumns = async (label) => {
-        await run(`printf '\\n${label}:%s\\n' "$(stty size)"`);
+        await run(`printf '\\n${label}:%s\\n' "$(stty size)"`,
+          `'${label}:{0} {1}' -f [Console]::WindowHeight, [Console]::WindowWidth`);
         await waitOutput(`${label}:[0-9]+ [0-9]+`);
         return Number((await text()).match(new RegExp(`${label}:\\d+ (\\d+)`))[1]);
       };
       assert.equal(await xtermFontSize(), "13px");
       const columnsBefore = await ptyColumns("COLS_BEFORE");
       fontConnections.length = 0;
-      page.on("request", trackFontConnections);
-      await hidePanel();
-      await showSidebar();
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
-      await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Fonts & layout" }).click();
-      await page.getByRole("slider", { name: "Chat & terminal font size", exact: true }).fill("18");
-      await page.keyboard.press("Escape");
-      if (viewport.width <= 640) {
-        await page.locator(".sidebar-overlay-backdrop").click({ position: { x: viewport.width - 5, y: 100 } });
-      }
-      await showPanel();
-      await ready();
+      await changeFonts(async () => {
+        await page.getByRole("slider", { name: "Chat & terminal font size", exact: true }).fill("18");
+      });
       assert.equal(await xtermFontSize(), "17px");
       assert.ok(await ptyColumns("COLS_AFTER") < columnsBefore, "A larger font must refit the PTY to fewer columns");
       page.off("request", trackFontConnections);
@@ -272,7 +280,8 @@ try {
       await showTab("Files");
       await openWorkspaceTerminal(page);
       await ready();
-      await run("export PR695_WORKSPACE=retained");
+      await run("export PR695_WORKSPACE=retained",
+        "$env:PR695_WORKSPACE='retained'");
 
       // A second terminal in the same folder: its own shell, its own numbered tab, both kept by a reload.
       const createdBeforeSecond = created.size;
@@ -281,16 +290,19 @@ try {
       await ready();
       assert.equal(created.size, createdBeforeSecond + 1);
       // The shell compares its folder itself: a long temp path wraps in xterm's text, so it cannot be read back whole.
-      await run(`printf '\\nSECOND:%s:%s:%s\\n' "\${PR695_WORKSPACE:-none}" "$$" "$([ "$PWD" = ${JSON.stringify(workspace)} ] && echo same-folder || echo other-folder)"`);
+      await run(`printf '\\nSECOND:%s:%s:%s\\n' "\${PR695_WORKSPACE:-none}" "$$" "$([ "$PWD" = ${JSON.stringify(workspace)} ] && echo same-folder || echo other-folder)"`,
+        `$v=if($env:PR695_WORKSPACE){$env:PR695_WORKSPACE}else{'none'}; $where=if($PWD.Path -eq '${workspace.replaceAll("'", "''")}'){'same-folder'}else{'other-folder'}; 'SECOND:{0}:{1}:{2}' -f $v, $PID, $where`);
       await waitOutput("SECOND:none:[0-9]+:same-folder");
       const secondPid = (await text()).match(/SECOND:none:(\d+)/)[1];
       await page.reload();
       await ready();
       assert.equal(created.size, createdBeforeSecond + 1, "refresh must reconnect both, not create");
-      await run("printf '\\nSECOND_AGAIN:%s\\n' \"$$\"");
+      await run("printf '\\nSECOND_AGAIN:%s\\n' \"$$\"",
+        "'SECOND_AGAIN:' + $PID");
       await waitOutput(`SECOND_AGAIN:${secondPid}`);
       await page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }).click();
-      await run("printf '\\nFIRST_AGAIN:%s\\n' \"$PR695_WORKSPACE\"");
+      await run("printf '\\nFIRST_AGAIN:%s\\n' \"$PR695_WORKSPACE\"",
+        "'FIRST_AGAIN:' + $env:PR695_WORKSPACE");
       await waitOutput("FIRST_AGAIN:retained");
       // The Files pane's terminal button still shows the folder's terminal and starts no other.
       await hidePanel();
@@ -312,6 +324,9 @@ try {
       await filesPanel.getByRole("button").and(page.getByTitle(workspace, { exact: true })).first().click();
       await page.getByRole("menuitemradio").and(page.getByTitle(otherWorkspace, { exact: true })).click();
       await page.waitForFunction((root) => document.querySelector("#session-sidebar-panel-files .project-picker-button.is-project")?.title === root, otherWorkspace);
+      // A project switch can close the dock or the phone's sidebar.
+      await showSidebar();
+      await showTab("Files");
       await openWorkspaceTerminal(page);
       await ready();
       const workspaceTabs = await page.evaluate(() => JSON.parse(sessionStorage.getItem("pi-web:terminal-tabs")).tabs);
@@ -319,7 +334,8 @@ try {
       const otherId = workspaceTabs.find((tab) => tab.cwd === otherWorkspace).id;
       assert.equal((await (await fetch(`${base}/api/terminal/${otherId}`)).json()).cwd, otherWorkspace);
       await page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }).click();
-      await run("printf '\\nWORKSPACE:%s\\n' \"$PR695_WORKSPACE\"");
+      await run("printf '\\nWORKSPACE:%s\\n' \"$PR695_WORKSPACE\"",
+        "'WORKSPACE:' + $env:PR695_WORKSPACE");
       await waitOutput("WORKSPACE:retained");
       await page.screenshot({ path: join(artifacts, `${viewport.width}-workspaces.png`), fullPage: true });
       for (const name of ["workspace-a", "workspace-b"]) {
@@ -356,27 +372,19 @@ async function touchPaste(browser) {
   page.setDefaultTimeout(60_000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const run = async (command) => {
-    await page.locator(".terminal-panel:visible .xterm-helper-textarea").focus();
-    await page.keyboard.type(command);
-    await page.keyboard.press("Enter");
-  };
-  const waitOutput = (pattern) => page.waitForFunction((source) => {
-    const panel = [...document.querySelectorAll(".terminal-panel")].find((element) => element.getBoundingClientRect().width > 0);
-    return new RegExp(source).test(panel?.querySelector(".xterm-rows")?.textContent ?? "");
-  }, pattern);
+  const { run, waitOutput } = terminalCommands(page);
   const count = async (pattern) => ((await page.locator(".terminal-panel:visible .xterm-rows").innerText()).match(new RegExp(pattern, "g")) ?? []).length;
   const readLine = async (label) => {
     // READY_<label> is printed only by the command, not by its echo: `read` is about to wait.
-    await run(`printf '%s_%s\\n' READY ${label}; read -r X; printf '\\n${label}:[%s]\\n' "$X"`);
+    await run(`printf '%s_%s\\n' READY ${label}; read -r X; printf '\\n${label}:[%s]\\n' "$X"`,
+      `[Console]::WriteLine('READY_'+'${label}'); $v=[Console]::ReadLine(); '${label}:[{0}]' -f $v`);
     await waitOutput(`READY_${label}`);
-    await page.waitForTimeout(200);
   };
   try {
     await page.goto(`${base}/?session=terminal-a1`);
     await page.getByText("Terminal session one message", { exact: true }).waitFor();
     const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-    if (await showSidebar.count() && await showSidebar.isVisible()) await showSidebar.click();
+    if (await showSidebar.isVisible()) await showSidebar.click();
     await showSidebarFiles(page);
     await openWorkspaceTerminal(page);
     await page.locator(".terminal-panel:visible .is-ready").waitFor();
@@ -388,7 +396,7 @@ async function touchPaste(browser) {
     await readLine("KEY");
     await page.evaluate(() => navigator.clipboard.writeText("key-pw-1"));
     await pasteKey.click();
-    await page.waitForTimeout(300);
+    await waitOutput("key-pw-1");
     await page.keyboard.press("Enter");
     await waitOutput("KEY:\\[key-pw-1\\]");
     assert.equal(await count("KEY:\\[key-pw-1\\]"), 1);

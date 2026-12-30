@@ -43,6 +43,8 @@ async function check(mobile) {
       return reply({ success: true, data: command.type === "get_commands" ? { commands: slashCommands } : command.type === "get_state" ? state() : {} });
     }
     if (path.startsWith("/api/agent/")) return reply({ state: state() });
+    if (path === "/api/git/status") return reply({ isGitRepository: false, repositoryRoot: null, files: [] });
+    if (path.endsWith("/sources")) return reply({ sources: [], total: 0 });
     if (path === "/api/skills") return reply({ skills: [] });
     if (path === "/api/cwd/validate") return reply({ valid: true, cwd, projectRoot: cwd, projectKey: cwd });
     if (path === "/api/home") return reply({ home: "C:/Users/test" });
@@ -53,8 +55,8 @@ async function check(mobile) {
     return reply({});
   });
   const input = page.locator(".chat-input-textarea");
-  const skill = page.getByRole("button", { name: /^\/skill:writing/ });
-  const builtin = page.getByRole("button", { name: /^\/reload/ });
+  const skill = page.getByRole("option", { name: /^\/skill:writing/ });
+  const builtin = page.getByRole("option", { name: /^\/reload/ });
   const waitValue = value => page.waitForFunction(value => document.querySelector(".chat-input-textarea")?.value === value, value);
   try {
     await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded", timeout: 120000 });
@@ -65,8 +67,8 @@ async function check(mobile) {
     await input.fill("请润色这段话/");
     await skill.waitFor();
     assert.equal(await builtin.count(), 0, "inline slash offers skills only");
-    assert.equal(await page.getByRole("button", { name: /^\/deploy/ }).count(), 0);
-    assert.equal(await page.getByRole("button", { name: /^\/review/ }).count(), 0);
+    assert.equal(await page.getByRole("option", { name: /^\/deploy/ }).count(), 0);
+    assert.equal(await page.getByRole("option", { name: /^\/review/ }).count(), 0);
     if (mobile) await skill.tap();
     else await input.press("Tab");
     await waitValue("/skill:writing 请润色这段话");
@@ -91,6 +93,7 @@ async function check(mobile) {
     if (!mobile) {
       await page.getByRole("button", { name: "Conversation overview", exact: true }).click();
       await page.getByRole("dialog", { name: "Conversation overview", exact: true }).getByRole("button", { name: "Full history", exact: true }).click();
+      await page.locator('[data-workspace-page="history"]').waitFor();
       await page.locator('[data-workspace-view="chat"]').click();
     }
     await waitValue("/skill:writing 第一段\n请润色  保留结尾");

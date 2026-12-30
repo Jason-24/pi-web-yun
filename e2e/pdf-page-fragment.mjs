@@ -16,7 +16,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -81,6 +81,7 @@ mkdirSync(project, { recursive: true });
 mkdirSync(sessionDir, { recursive: true });
 
 const pdfPath = join(project, "report.pdf");
+const pdfHref = pathToFileURL(pdfPath).href;
 writeFileSync(pdfPath, buildFixturePdf(PAGE_COUNT));
 
 const entries = [
@@ -90,14 +91,14 @@ const entries = [
     id: "e0",
     parentId: null,
     timestamp,
-    message: { role: "user", content: `[PDF page ${PAGE}](${pdfPath}#page=${PAGE})` },
+    message: { role: "user", content: `[PDF page ${PAGE}](${pdfHref}#page=${PAGE})` },
   },
   {
     type: "message",
     id: "e1",
     parentId: "e0",
     timestamp,
-    message: { role: "user", content: `[PDF page 1](${pdfPath})` },
+    message: { role: "user", content: `[PDF page 1](${pdfHref})` },
   },
 ];
 writeFileSync(
@@ -170,7 +171,7 @@ try {
 
   // The headless shell has no PDF viewer (it downloads the file instead), so the
   // full Chromium build is required to observe the page the viewer lands on.
-  browser = await chromium.launch({ channel: "chromium" });
+  browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || "chromium" });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);

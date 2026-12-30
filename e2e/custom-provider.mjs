@@ -86,7 +86,7 @@ try {
     page.on("pageerror", error => errors.push(error.message));
     try {
       await page.goto(process.env.E2E_URL || "http://127.0.0.1:30141/", { waitUntil: "domcontentloaded", timeout: 120000 });
-      await page.waitForTimeout(900);
+      await page.getByRole("button", { name: "打开项目", exact: true }).waitFor();
       const button = (root, name) => root.getByRole("button", { name, exact: true }).filter({ visible: true });
       const side = button(page, "显示侧边栏");
       if (await side.isVisible()) await side.click();
@@ -113,7 +113,6 @@ try {
       await form.getByLabel(catalog[0].id, { exact: true }).check();
       await form.getByLabel(catalog[1].id, { exact: true }).check();
       await page.mouse.move(1, 1);
-      await page.waitForTimeout(220);
       const checkFit = () => form.evaluate(root => [root, root.querySelector(".setup-content"), root.querySelector(".setup-foot")]
         .every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1));
       await form.screenshot({ path: `${out}/live-${width}.png` });
@@ -184,7 +183,6 @@ try {
         });
         await page.mouse.move(1, 1);
         await form.locator(".setup-head h2").click();
-        await page.waitForTimeout(280);
         await form.screenshot({ path: out + "/manual-light.png", scale: "css" });
         assert.ok(await checkFit());
         const full = manual.locator(".setup-full-settings");
@@ -313,7 +311,6 @@ try {
       const sidebar = settings.locator(".config-sidebar:visible");
       await sidebar.evaluate(el => { el.scrollTop = 0; });
       await group.locator("[data-added]").waitFor({ state: "detached" });
-      await page.waitForTimeout(300);
       assert.ok(await sidebar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       await sidebar.screenshot({ path: `${out}/home-${width}.png`, scale: "css" });
       await button(group, "+ 添加模型").click();

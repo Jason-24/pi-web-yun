@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
 const artifacts = resolve("test-results/home-recents");
 mkdirSync(artifacts, { recursive: true });
 const browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+await installIdleAgentStream(context);
 await context.addInitScript(() => localStorage.setItem("pi-locale", "zh-CN"));
 const page = await context.newPage();
 const cwd = "D:/workspace/recent-tasks";
@@ -39,7 +41,6 @@ await context.route("**/api/**", async route => {
     if (session) return reply({ sessionId: session.id, info: session, tree: [], leafId: null,
       context: { messages: [], entryIds: [], hasMore: false, model: null, thinkingLevel: "off" } });
   }
-  if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
   if (path.startsWith("/api/agent/") && request.method() === "POST") {
     commands.push(request.postDataJSON()?.type);
     return reply({ success: true, data: {} });

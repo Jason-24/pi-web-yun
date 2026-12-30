@@ -1598,7 +1598,10 @@ function McpServerActions({ disabled, describedBy, removing, onRemove }: {
 function McpEnvSection({ server, cwd, readable }: { server: McpServerInfo; cwd: string | null; readable: boolean }) {
   const { t } = useI18n();
   const [values, setValues] = useState<Map<string, string> | null>();
-  const { scope, name, configKey } = server;
+  // Each fresh overview supplies a new list of names, even when the config
+  // key is unchanged. Refresh can then retry a failed read. A status-only
+  // update from Test keeps the same list and must not fetch values again.
+  const { scope, name, configKey, envNames } = server;
   useEffect(() => {
     if (!readable) return;
     const controller = new AbortController();
@@ -1606,10 +1609,10 @@ function McpEnvSection({ server, cwd, readable }: { server: McpServerInfo; cwd: 
       if (!controller.signal.aborted) setValues(result);
     });
     return () => controller.abort();
-  }, [scope, name, configKey, cwd, readable]);
+  }, [scope, name, configKey, envNames, cwd, readable]);
 
   const commands = new Set(server.commandFields.filter(field => field.kind === "env").map(field => field.name));
-  const rows = server.envNames.map(name => {
+  const rows = envNames.map(name => {
     const value = values?.get(name);
     return { name, key: revealHiddenCharacters(name), value: value === undefined ? undefined : revealHiddenCharacters(value) };
   });

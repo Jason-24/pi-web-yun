@@ -62,11 +62,11 @@ try {
       await page.screenshot({ path: resolve(artifacts, `${theme}-${width}.png`), animations: "disabled" });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       state.isCompacting = false;
-      await emit({ type: "compaction_end", aborted: true });
+      await emit({ type: "compaction_end", reason: "manual", aborted: true });
       await row.waitFor({ state: "hidden" });
-      await emit({ type: "auto_compaction_start" });
+      await emit({ type: "compaction_start", reason: "threshold" });
       await row.waitFor();
-      await emit({ type: "auto_compaction_end", aborted: true });
+      await emit({ type: "compaction_end", reason: "threshold", aborted: true });
       await row.waitFor({ state: "hidden" });
       assert.equal(await page.locator(".chat-input-textarea").inputValue(), "保留我的草稿");
       assert.equal(writes.some(command => ["prompt", "compact", "abort_compaction"].includes(command?.type)), false);

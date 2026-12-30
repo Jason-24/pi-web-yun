@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 import { showRightPanel, showSidebarFiles } from "./sidebar.mjs";
 
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
@@ -10,6 +11,7 @@ const artifacts = resolve("test-results/file-reading");
 mkdirSync(artifacts, { recursive: true });
 const browser = await chromium.launch({ headless: true, channel: process.env.E2E_BROWSER_CHANNEL || "chrome" });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+await installIdleAgentStream(context);
 const page = await context.newPage();
 page.setDefaultTimeout(25_000);
 const cwd = "D:/workspace/pi-web-yun";
@@ -68,7 +70,6 @@ await page.route("**/api/**", async route => {
   }
   if (path === `/api/sessions/${session.id}`) return reply({ sessionId: session.id, info: session, filePath: "", tree: [], leafId: null,
     context: { messages: [{ role: "user", content: "文件查找 [target] 只查文件内容", timestamp: 1793059200000 }], entryIds: ["user"], hasMore: false, thinkingLevel: "off", model: null } });
-  if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
   if (path.startsWith("/api/agent/") && request.method() === "POST") { commands.push(request.postDataJSON()?.type); return reply({ success: true, data: {} }); }
   return reply({});
 });

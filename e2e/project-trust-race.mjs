@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 import { toolSettingsFixture } from "./tool-settings-fixture.mjs";
 
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
@@ -19,6 +20,7 @@ const browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL
 try {
   for (const width of [1440, 390]) {
     const context = await browser.newContext({ viewport: { width, height: 960 }, reducedMotion: "reduce" });
+    await installIdleAgentStream(context);
     await context.addInitScript(() => localStorage.setItem("pi-locale", "en"));
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
@@ -50,7 +52,6 @@ try {
         messages: [{ role: "assistant", content: [{ type: "text", text: `Ready ${session.id}` }], timestamp: 1 }],
         entryIds: ["message"], hasMore: false, thinkingLevel: "off", model: null,
       } });
-      if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
       if (path.endsWith("/lease")) return reply({ running: false, awaitingInput: false, subagentsActive: false });
       if (path.endsWith("/state")) return reply({ state });
       if (path.startsWith("/api/agent/")) return reply(request.method() === "GET" ? { state } : { success: true, data: state });

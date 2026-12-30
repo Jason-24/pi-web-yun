@@ -5,26 +5,15 @@ import { openProviderSettings, openSettings } from "./settings.mjs";
 const browser = await chromium.launch({ headless: true, channel: process.env.E2E_BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: "en-US", reducedMotion: "reduce" });
 const page = await context.newPage();
-let selected = { provider: "relay", modelId: "first" };
-let thinking = "medium";
-let failure = false;
 let authFailure = true;
 let emptyModels = false;
-const writes = [];
 const configs = [];
 const resyncs = [];
 let holdSave;
 await context.addInitScript(() => localStorage.setItem("pi-locale", "en"));
 await context.route("**/api/**", async (route) => {
   const path = new URL(route.request().url()).pathname;
-  if (path === "/api/models/default" && route.request().method() === "PUT") {
-    writes.push(route.request().postDataJSON());
-    if (failure) return route.fulfill({ status: 409, json: { error: "Project overrides the default" } });
-    if (writes.at(-1).thinkingLevel) thinking = writes.at(-1).thinkingLevel;
-    else selected = { provider: writes.at(-1).provider, modelId: writes.at(-1).modelId };
-    return route.fulfill({ json: { ok: true } });
-  }
-  if (path === "/api/models") return route.fulfill({ json: { modelList: emptyModels ? [] : [{ provider: "relay", id: "first", name: "First" }, { provider: "relay", id: "second", name: "Second" }], defaultModel: selected, savedDefaultThinkingLevel: thinking, models: {} } });
+  if (path === "/api/models") return route.fulfill({ json: { modelList: emptyModels ? [] : [{ provider: "relay", id: "first", name: "First" }, { provider: "relay", id: "second", name: "Second" }], defaultModel: { provider: "relay", modelId: "first" }, savedDefaultThinkingLevel: "medium", models: {} } });
   if (path === "/api/models-config" && route.request().method() === "PUT") {
     configs.push(route.request().postDataJSON());
     if (holdSave) await holdSave;
@@ -44,7 +33,6 @@ await context.route("**/api/**", async (route) => {
 try {
  await page.goto(`${process.env.E2E_URL || "http://127.0.0.1:30141"}/`,{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole('button',{name:'Open project',exact:true}).waitFor();
- await page.waitForTimeout(1000);
  const settings=await openSettings(page,'Models');
  const notice=settings.locator('.models-load-notice');
  await notice.waitFor();

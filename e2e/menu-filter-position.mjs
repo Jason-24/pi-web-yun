@@ -21,7 +21,10 @@ try {
     if (path === "/api/sessions") return reply({ sessions, runningSessionIds: [], awaitingInputSessionIds: [] });
     if (path === "/api/sessions/ui-state") return reply({ state: { version: 1, revision: 1, sessions: {}, projects: {}, projectOrder: sessions.map(s => s.cwd) } });
     if (path === "/api/agent/running") return reply({ runningSessionIds: [], awaitingInputSessionIds: [] });
-    if (path === "/api/models") return reply({ models: {}, modelList: [], defaultModel: null });
+    if (path === "/api/models") return reply({
+      models: { "fixture/base": "Fixture" }, modelList: [{ provider: "fixture", id: "base", name: "Fixture" }],
+      defaultModel: { provider: "fixture", modelId: "base" },
+    });
     if (path === "/api/home") return reply({ home: "C:/Users/test" });
     if (path === "/api/worktrees") {
       const cwd = url.searchParams.get("cwd");

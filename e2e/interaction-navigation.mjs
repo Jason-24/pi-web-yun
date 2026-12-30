@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
-import { checkModelSelector } from "./model-selector.mjs";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
 const artifacts = resolve("test-results/interaction-navigation");
@@ -20,6 +20,7 @@ const models = Array.from({ length: 15 }, (_, i) => ({ provider: "e2e", id: `mod
 try {
   for (const width of [1440, 390]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 640 });
+    await installIdleAgentStream(context);
     await context.addInitScript(() => localStorage.setItem("pi-locale", "en"));
     const page = await context.newPage();
     const errors = [], commands = [];
@@ -44,7 +45,6 @@ try {
         if (session) return reply({ sessionId: session.id, info: session, tree: [], leafId: null,
           context: { messages: [], entryIds: [], hasMore: false, model: null, thinkingLevel: "off" } });
       }
-      if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
       if (path.startsWith("/api/agent/") && request.method() === "POST") commands.push(request.postDataJSON()?.type);
       return reply({});
     });
@@ -82,7 +82,7 @@ try {
     await page.keyboard.press("Escape");
     assert.equal(await composer.inputValue(), "Preserve my draft");
     if (width === 1440) {
-      const toggle = page.locator(".sidebar-search-toggle");
+      const toggle = page.getByRole("button", { name: "Search conversations", exact: true });
       await toggle.click();
       const search = page.locator("#session-search-input");
       await search.fill("Task");
@@ -102,7 +102,6 @@ try {
       assert.equal(await search.count(), 0);
       assert.equal(await toggle.evaluate(el => el === document.activeElement), true);
     }
-    await checkModelSelector(page, { base, project: cwd, artifacts });
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     if (!await trigger.isVisible()) await page.locator(".composer-model-trigger").click();
     await trigger.click();

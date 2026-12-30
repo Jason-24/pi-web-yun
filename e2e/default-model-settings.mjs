@@ -32,7 +32,6 @@ await context.route("**/api/**", async (route) => {
 try {
   await page.goto(`${process.env.E2E_URL || "http://127.0.0.1:30141"}/`, { waitUntil: "domcontentloaded", timeout: 120000 });
   await page.getByRole("button", { name: "Open project" }).waitFor();
-  await page.waitForTimeout(1000);
   const settings = await openSettings(page, "Models");
   const defaults = settings.locator(".model-defaults");
   const toggle = defaults.locator(".model-defaults-toggle");
@@ -46,10 +45,8 @@ try {
   assert.equal(writes.length, 0, "Opening defaults must not save settings");
   const picker = settings.getByLabel("Default model for new chats");
   await picker.waitFor();
-  await mkdir("test-results/default-model-settings", { recursive: true });
   await page.screenshot({ path: "test-results/default-model-settings/desktop.png" });
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
-  await page.waitForTimeout(250);
   await page.screenshot({ path: "test-results/default-model-settings/dark.png" });
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
   await picker.selectOption(JSON.stringify(["relay", "second"]));
@@ -71,7 +68,6 @@ try {
   assert.equal(await level.inputValue(), "high", "refused thinking changes must roll back");
   assert.equal(writes.length, 4, "each selection sends one write");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(300);
   await page.screenshot({ path: "test-results/default-model-settings/mobile.png" });
   for (const id of ["settings-default-model", "settings-default-thinking"]) {
     const bounds = await settings.locator(`#${id}`).boundingBox();

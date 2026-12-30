@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
 const artifacts = resolve("test-results/session-overview");
@@ -24,6 +25,7 @@ const state = { model: { provider: "fixture", id: "base" }, thinkingLevel: "off"
 try {
   for (const [width, theme] of [[1440, "breeze"], [1440, "dark"], [390, "breeze"], [320, "light"]]) {
     const context = await browser.newContext({ viewport: { width, height: 940 }, reducedMotion: "reduce", hasTouch: width < 640, isMobile: width < 640 });
+    await installIdleAgentStream(context);
     await context.addInitScript(({ theme, cwd, terminalId, unrelatedId }) => {
       localStorage.setItem("pi-theme", theme); localStorage.setItem("pi-locale", "en");
       sessionStorage.setItem("pi-web:terminal-tabs", JSON.stringify({ tabs: [{ id: terminalId, cwd }, { id: unrelatedId, cwd: "D:/workspace/other" }], activeId: terminalId, open: false }));
@@ -55,7 +57,6 @@ try {
         if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"output","data":"fixture terminal","offset":16}\n\n' });
         return reply({ id: path.split("/").at(-1), cwd: path.includes(terminalId) ? cwd : "D:/workspace/other" });
       }
-      if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
       if (path.endsWith("/lease")) return reply({ running: false, awaitingInput: false, subagentsActive: false });
       if (path.startsWith("/api/agent/")) {
         if (request.method() === "POST") { const command = request.postDataJSON(); commands.push(command); return reply({ success: true, data: state }); }
@@ -85,6 +86,16 @@ try {
     const trigger = page.getByRole("button", { name: "Conversation overview", exact: true });
     const panel = page.getByRole("dialog", { name: "Conversation overview", exact: true });
     const open = async () => { await trigger.click(); await panel.waitFor(); };
+    // The list can grow before ResizeObserver moves the sheet back to the
+    // bottom of the visual viewport. Measure only after that layout is applied.
+    const waitForSheet = async () => {
+      if (width > 640) return;
+      await page.waitForFunction(() => {
+        const sheet = document.querySelector("dialog[open][data-sheet]");
+        const bottom = visualViewport.offsetTop + visualViewport.height;
+        return sheet && Math.abs(sheet.getBoundingClientRect().bottom - bottom) <= 1;
+      });
+    };
     const changes = panel.getByRole("button", { name: /^Project changes / });
     const terminals = panel.getByRole("button", { name: /^Open terminals / });
     const sources = panel.getByRole("button", { name: /^Conversation sources / });
@@ -95,7 +106,11 @@ try {
     };
     try {
       await page.goto(`${base}/?session=${id}`, { waitUntil: "domcontentloaded", timeout: 120000 });
+      await page.getByText("Keep this conversation and draft", { exact: true }).waitFor();
+      await trigger.waitFor();
+      await input.click();
       await input.fill("Preserve this draft");
+      await page.getByRole("button", { name: "Send", exact: true, disabled: false }).waitFor();
       const sourceRequests = () => requests.filter(r => r.path.endsWith("/sources") && r.method === "GET").length;
       assert.equal(sourceRequests(), 0, "closed overview fetches no source history");
       const commandsBefore = commands.length;
@@ -105,7 +120,10 @@ try {
       assert.equal(await changes.getAttribute("aria-expanded"), "true");
       assert.equal(await sources.getAttribute("aria-expanded"), "false");
       assert.equal(requests.some(request => request.image), false, "collapsed sources do not fetch thumbnails");
-      const iconTops = await panel.locator("button[data-view] svg").evaluateAll(icons => icons.map(icon => icon.getBoundingClientRect().top));
+      const shortcuts = panel.locator("button[data-view]");
+      const colors = await shortcuts.evaluateAll(nodes => nodes.map(button => getComputedStyle(button).color));
+      assert.equal(new Set(colors).size, 1, "overview shortcut labels use the same tint");
+      const iconTops = await shortcuts.locator("svg").evaluateAll(nodes => nodes.map(icon => icon.getBoundingClientRect().top));
       assert.equal(iconTops.length, 3);
       assert.equal(new Set(iconTops).size, 1, "wrapped shortcut labels keep the icons aligned");
       assert.equal(await panel.evaluate(el => getComputedStyle(el).animationName), "none", "reduced motion disables the panel entrance");
@@ -147,8 +165,9 @@ try {
         await region.getByRole("button", { name: /^Show all/ }).click();
         await region.getByRole("button", { name: "Show less", exact: true }).waitFor();
       }
+      await waitForSheet();
       const bounds = await panel.boundingBox();
-      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1 && bounds.y >= 0 && bounds.y + bounds.height <= 941);
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1 && bounds.y >= 0 && bounds.y + bounds.height <= 941, JSON.stringify(bounds));
       assert.equal(await panel.getAttribute("data-sheet"), width <= 640 ? "true" : null);
       await panel.getByRole("button", { name: "Preview image: Image 1", exact: true }).click();
       const image = page.getByRole("dialog", { name: "Preview image", exact: true });
@@ -214,6 +233,9 @@ try {
       for (const button of [terminals, sources]) {
         await button.getByText("0", { exact: true }).waitFor();
         assert.equal(await button.isDisabled(), true);
+      }
+      await waitForSheet();
+      for (const button of [terminals, sources]) {
         assert.equal((await button.boundingBox()).y, (await changes.boundingBox()).y, "empty groups share a single row");
       }
       assert.equal(await panel.getByRole("region").count(), 0);

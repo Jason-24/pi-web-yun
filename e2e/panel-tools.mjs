@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { installIdleAgentStream } from "./idle-agent-stream.mjs";
 
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
 const artifacts = resolve("test-results/panel-tools");
@@ -19,6 +20,7 @@ const state = { model: { provider: "fixture", id: "base" }, thinkingLevel: "off"
 try {
   for (const [width, theme] of [[1440, "breeze"], [1440, "dark"], [390, "breeze"], [320, "light"]]) {
     const context = await browser.newContext({ viewport: { width, height: 940 }, reducedMotion: "reduce", hasTouch: width < 640, isMobile: width < 640 });
+    await installIdleAgentStream(context);
     await context.addInitScript(theme => { localStorage.setItem("pi-theme", theme); localStorage.setItem("pi-locale", "en"); }, theme);
     const page = await context.newPage(); page.setDefaultTimeout(15000);
     const errors = [], commands = [], writes = [];
@@ -51,7 +53,6 @@ try {
         if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"output","data":"fixture terminal","offset":16}\n\n' });
         return reply({ id: path.split("/").at(-1), cwd });
       }
-      if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
       if (path.endsWith("/lease")) return reply({ running: false, awaitingInput: false, subagentsActive: false });
       if (path.startsWith("/api/agent/")) {
         if (request.method() === "POST") {

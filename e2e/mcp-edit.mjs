@@ -1,29 +1,19 @@
-import { toolSettingsFixture } from "./tool-settings-fixture.mjs";
 // Reuse an existing dev server. Every API is isolated; no real prompts or settings writes.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
+import { settingsWorkspace, replyToWorkspace } from "./settings-workspace-fixture.mjs";
 import { openSettings } from "./settings.mjs";
 
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
-const chinese = false;
 const artifacts = resolve("test-results/mcp-edit");
 mkdirSync(artifacts, { recursive: true });
 const browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined) });
-const cwd = "D:/workspace/design";
-const session = { id: "breeze-preview", cwd, projectRoot: cwd, projectKey: cwd, name: "让工作空间更轻盈", firstMessage: "设计一个安静、清爽的工作空间。", messageCount: 2,
-  created: "2026-11-04T00:00:00Z", modified: "2026-11-04T00:00:00Z" };
-const state = { model: { provider: "fixture", id: "base" }, thinkingLevel: "high", isStreaming: false, isPromptRunning: false };
-const messages = [
-  { role: "user", content: "我想要一个像清晨微风一样，干净、舒适的工作空间。", timestamp: 1793750400000 },
-  { role: "assistant", content: [{ type: "text", text: "已经准备好了。\n\n白色的阅读区域，搭配浅青绿的侧栏和柔和的渐变背景，让注意力留在内容上。\n\n- 保留熟悉的项目与对话导航\n- 让输入、阅读和工具操作自然衔接\n- 选择适合自己的节奏，继续下一件事" }], timestamp: 1793750410000 },
-];
 
 try {
   for (const width of [1440, 390, 320]) {
-    const context = await browser.newContext({ viewport: { width, height: 960 }, reducedMotion: "reduce" });
-    await context.addInitScript(locale => { localStorage.setItem("pi-locale", locale); localStorage.setItem("pi-theme", "light"); }, chinese ? "zh-CN" : "en");
+    const { context, page, session, errors, writes } = await settingsWorkspace(browser, width);
     await context.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", {
         value: { writeText: async text => { window.lastCopied = text; } },
@@ -31,16 +21,13 @@ try {
     });
     let command = "npx", args = ["-y", "@scope/server"];
     const env = { KIBANA_URL: "https://kibana.example.com/sit", TOKEN_REFERENCE: "${MY_TOKEN}", EMPTY: "", LABEL: "env\u200Blabel" };
-    let refuseEnv = width === 1440;
-    const serverInfo = () => ({ name: "mysql-loans-dev", scope: "global", sourcePath: "C:/Users/test/.pi/agent/mcp.json", configKey: "key", enabled: true, validated: true, transport: "stdio", command, args, envNames: [...Object.keys(env), "API_TOKEN"], headerNames: [], usesOAuth: false, commandFields: [], variableReferences: [], masked: false, exposure: "codemode" });
-    const page = await context.newPage();
-    page.setDefaultTimeout(15000);
-    const errors = [], writes = [];
-    page.on("pageerror", error => errors.push(error.message));
+    // Refresh must work both after a transient failure and a changed configuration.
+    let refuseEnv = width !== 320;
+    let configKey = "key";
+    const serverInfo = () => ({ name: "mysql-loans-dev", scope: "global", sourcePath: "C:/Users/test/.pi/agent/mcp.json", configKey, enabled: true, validated: true, transport: "stdio", command, args, envNames: [...Object.keys(env), "API_TOKEN"], headerNames: [], usesOAuth: false, commandFields: [], variableReferences: [], masked: false, exposure: "codemode" });
     await context.route("**/api/**", async route => {
       const request = route.request(), path = new URL(request.url()).pathname;
       const reply = json => route.fulfill({ json });
-      if (request.method() !== "GET" && path !== "/api/cwd/validate") writes.push({ path, body: request.postData() });
       if (path === "/api/mcp/test") {
         const { name, scope, configKey } = serverInfo();
         assert.deepEqual(request.postDataJSON(), { scope, name });
@@ -52,8 +39,10 @@ try {
         if (request.method() === "GET") return reply({ mcp: { available: true }, codemode: { sandbox: { state: "available" }, preference: "automatic", builtinDisabled: false }, files: [{ scope: "global", path: serverInfo().sourcePath, exists: true, problems: [] }], servers: [serverInfo(), { ...serverInfo(), name: "http-docs", transport: "http", command: undefined, args: undefined, url: "https://example.com/mcp?token=•••", envNames: [], headerNames: ["Authorization"], masked: true }] });
         const body = request.postDataJSON();
         if (body.action === "read-env") {
-          assert.deepEqual(body, { action: "read-env", scope: "global", name: "mysql-loans-dev", configKey: "key" });
-          if (refuseEnv) return route.fulfill({ status: 409, json: { reason: "config-changed" } });
+          assert.deepEqual(body, { action: "read-env", scope: "global", name: "mysql-loans-dev", configKey });
+          if (refuseEnv) return width === 1440
+            ? route.fulfill({ status: 503, json: { reason: "internal" } })
+            : route.fulfill({ status: 409, json: { reason: "config-changed" } });
           return reply({ values: { ...env, API_TOKEN: "example-token-for-layout-only" } });
         }
         if (body.action === "read-edit" && body.name === "http-docs") return reply({ version: "http-version", transport: "http", fields: { url: { hidden: true, value: "" } }, names: ["Authorization"], values: { Authorization: { hidden: true, value: "" } } });
@@ -67,38 +56,13 @@ try {
         }
         throw new Error("Unexpected MCP action: " + body.action);
       }
-      if (path === "/api/models") return reply({ models: { "fixture/base": "Design assistant" }, modelList: [{ provider: "fixture", id: "base", name: "Design assistant" }], defaultModel: { provider: "fixture", modelId: "base" }, thinkingLevels: { "fixture:base": ["off", "high"] } });
-      if (path === "/api/sessions") return reply({ sessions: [session], sessionListVersion: 1, runningSessionIds: [], awaitingInputSessionIds: [] });
-      if (path === "/api/sessions/ui-state") return reply({ state: { version: 1, revision: 1, sessions: {}, projects: {}, projectOrder: [cwd] } });
-      if (path === "/api/agent/running") return reply({ runningSessionIds: [], awaitingInputSessionIds: [], sessionUiStateRevision: 1, sessionListVersion: 1 });
-      if (path === `/api/sessions/${session.id}`) return reply({ sessionId: session.id, info: session, tree: [], leafId: "assistant", filePath: "", context: { messages, entryIds: ["user", "assistant"], hasMore: false, model: { provider: "fixture", modelId: "base" }, thinkingLevel: "high" } });
-      if (path === `/api/sessions/${session.id}/state`) return reply({ state });
-      if (path.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: 'data: {"type":"connected","isStreaming":false}\n\n' });
-      if (path.endsWith("/lease")) return reply({ running: false, awaitingInput: false, subagentsActive: false });
-      if (path.startsWith("/api/agent/")) return reply(request.method() === "GET" ? { state } : { success: true, data: state });
-      if (path === "/api/cwd/validate") return reply({ valid: true, cwd, projectRoot: cwd, projectKey: cwd });
-      if (path === "/api/home") return reply({ home: "C:/Users/test" });
-      if (path === "/api/web-auth") return reply({ enabled: false });
-      if (path === "/api/app-update") return reply({ latestVersion: "0.2.7" });
-      if (path === "/api/worktrees") return reply({ projectRoot: cwd, projectKey: cwd, isGit: false, worktrees: [] });
-      if (path === "/api/project-trust") return reply({ cwd, trusted: true, requiresTrust: false, mcpServers: [] });
-      if (path === "/api/cache-miss-notices") return reply({ showCacheMissNotices: true });
-      if (path === "/api/tools/settings") return reply(toolSettingsFixture);
-      return reply({});
+      return replyToWorkspace(path, request, reply);
     });
     try {
       await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded", timeout: 120000 });
       await page.locator(".chat-input-textarea").fill("layout preview");
       await page.locator(".workspace-chat-header").getByText(session.name, { exact: true }).waitFor({ state: "attached" });
-      await page.waitForTimeout(1000); // Let the initial workspace restoration settle.
-      let settings;
-      if (chinese) {
-        const sidebar = page.getByRole("button", { name: "显示侧边栏", exact: true });
-        if (await sidebar.isVisible()) await sidebar.click();
-        await page.getByRole("button", { name: "设置", exact: true }).click();
-        settings = page.getByRole("region", { name: "设置", exact: true });
-        await settings.getByRole("button", { name: "技能", exact: true }).filter({ visible: true }).click();
-      } else settings = await openSettings(page, "MCP");
+      const settings = await openSettings(page, "MCP");
       const envReads = () => writes.filter(item => item.path === "/api/mcp" && JSON.parse(item.body).action === "read-env");
       assert.equal(envReads().length, 0, "the list does not request environment values");
       await settings.getByRole("button", { name: /mysql-loans-dev/ }).click();
@@ -106,10 +70,14 @@ try {
       if (refuseEnv) {
         await detail.getByText(/Could not load variable values/).waitFor();
         assert.ok((await detail.innerText()).includes("KIBANA_URL"));
+        assert.equal(envReads().length, 1);
         refuseEnv = false;
+        if (width === 390) configKey = "updated-key";
         await settings.getByRole("button", { name: "Refresh", exact: true }).filter({ visible: true }).click();
       }
       await detail.getByText(env.KIBANA_URL, { exact: true }).waitFor();
+      const expectedReads = width === 320 ? 1 : 2;
+      assert.equal(envReads().length, expectedReads, "one read per overview while visible");
       assert.deepEqual(await detail.locator("dt").allTextContents(), serverInfo().envNames);
       assert.deepEqual(await detail.locator("dd").allTextContents(),
         [env.KIBANA_URL, env.TOKEN_REFERENCE, '""', "env\\u{200B}label", "example-token-for-layout-only"]);
@@ -138,6 +106,7 @@ try {
       assert.ok(await more.evaluate(node => document.activeElement === node));
       await sheet.getByRole("button", { name: "Test connection", exact: true }).click();
       await sheet.getByText("lookup_example", { exact: true }).waitFor();
+      assert.equal(envReads().length, expectedReads, "testing a connection does not re-read its environment");
       if (width === 1440) {
         const tabs = settings.locator(".settings-section-tabs");
         await tabs.getByRole("button", { name: "General", exact: true }).click();
