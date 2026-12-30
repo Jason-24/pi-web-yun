@@ -11,7 +11,14 @@ export async function checkModelDiscovery(page) {
   const discoveries = [];
   let saved;
   const configRoute = "**/api/models-config";
+  const authRoute = "**/api/auth/providers";
   const discoveryRoute = "**/api/models-config/discover";
+  // The menu uses the catalog display name once it loads. The ID is only
+  // visible if models.json arrives first, and is still sent to discovery.
+  const providerNames = { anthropic: "Anthropic" };
+  await page.route(authRoute, (route) => route.fulfill({ json: {
+    oauthProviders: [], apiKeyProviders: [], providerNames,
+  } }));
   await page.route(configRoute, (route) => {
     if (route.request().method() === "PUT") {
       saved = route.request().postDataJSON();
@@ -30,7 +37,7 @@ export async function checkModelDiscovery(page) {
     const modelRows = settings.locator(".models-sidebar-indented-item");
     await modelRows.filter({ hasText: /^claude-existing$/ }).waitFor(); // a model without a name is listed by its id
     assert.equal(await modelRows.filter({ hasText: /^Relay Existing$/ }).count(), 1, "A model is listed by its models.json name");
-    await openProviderSettings(page, settings, "anthropic");
+    await openProviderSettings(page, settings, providerNames.anthropic);
     const api = settings.locator(".config-field-label").filter({ hasText: /^API$/ }).locator("..").locator("select");
     assert.equal(await api.inputValue(), "", "A missing protocol stays unspecified in the editor");
     const discover = async () => {
@@ -62,6 +69,7 @@ export async function checkModelDiscovery(page) {
     console.log("PASS: discovery preserves catalog protocols and explicit overrides without changing them on Save");
   } finally {
     await page.unroute(configRoute);
+    await page.unroute(authRoute);
     await page.unroute(discoveryRoute);
   }
 }
