@@ -2053,11 +2053,7 @@ export function AppShell() {
     }
     return map;
   }, [sidebarNewSessionContext]);
-  const homeCurrentProjectName = activeCwd
-    ? (sidebarNewSessionContext?.cwd === activeCwd
-        ? sidebarNewSessionContext.project.alias
-        : homeProjectAliases.get(activeCwd))
-    : undefined;
+  const homeProject = sidebarNewSessionContext?.cwd === activeCwd ? sidebarNewSessionContext.project : undefined;
   const newSessionContextBar = selectedSession === null && freshContext ? (
     <NewSessionContextBar
       handleRef={newSessionContextBarRef}
@@ -2340,6 +2336,9 @@ export function AppShell() {
   const currentView: WorkspaceView = settingsSection ? "settings" : activeTopPanel ?? (homeOpen ? "home" : "chat");
   // Debug owns the live status and session title. Keep project context in the outer bar.
   const workspaceLocation = currentView === "debug" ? activeCwdName ?? translate("navigation.chat") : translate(WORKSPACE_VIEW_LABELS[currentView]);
+  const headerSession = currentView !== "debug" && currentView !== "home" ? selectedSession : null;
+  const headerTitle = headerSession ? sessionRowTitle(headerSession) : "";
+  const fullHeaderTitle = headerSession ? sessionDisplayTitle(headerSession) : "";
   const workspaceBackButton = (
     <button type="button" className="workspace-page-back" onClick={() => setActiveTopPanel(null)}>
       {translate(homeOpen ? "navigation.backHome" : "navigation.backChat")}
@@ -2842,8 +2841,7 @@ export function AppShell() {
     );
   };
 
-  // Icon only, right of the chat's actions; on a desktop it takes the bar's free space, so it
-  // sits left of the session stats. It only opens or closes its panel: nothing is loaded here.
+  // The desktop Debug action shares the group with the overview and panel launcher.
   const renderDebugButton = (mobile: boolean) => {
     if (!showChat) return null;
     const open = activeTopPanel === "debug";
@@ -2984,6 +2982,15 @@ export function AppShell() {
 
   return (
     <OpenSessionContext.Provider value={openSessionInPage}>
+    {!expandedFileVisible && !(isMobile && fileWorkspaceOpen) && (
+      <a className="workspace-skip-link" href="#workspace-conversation-content" onClick={(event) => {
+        event.preventDefault();
+        if (isMobile && sidebarVisible) closeSidebar();
+        workspaceContentRef.current?.focus({ preventScroll: true });
+      }}>
+        {translate("navigation.skipToContent")}
+      </a>
+    )}
     <div className="clipboard-notice-region" role="status" aria-live="polite">
       {clipboardFailed && <div className="clipboard-notice">{translate("i18n.copyFailed")}</div>}
     </div>
@@ -3109,16 +3116,8 @@ export function AppShell() {
             aria-pressed={canFocusWorkspace ? expandedConversationVisible : undefined}
             onClick={() => { setRightPanelExpanded(true); setExpandedPane("conversation"); }}>
             <span>{workspaceLocation}</span>
-            {currentView !== "debug" && selectedSession && currentView !== "home" && <strong dir="auto" title={sessionRowTitle(selectedSession)}>{sessionRowTitle(selectedSession)}</strong>}
+            {headerSession && <strong dir="auto" title={fullHeaderTitle}>{headerTitle}{headerTitle !== fullHeaderTitle && "…"}</strong>}
             {!selectedSession && currentView === "chat" && <strong>{translate("navigation.chat")}</strong>}
-          </button>}
-          {!isMobile && currentView === "chat" && selectedSession && <button type="button" className="workspace-title-action"
-            onClick={() => void handleAutoName()} disabled={selectedSession.transient || autoNameStatus.kind === "naming" || !((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0)}
-            title={autoNameStatus.kind === "error" ? autoNameStatus.message : translate("title.generateSession")}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M10.5 4.5c1.2 5.9 2.6 7.3 8.5 8.5-5.9 1.2-7.3 2.6-8.5 8.5C9.3 15.6 7.9 14.2 2 13c5.9-1.2 7.3-2.6 8.5-8.5ZM19 2v5m-2.5-2.5h5" />
-            </svg>
-            <span>{translate(autoNameStatus.kind === "naming" ? "title.generating" : autoNameStatus.kind === "success" ? "title.updated" : autoNameStatus.kind === "error" ? "title.failed" : "title.generate")}</span>
           </button>}
           {currentView === "chat" && selectedSession?.relation?.kind === "side" && activeSessionFamily && <button type="button"
             className="workspace-return-session workspace-return-main" onClick={() => handleSelectSession(activeSessionFamily.root)}
@@ -3213,6 +3212,19 @@ export function AppShell() {
             <>
               {renderProjectTrustWarning(false)}
               <div className="workspace-header-actions">
+                {currentView === "chat" && selectedSession && <button type="button" className="workspace-title-action"
+                  data-state={autoNameStatus.kind} aria-busy={autoNameStatus.kind === "naming"}
+                  onClick={() => void handleAutoName()} disabled={selectedSession.transient || autoNameStatus.kind === "naming" || !((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0)}
+                  title={autoNameStatus.kind === "error" ? autoNameStatus.message : translate("title.generateSession")}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                    className={autoNameStatus.kind === "naming" ? "animate-spin motion-reduce:animate-none" : undefined}>
+                    {autoNameStatus.kind === "naming" ? <circle cx="12" cy="12" r="8" strokeDasharray="36 15" />
+                      : autoNameStatus.kind === "success" ? <path d="m5 12 4 4L19 6" />
+                      : autoNameStatus.kind === "error" ? <><circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4v.1" /></>
+                      : <path d="M10.5 4.5c1.2 5.9 2.6 7.3 8.5 8.5-5.9 1.2-7.3 2.6-8.5 8.5C9.3 15.6 7.9 14.2 2 13c5.9-1.2 7.3-2.6 8.5-8.5ZM19 2v5m-2.5-2.5h5" />}
+                  </svg>
+                  <span>{translate(autoNameStatus.kind === "naming" ? "title.generating" : autoNameStatus.kind === "success" ? "title.updated" : autoNameStatus.kind === "error" ? "title.failed" : "title.generate")}</span>
+                </button>}
                 {currentView === "chat" && renderDebugButton(false)}
                 {(currentView === "chat" || selectedSession) && renderSessionOverview(false)}
                 {renderMainFileToggle(false)}
@@ -3236,7 +3248,7 @@ export function AppShell() {
         )}
 
         {/* Embedded views share the conversation workspace. */}
-        <div ref={workspaceContentRef} id="workspace-conversation-content" className="workspace-content" inert={expandedFileVisible} aria-hidden={expandedFileVisible || undefined} style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+        <div ref={workspaceContentRef} id="workspace-conversation-content" role="main" tabIndex={-1} className="workspace-content" inert={expandedFileVisible} aria-hidden={expandedFileVisible || undefined} style={{ flex: 1, overflow: "hidden", position: "relative" }}>
           {/* Keep the current view visible while the first settings chunk loads. */}
           <Suspense fallback={null}>
             {settingsSection && (
@@ -3364,7 +3376,8 @@ export function AppShell() {
               unreadSessionIds={sessionActivity.unread}
               subagentsActiveSessionIds={sessionActivity.subagentsActive}
               projectAliases={homeProjectAliases}
-              currentProjectName={homeCurrentProjectName}
+              currentProjectKey={homeProject?.key}
+              currentProjectName={homeProject?.alias ?? (activeCwd ? homeProjectAliases.get(activeCwd) : undefined)}
               cwd={activeCwd}
               onSelectSession={handleSelectSession}
               onNewSession={() => {

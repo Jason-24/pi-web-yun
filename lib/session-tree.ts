@@ -99,7 +99,7 @@ export type SidebarRow =
 export interface SessionTreeInput {
   /** Show labelled project groups and the recent section. */
   sections?: boolean;
-  /** Hide recent shortcuts while keeping their section's disclosure visible. */
+  /** Explicit browser choice. Otherwise fold shortcuts for a single visible project. */
   recentsCollapsed?: boolean;
   /** The full catalog (allSessions), subagents included. */
   sessions: readonly SessionInfo[];
@@ -642,8 +642,11 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   if (input.sections) {
     const recent = recentFamilies.slice(0, 10);
     const { running, awaiting, unread } = activityCounts(recent, input);
-    rows.push({ kind: "section", key: "section-recents", label: "recents", collapsed: !!input.recentsCollapsed, count: recent.length, running, awaiting, unread });
-    if (!input.recentsCollapsed) for (const family of recent) rows.push({ kind: "recent", key: `recent:${family.root.id}`, family,
+    // A project with only pinned sessions may have no group of its own.
+    const collapsed = input.recentsCollapsed ?? (orderedProjects.length === 1
+      && projectActivity.size === 1 && projectActivity.has(orderedProjects[0].key));
+    rows.push({ kind: "section", key: "section-recents", label: "recents", collapsed, count: recent.length, running, awaiting, unread });
+    if (!collapsed) for (const family of recent) rows.push({ kind: "recent", key: `recent:${family.root.id}`, family,
       project: resolver.get(familyProjectKey(family)), status: familyStatus(family, input) });
   }
   if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });

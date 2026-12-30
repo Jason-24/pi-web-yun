@@ -53,9 +53,29 @@ try {
   await home.locator(".home-session").first().waitFor();
   assert.equal(await home.locator(".home-session").count(), 8);
   assert.deepEqual(await home.locator(".home-session-title").allTextContents(), sessions.slice(0, 8).map(item => item.name));
+  await page.waitForFunction(() => document.querySelector(".home-project-context")?.title === "D:/workspace/recent-tasks");
+  assert.equal(await home.locator(".home-session-project").count(), 0);
+  const open = await home.locator(".home-open-project").boundingBox();
+  const project = await home.locator(".home-project-context").boundingBox();
+  assert.ok(Math.abs(project.x - open.x - open.width - 12) < 1);
+
+  const focused = locator => locator.evaluate(el => el === document.activeElement);
+  await page.keyboard.press("Tab");
+  assert.ok(await focused(page.getByRole("link", { name: "跳到正文" })));
+  await page.keyboard.press("Enter");
+  assert.ok(await focused(page.getByRole("main")));
+  assert.equal(new URL(page.url()).hash, "");
+  await page.keyboard.press("Tab");
+  assert.ok(await focused(home.locator(".home-new-task")));
 
   const toggle = page.locator(".session-tree-recents-toggle");
   await toggle.scrollIntoViewIfNeeded();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:sidebar-recents-collapsed")), null);
+  await toggle.press("Enter");
+  assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:sidebar-recents-collapsed")), "false");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await toggle.waitFor();
   assert.equal(await toggle.getAttribute("aria-expanded"), "true");
   assert.equal(await toggle.locator(".session-tree-section-count").textContent(), "10");
   assert.equal(await toggle.evaluate(el => el.lastElementChild.classList.contains("session-tree-chevron")), true);
@@ -65,6 +85,15 @@ try {
   const projectRow = page.locator(`[data-row-key="session:group:${sessions[0].id}"]`);
   const recentRow = page.locator(`[data-row-key="recent:${sessions[0].id}"]`);
   const createProject = page.locator(".session-tree-section-action");
+  const firstLink = projectRow.locator(".session-tree-main");
+  const nextLink = page.locator(`[data-row-key="session:group:${sessions[1].id}"] .session-tree-main`);
+  await firstLink.press("ArrowDown");
+  assert.ok(await focused(nextLink));
+  await page.keyboard.press("Tab");
+  assert.ok(await focused(page.locator(".session-tree-quick-action").nth(1)));
+  await page.keyboard.press("ArrowUp");
+  assert.ok(await focused(firstLink));
+  assert.equal(new URL(page.url()).searchParams.get("home"), "1", "moving focus leaves Home open");
   const sessionColumns = row => row.evaluate(el => {
     const box = el.getBoundingClientRect();
     const link = el.querySelector(".session-tree-main");
@@ -146,6 +175,9 @@ try {
   await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await page.locator(".workspace-sidebar-toggle").click();
   await toggle.waitFor({ state: "visible" });
+  assert.ok(await page.locator(".workbench-settings-label").evaluateAll(labels =>
+    labels.length === 5 && labels.every(label => parseFloat(getComputedStyle(label).fontSize) >= 12)));
+  assert.equal(await home.locator(".home-session-time").first().evaluate(el => getComputedStyle(el).fontSize), "12px");
   await page.screenshot({ path: resolve(artifacts, "mobile-sidebar-dark.png"), animations: "disabled" });
   assert.deepEqual(await columns(projectToggle), await columns(toggle), "mobile disclosure columns align");
   await checkCreateProjectColumn();
@@ -190,8 +222,13 @@ try {
   await page.keyboard.press("Tab");
   assert.equal(await selectedMenu.evaluate(el => el === document.activeElement), true, "Tab reaches the revealed menu");
 
-  catalog = sessions.slice(0, 2);
+  const another = "D:/other/recent-tasks";
+  catalog = [...sessions.slice(0, 8), { ...sessions[8], cwd: another, projectRoot: another, projectKey: another }];
   await page.goto(`${base}/?home=1`, { waitUntil: "domcontentloaded" });
+  await home.locator(".home-session-project").first().waitFor();
+  assert.equal(await home.locator(".home-session-project").count(), 8, "a second project past the first page keeps project labels");
+  catalog = sessions.slice(0, 2);
+  await page.reload({ waitUntil: "domcontentloaded" });
   await home.locator(".home-session").first().waitFor();
   assert.equal(await home.locator(".home-session").count(), 2);
   assert.equal(await home.locator(".home-recent-more").count(), 0);

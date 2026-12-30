@@ -205,6 +205,7 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await peek.waitFor();
     assert.equal(new URL(page.url()).searchParams.get("session"), session.id, "hovering Home keeps the current conversation");
     await peek.getByRole("heading", { name: "最近会话 2", exact: true }).waitFor();
+    await peek.locator('.session-tree-recents-toggle[aria-expanded="false"]').click();
     assert.equal(await sidebar.evaluate(el => getComputedStyle(el).position), "absolute", "the collapsed preview floats over the conversation");
     const previewConversation = await page.locator(".workspace-conversation").boundingBox();
     assert.equal(previewConversation.x, collapsedConversation.x);

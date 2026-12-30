@@ -14,10 +14,24 @@ const session = (id, projectKey = "key:alpha", extra = {}) => ({
   id, path: `/sessions/${id}.jsonl`, cwd: "/work/alpha-wt", projectRoot: "/work/alpha", projectKey,
   created: "2026-10-29T00:00:00Z", modified: "2026-10-29T00:00:00Z", messageCount: 1, firstMessage: id, ...extra,
 });
-const render = (sessions, removedProjects) => renderToStaticMarkup(h(I18nProvider, null, h(HomeView, {
+const render = (sessions, removedProjects, project = {}) => renderToStaticMarkup(h(I18nProvider, null, h(HomeView, {
   sessions, removedProjects, runningSessionIds: new Set(["hidden"]), cwd: null,
-  onSelectSession: noop, onNewSession: noop, onOpenProject: noop,
+  onSelectSession: noop, onNewSession: noop, onOpenProject: noop, ...project,
 })));
+
+test("Home omits only labels that repeat the current project, across worktrees and pages", () => {
+  const project = { cwd: "/work/alpha", currentProjectKey: "key:alpha" };
+  const alpha = Array.from({ length: 8 }, (_, i) => session(`a-${i}`));
+  const mixed = [...alpha, session("other", "key:beta")];
+  const labels = (sessions, context, removed) =>
+    render(sessions, removed, context).match(/class="home-session-project"/g)?.length ?? 0;
+  assert.equal(labels(alpha, project), 0);
+  assert.equal(labels(alpha, { cwd: "/work/alpha-wt" }), 0);
+  assert.equal(labels(alpha, { cwd: "/work/empty" }), 8);
+  assert.equal(labels(alpha, {}), 8);
+  assert.equal(labels(mixed, project), 8);
+  assert.equal(labels(mixed, project, { "key:beta": 1 }), 0);
+});
 
 test("Home hides removed projects by canonical key and restores their recent sessions after reopening", () => {
   const sessions = [session("hidden"), session("visible", "key:beta")];

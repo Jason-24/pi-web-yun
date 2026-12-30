@@ -61,6 +61,15 @@ try {
       const input = page.locator(".chat-input-textarea");
       await input.fill("接下来，我们从哪里开始？");
       const settings = await openSettings(page);
+      const toggle = settings.locator(".settings-general .config-switch:enabled").first();
+      await toggle.waitFor();
+      const track = await toggle.locator(".config-switch-track").boundingBox();
+      assert.deepEqual([track.width, track.height], [34, 20]);
+      if (width <= 640) {
+        const bounds = await toggle.boundingBox();
+        assert.deepEqual([bounds.width, bounds.height], [44, 44]);
+        await toggle.click({ trial: true, position: { x: 3, y: 3 } });
+      }
       const tile = name => settings.getByRole("radio", { name, exact: true }).locator("..").boundingBox();
       const [system, light, breeze] = await Promise.all([tile("System"), tile("Light"), tile("Breeze")]);
       assert.equal(system.y, light.y);

@@ -2,7 +2,7 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 
-import type { ReactNode, Ref } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { HistoryIcon } from "./SidebarIcons";
 import { AppUpdateButton } from "./AppUpdateButton";
@@ -57,9 +57,11 @@ interface Props {
 
 export function WorkspaceNavigation({ activeView, conversationAvailable, inspectionAvailable, sessionAvailable, mobile, covered = false, homeButtonRef, onHomeHover, onHomeLeave, onPrepareSettings, onNavigate }: Props) {
   const { t } = useI18n();
+  const sessionRequiredId = useId();
   const items: (WorkspaceView | "update" | "project-divider")[] = mobile ? ["home", "chat", "history", "update", "settings"]
     : ["home", "chat", "project-divider", "system", "tools", "update", "settings"];
   return <nav className={`workbench-settings-navigation${mobile ? " is-mobile" : ""}`} aria-label={t("navigation.workspace")} inert={covered}>
+    <span hidden id={sessionRequiredId}>{t("navigation.sessionRequired")}</span>
     {items.map((view) => {
       if (view === "project-divider") return <div key={view} className="workbench-rail-divider" aria-hidden="true" />;
       if (view === "update") return <AppUpdateButton key="update" mobile={mobile} />;
@@ -72,7 +74,8 @@ export function WorkspaceNavigation({ activeView, conversationAvailable, inspect
         onFocus={view === "settings" ? onPrepareSettings : undefined}
         onMouseEnter={view === "settings" ? onPrepareSettings : undefined}
         onPointerLeave={view === "home" && !mobile ? onHomeLeave : undefined}
-        data-workspace-view={view} aria-label={label} title={disabled ? `${label} · ${t("navigation.sessionRequired")}` : label}
+        data-workspace-view={view} aria-label={label} aria-describedby={disabled ? sessionRequiredId : undefined}
+        title={disabled ? `${label} · ${t("navigation.sessionRequired")}` : label}
         aria-current={activeView === view ? "page" : undefined} disabled={disabled} onClick={() => onNavigate(view)}>
         <ViewIcon view={view} /><span className="workbench-settings-label">{label}</span>
       </button>;

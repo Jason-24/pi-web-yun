@@ -108,6 +108,8 @@ export function ConfigPanelShell({
  */
 export interface ConfigDetailNavigation {
   detailOpen: boolean;
+  /** A desktop section can keep a detail open while another section is visible. */
+  detailVisible: boolean;
   backLabel?: string;
   openDetail: () => void;
   closeDetail: () => void;
@@ -124,6 +126,7 @@ export function useConfigDetailNavigation(): ConfigDetailNavigation {
 
 const NO_DETAIL_NAVIGATION: ConfigDetailNavigation = {
   detailOpen: false,
+  detailVisible: true,
   openDetail: () => {},
   closeDetail: () => {},
   reportDetailTitle: () => {},
@@ -966,7 +969,9 @@ export function ConfigSwitch({
       className={`config-switch${size === "small" ? " is-small" : ""}${loading ? " is-loading" : ""}`}
       onClick={() => onChange(!checked)}
     >
-      <span className="config-switch-knob" aria-hidden="true" />
+      <span className="config-switch-track" aria-hidden="true">
+        <span className="config-switch-knob" />
+      </span>
     </button>
   );
 }

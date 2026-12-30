@@ -286,8 +286,6 @@ html.dark:not([data-theme^="contrast-"]) :is(.workbench-file-tree, .file-tab-ico
 }
 @media (min-width: 641px) {
   .workspace-chat-header > div:first-child { height: calc(64px + env(safe-area-inset-top)) !important; padding-inline: 16px; }
-  .workspace-location[data-view="chat"] > strong { color: var(--text); font-size: 16px; font-weight: 600; }
-  .workspace-title-folder { color: var(--text); }
 }
 @media (max-width: 640px) {
   .workspace-shell #file-panel > .file-panel-header { min-height: 52px; height: calc(52px + env(safe-area-inset-top)) !important; padding-right: 6px; }

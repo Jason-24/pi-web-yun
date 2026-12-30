@@ -108,11 +108,18 @@ try {
       await mainInput.fill("Main draft stays here");
       const header = page.locator(".workspace-chat-header");
       if (width > 640) {
-        const title = await header.getByText(session.name, { exact: true }).boundingBox();
-        const generate = await header.locator(".workspace-title-action").boundingBox();
-        const gap = generate.x - (title.x + title.width);
-        assert.ok(gap >= 0 && gap <= 14, "the title action stays beside a short title");
-        const icons = await header.locator(".workspace-title-action svg, .workspace-header-actions > button > svg")
+        const actions = header.locator(".workspace-header-actions");
+        const titleAction = actions.locator(".workspace-title-action:first-child");
+        await page.mouse.move(width / 2, 300);
+        assert.equal(await titleAction.evaluate(el => getComputedStyle(el).opacity), "1", "Generate title is visible without hover");
+        const generate = await titleAction.boundingBox();
+        const debug = await actions.locator('[data-top-panel-button="debug"]').boundingBox();
+        const gap = debug.x - (generate.x + generate.width);
+        assert.ok(gap >= 0 && gap <= 4 && generate.y === debug.y, "Generate title sits directly before Debug");
+        await titleAction.press("Tab");
+        assert.equal(await page.locator(":focus").getAttribute("data-top-panel-button"), "debug");
+        await mainInput.focus();
+        const icons = await actions.locator("button > svg")
           .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
         assert.deepEqual(icons, [18, 18, 18, 18], "button padding never squeezes the header icons");
       }

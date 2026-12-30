@@ -2224,8 +2224,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     if (next) setMoreShown((shown) => showLessFamilies(shown, PINNED_MORE_KEY));
   };
 
-  const handleToggleRecents = () => {
-    const next = !recentsCollapsed;
+  const handleToggleRecents = (next: boolean) => {
     setRecentsCollapsed(next);
     saveRecentsCollapsed(next);
   };

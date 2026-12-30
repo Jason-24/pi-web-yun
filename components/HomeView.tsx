@@ -22,6 +22,7 @@ interface Props {
   unreadSessionIds?: Set<string>;
   subagentsActiveSessionIds?: Set<string>;
   projectAliases?: ReadonlyMap<string, string>;
+  currentProjectKey?: string;
   currentProjectName?: string;
   cwd: string | null;
   onSelectSession(session: SessionInfo): void;
@@ -37,6 +38,7 @@ export function HomeView({
   unreadSessionIds,
   subagentsActiveSessionIds,
   projectAliases,
+  currentProjectKey,
   currentProjectName,
   cwd,
   onSelectSession,
@@ -51,6 +53,11 @@ export function HomeView({
   const hasMore = visibleCount < recent.length;
   const dateFormat = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
   const currentProjectLabel = currentProjectName || (cwd ? getFileName(cwd) || cwd : t("home.chooseProject"));
+  // Check the whole list so "Show more" never changes the columns. A newly
+  // opened empty folder can differ from the only project with saved tasks.
+  const showProject = !cwd || recent.some(({ root }) => currentProjectKey
+    ? workspaceKeyOf(root) !== currentProjectKey
+    : root.cwd !== cwd && root.projectRoot !== cwd);
 
   return (
     <div className="home-view" role="region" aria-label={t("navigation.home")}>
@@ -95,9 +102,9 @@ export function HomeView({
                     onSelectSession(session);
                   }}>
                   <MessageIcon size={17} />
-                  <span className="home-session-details">
+                  <span className={`home-session-details${showProject ? "" : " is-single-project"}`}>
                     <span className="home-session-title" title={title}>{title}</span>
-                    <span className="home-session-project" title={session.cwd}>{projectLabel}</span>
+                    {showProject && <span className="home-session-project" title={session.cwd}>{projectLabel}</span>}
                   </span>
                   {isAwaiting ? <span className="home-awaiting">{t("sidebar.agentAwaitingInput")}</span>
                     : isRunning ? <span className="home-running">{t("home.running")}</span>

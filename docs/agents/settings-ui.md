@@ -4,6 +4,9 @@
 
 ## General appearance
 
+- The common interface type sizes live in `app/globals.css` as `--ui-caption` (12px), `--ui-control` (13px), `--ui-body` (14px), `--ui-heading` (16px) and `--ui-title` (20px). Keep chat and terminal preferences independent. The General queue hint explains that project settings take priority over the global values edited here.
+- `ConfigSwitch` reserves a 44px square on phones and coarse pointers. The nested track keeps its visual dimensions, including 34×20px in General. The button owns the hit area so adjacent rows and card links cannot take a tap inside it. `e2e/breeze-theme.mjs` checks both boxes.
+
 - General › Chat shows Archived chats using the same snapshot as the archive workspace. Show a dash while loading or on error. Manage goes through `requestExit("archive")` so a dirty draft can cancel navigation. On exit, close Settings and drop its phone history before opening the archive without a project filter.
 - The [Looseleaf](https://github.com/kevintngo/looseleaf) design inspired the optional notebook palette. PI-YUN draws the outlines and paper pattern using scoped CSS. The preview needs only the shared palette. AppShell loads the decorative stylesheet on first use, so every rule in it must remain scoped to the active root theme.
 - Fonts & layout stores the selected interface family in the existing preference. The system item clears only the family. The two samples use separate tiny WOFF2 files. Keep the sample text in sync with [the font subsets](../../public/fonts/reading/README.md). A bundled family uses regular-weight web faces and falls back to system fonts outside their coverage. A custom font list still uses the normal local stack.
@@ -71,7 +74,7 @@ Skills and MCP pass their search query to `ConfigSidebarList` so only the result
 - Desktop Settings puts a quiet Back to chat (or Back to Home) button at the top of its category navigation, tooltipped with the session name when a chat exists, and routes it through `requestClose` so unsaved drafts confirm while preserving the mounted transcript, scroll and draft. When a docked file panel needs the shared top bar, keep the Settings label as a separate context button so focused file tabs can still switch back to Settings. Mobile retains its existing Settings close/navigation controls.
 - AppShell has its primary Settings entry in the 52px rail at the far left on desktop (`app/navigation-rail.css`), available even when the session sidebar is collapsed. Models, Skills and the other categories remain in SettingsPanel's navigation; do not duplicate them as rail shortcuts. The entry opens the last available settings section, keeps its tooltip and accessible name, and stays active for any open settings section. Project requirements are checked inside SettingsPanel.
 - Phones render the same navigation once as a labelled row at the bottom of the session drawer; do not add a second set of interactive buttons. Desktop panel width limits reserve the rail's 52px.
-- Desktop rail entries are fixed workspace destinations. Generate title stays beside the conversation title. Mobile session actions remain in the chat header/overflow and enter the same embedded views.
+- Desktop rail entries are fixed workspace destinations. Generate title belongs to the chat header actions. Mobile session actions remain in the chat header/overflow and enter the same embedded views.
 
 - The PI-YUN application dropdown links to the same embedded Settings page through the shell setter; it adds no category or persistence of its own.
 

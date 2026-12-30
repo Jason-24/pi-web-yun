@@ -184,13 +184,13 @@ export function savePinnedCollapsed(
   }
 }
 
-/** Recent shortcuts stay open unless this browser explicitly collapsed them. */
-export function loadRecentsCollapsed(storage: StorageLike | null = getBrowserStorage()): boolean {
-  if (!storage) return false;
+/** An explicit expansion must survive the single-project default. */
+export function loadRecentsCollapsed(storage: StorageLike | null = getBrowserStorage()): boolean | undefined {
   try {
-    return storage.getItem(RECENTS_COLLAPSED_STORAGE_KEY) === "true";
+    const value = storage?.getItem(RECENTS_COLLAPSED_STORAGE_KEY);
+    return value === "true" ? true : value === "false" ? false : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 

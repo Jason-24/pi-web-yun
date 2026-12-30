@@ -134,7 +134,7 @@ export interface SessionTreeProps {
   /** Back to the base limit; key is a projectKey or PINNED_MORE_KEY. */
   onShowLess(key: string): void;
   onTogglePinned(): void;
-  onToggleRecents?(): void;
+  onToggleRecents?(collapsed: boolean): void;
   /** A recent list's date section header. */
   onToggleRecentSection?(section: RecentSection): void;
   onArchiveFamily(family: SessionFamily): void;
@@ -358,6 +358,32 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
     /** A reveal's rule for focus that is still on the page (see SessionTreeReveal). */
     takeFocusFrom?: (active: Element) => boolean;
   } | null>(null);
+  // Tab still reaches each row's actions. Arrow keys move between titles
+  // without opening a session, even across the virtualized window.
+  const handleSessionArrow = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isImeKey(event)) return;
+    const source = event.target;
+    if (!(source instanceof HTMLElement) || !source.matches(".session-tree-main, .session-tree-action")) return;
+    const start = rows.findIndex(row => row.key === focusedRowKey);
+    if (start < 0) return;
+    const step = event.key === "ArrowUp" ? -1 : 1;
+    for (let index = start + step; index >= 0 && index < rows.length; index += step) {
+      const row = rows[index];
+      if (row.kind !== "session" && row.kind !== "recent") continue;
+      if (row.family.root.id === renamingRootId || row.family.root.id === confirmDeleteRootId) continue;
+      event.preventDefault();
+      const viewport = event.currentTarget;
+      const next = revealScrollTop(offsets, index, viewport.scrollTop, viewport.clientHeight, "nearest");
+      if (next !== null) {
+        viewport.scrollTop = next;
+        setScrollTop(viewport.scrollTop);
+      }
+      pendingFocusRef.current = { rowKey: row.key, fallbackKey: row.key, tries: 0, takeFocusFrom: active => active === source };
+      setFocusedRowKey(row.key);
+      return;
+    }
+  };
   const handleMoreAction = useCallback((rowKey: string, key: string, action: "more" | "less", button: HTMLElement) => {
     const focus = document.activeElement === button;
     const keyboard = focus && button.matches(":focus-visible");
@@ -456,6 +482,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
         ref={scrollRef}
         className="session-tree-scroll scrollbar-subtle"
         onScroll={handleScroll}
+        onKeyDown={handleSessionArrow}
         onFocus={handleFocus}
         onBlur={handleBlur}
         onPointerDownCapture={groupDrag.onPointerDownCapture}
@@ -1090,7 +1117,7 @@ const PlainRowView = memo(function PlainRowView({
         role={row.label !== "projects" ? "heading" : undefined} aria-level={row.label !== "projects" ? 2 : undefined}>
         {row.label !== "projects" ? <button type="button" className={`session-tree-section-toggle${row.label === "recents" ? " session-tree-recents-toggle" : ""}`}
           disabled={row.count === 0} aria-expanded={row.count > 0 ? !row.collapsed : undefined} onClick={() => {
-            handlers.current.onToggleRecents?.();
+            handlers.current.onToggleRecents?.(!row.collapsed);
           }}>
           <HistoryIcon size={14} strokeWidth={2} className="session-tree-section-icon" />
           <span className="session-tree-section-label">{t("sidebar.recents")}</span>

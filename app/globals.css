@@ -29,6 +29,15 @@
   --font-mono-font: var(--font-mono);
 }
 
+/* Interface text only. Chat, code and terminal sizes follow the user's settings. */
+:root {
+  --ui-caption: 12px;
+  --ui-control: 13px;
+  --ui-body: 14px;
+  --ui-heading: 16px;
+  --ui-title: 20px;
+}
+
 :root,
 [data-theme="light"] {
   color-scheme: light;
@@ -552,7 +561,7 @@ html, body {
   color: var(--text);
   font-family: var(--font-ui);
   font-weight: var(--font-ui-weight);
-  font-size: 14px;
+  font-size: var(--ui-body);
   overscroll-behavior: none;
 }
 

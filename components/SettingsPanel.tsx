@@ -921,6 +921,7 @@ export function SettingsPanel({
         : desktopDetails[item.id] === true;
       map[item.id] = {
         detailOpen: open,
+        detailVisible: open && section === item.id,
         backLabel: isPhone ? undefined : t("settings.backTo", { name: item.label }),
         openDetail: () => {
           if (!isPhone) {

@@ -11,7 +11,9 @@ const { sessionRowTitle } = await jiti.import("./SessionTree.tsx");
 
 test("the workspace header names the chat even when the sidebar is hidden", async () => {
   const css = await readFile(new URL("../app/workspace-pages.css", import.meta.url), "utf8");
-  assert.match(source, /selectedSession && currentView !== "home" && <strong dir="auto" title=\{sessionRowTitle\(selectedSession\)\}>\{sessionRowTitle\(selectedSession\)\}<\/strong>/);
+  assert.match(source, /const headerTitle = headerSession \? sessionRowTitle\(headerSession\)/);
+  assert.match(source, /const fullHeaderTitle = headerSession \? sessionDisplayTitle\(headerSession\)/);
+  assert.match(source, /<strong dir="auto" title=\{fullHeaderTitle\}>\{headerTitle\}\{headerTitle !== fullHeaderTitle && "…"\}<\/strong>/);
   assert.match(css, /\.workspace-location \{[^}]*flex: 1; min-width: 0;/);
   assert.match(css, /\.workspace-location > strong \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap;/);
 });
