@@ -44,13 +44,14 @@ test("the models.json draft is measured against the file as loaded and as saved"
   assert.match(source, /onDirtyChange\?\.\(dirty\)/);
 });
 
-test("Save waits for a draft that differs from models.json", () => {
-  // Before the file is read the draft is empty, and saving it would write a models.json without providers.
+test("edits save themselves once they differ from models.json", async () => {
+  // No Save button: before the file is read the draft is empty, and saving it would write a models.json without providers.
   const html = renderToStaticMarkup(h(I18nProvider, null, h(ModelsConfig, { embedded: true, onClose: () => {} })));
-  const footer = html.match(/<footer class="config-footer">[\s\S]*?<\/footer>/)?.[0];
-  const save = footer?.match(/<button[^>]*config-button-primary[^>]*>/g);
-  assert.equal(save?.length, 1);
-  assert.match(save[0], / disabled=""/);
+  const footer = html.match(/<footer class="config-footer">[\s\S]*?<\/footer>/)?.[0] ?? "";
+  assert.doesNotMatch(footer, /config-button-primary/);
+  const source = await readFile(new URL("./ModelsConfig.tsx", import.meta.url), "utf8");
+  assert.match(source, /if \(!dirty \|\| saving \|\| loadError \|\| providerNameDraft \|\| incomplete\) return;/);
+  assert.match(source, /failedDraftRef\.current === JSON\.stringify\(config\)/);
 });
 
 test("Save refuses sampling params pi would refuse before writing models.json (#2007)", async () => {

@@ -35,9 +35,10 @@ export async function checkModelContext(page) {
     await settings.locator(".config-sidebar-item").filter({ hasText: "OpenAI Codex" }).click();
   };
   const input = settings.getByRole("textbox", { name: "Context window for GPT-6 Astra", exact: true });
-  const save = async () => {
+  // Edits save themselves: type, then wait for the write.
+  const save = async (value) => {
     const response = page.waitForResponse((reply) => reply.url().endsWith("/api/models-config") && reply.request().method() === "PUT");
-    await settings.getByRole("button", { name: "Save", exact: true }).click();
+    await input.fill(value);
     await response;
     await input.waitFor({ state: "visible" });
   };
@@ -48,9 +49,7 @@ export async function checkModelContext(page) {
     const [field, text] = await Promise.all([input.boundingBox(), name.boundingBox()]);
     assert.ok(Math.abs(field.y + field.height / 2 - (text.y + text.height / 2)) < 4 && field.height <= text.height,
       "The input sits on the model's line without making the row taller");
-    await input.fill("500000");
-    assert.equal(writes, 0, "Editing must wait for the shared Save button");
-    await save();
+    await save("500000");
     assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 500000);
     assert.deepEqual(saved.providers.relay, { models: [{ id: "keep-me" }] });
     await closeSettings(page);
@@ -61,26 +60,23 @@ export async function checkModelContext(page) {
 
     await input.fill("500k");
     assert.equal(await input.getAttribute("aria-invalid"), "true");
-    await settings.getByRole("button", { name: "Save", exact: true }).click();
     await settings.getByText("Context window of openai-codex/gpt-6-astra: enter a positive whole number of tokens.", { exact: true }).waitFor();
     assert.equal(writes, 1, "Invalid input must not reach the writer");
     assert.equal(await input.inputValue(), "500k", "Invalid drafts must not be truncated to 500");
 
-    await input.fill("600000");
     rejectSave = true;
-    await save();
+    await save("600000");
     await settings.getByText("Fixture save unavailable", { exact: true }).waitFor();
     assert.equal(await input.inputValue(), "600000", "A failed save preserves the editable draft");
     assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 500000);
     rejectSave = false;
-    await save();
-    assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 600000);
+    await save("650000");
+    assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 650000);
 
     const bounds = await input.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width,
       "The input remains within the viewport at desktop and phone widths");
-    await input.fill("");
-    await save();
+    await save("");
     assert.deepEqual(saved, { providers: { relay: { models: [{ id: "keep-me" }] } } });
     // The placeholder is what pi resolves, so it shows the default again once the cleared field is saved.
     await settings.locator('input[aria-label="Context window for GPT-6 Astra"][placeholder="272000"]').waitFor();

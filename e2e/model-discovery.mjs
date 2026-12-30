@@ -50,13 +50,10 @@ export async function checkModelDiscovery(page) {
     assert.equal(discoveries[1].provider.api, "openai-responses", "Explicit protocols must stay authoritative");
     assert.equal(discoveries[1].provider.baseUrl, "https://example.invalid/v1");
 
-    // Visiting a provider leaves the draft as the file is, so there is nothing to save.
-    const save = settings.getByRole("button", { name: "Save", exact: true });
-    assert.equal(await save.isDisabled(), true, "Visiting a provider must not put a guessed protocol in the draft");
+    // Visiting a provider leaves the draft as the file is, so nothing saves until an edit.
     const baseUrl = settings.locator(".config-field-label").filter({ hasText: /^Base URL$/ }).locator("..").locator("input");
-    await baseUrl.fill("https://example.invalid/v2");
     const saveResponse = page.waitForResponse((reply) => reply.url().endsWith("/api/models-config") && reply.request().method() === "PUT");
-    await save.click();
+    await baseUrl.fill("https://example.invalid/v2");
     await saveResponse;
     assert.equal(saved.providers.anthropic.api, undefined, "Saving an edit must not persist a guessed protocol");
     assert.equal(saved.providers.relay.api, "openai-responses");

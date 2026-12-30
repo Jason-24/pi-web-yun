@@ -685,7 +685,10 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     selectAllModelsRef.current?.focus({ preventScroll: true });
   }, [config, loadError, modelSelection, saving]);
 
-  const handleSave = useCallback(async () => {
+  /** A draft that failed to save: autosave waits for the next edit instead of retrying it. */
+  const failedDraftRef = useRef<string | null>(null);
+  /** Every edit saves itself; `quiet` keeps a failed autosave from moving the view. */
+  const handleSave = useCallback(async (quiet = false) => {
     if (loadError) return;
     setSaving(true);
     setSaveError(null);
@@ -706,6 +709,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     const draftSnapshot = JSON.stringify(draft);
     try {
       await writeModelsConfig(draft);
+      failedDraftRef.current = null;
       setSavedOk(true);
       setSavedConfigJson(draftSnapshot);
       setDefaultModelRevision((value) => value + 1);
@@ -724,9 +728,11 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       const nextSavedNames = savedProviderNames(draft);
       void refreshAuthProviders().then((refreshed) => { if (refreshed) setSavedNames(nextSavedNames); });
     } catch (e) {
+      failedDraftRef.current = JSON.stringify(config);
       if (e instanceof ProviderEntryError) {
-        setFilter("");
         setSaveError(t(PROVIDER_ENTRY_MESSAGES[e.problem], { provider: e.provider }));
+        if (quiet) return;
+        setFilter("");
         // pi would not load the entry: show it, to be filled in or deleted.
         setSelection({ type: "provider", name: e.provider });
         openDetail();
@@ -747,6 +753,16 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
+
+  // Save shortly after the last edit. A pending provider id waits for Rename,
+  // and a model without an id waits until one is typed.
+  const incomplete = Object.values(config.providers ?? {}).some((entry) => entry.models?.some((model) => !model.id.trim()));
+  useEffect(() => {
+    if (!dirty || saving || loadError || providerNameDraft || incomplete) return;
+    if (failedDraftRef.current === JSON.stringify(config)) return;
+    const timer = setTimeout(() => void handleSave(true), 700);
+    return () => clearTimeout(timer);
+  }, [config, dirty, handleSave, incomplete, loadError, providerNameDraft, saving]);
   useEffect(() => () => {
     onDirtyChange?.(false);
   }, [onDirtyChange]);
@@ -1241,25 +1257,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
             <span style={{ color: "var(--danger)" }}>
               {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
             </span>
-          ) : <span role="status">{t(saving ? "i18n.saving" : dirty ? "config.unsavedChanges" : showSaved ? "i18n.saved" : "config.noPendingChanges")} · {t("models.applyHelp")}</span>}>
-            {!embedded && <ConfigButton onClick={onClose}>{t("i18n.cancel")}</ConfigButton>}
-            {dirty && savedConfigJson !== null && (
+          ) : <span role="status">{t(saving || (dirty && !incomplete && !providerNameDraft) ? "i18n.saving" : dirty ? "config.unsavedChanges" : showSaved ? "i18n.saved" : "models.defaultInstant")} · {t("models.applyHelp")}</span>}>
+            {/* A draft that cannot be saved is the only one left to throw away. */}
+            {dirty && saveError && savedConfigJson !== null && (
               <ConfigButton onClick={discardChanges} disabled={saving}>{t("models.discardChanges")}</ConfigButton>
             )}
-            <ConfigButton
-              variant="primary"
-              onClick={handleSave}
-              disabled={saving || !dirty || loadError !== null}
-              className={showSaved ? "is-success" : undefined}
-            >
-              {showSaved && (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
-                  className="config-button-success-icon">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              )}
-               <span>{showSaved ? t("i18n.saved") : saving ? t("i18n.saving") : t("i18n.save")}</span>
-            </ConfigButton>
+            {!embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>}
           </ConfigFooter>
         )}
       </div>
