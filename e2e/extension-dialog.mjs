@@ -246,19 +246,32 @@ export async function checkExtensionDialogs(page, artifacts, width) {
 }
 
 /** The dialog's width once its content has stopped asking for more room. */
-async function settledWidth(page, dialog) {
-  return dialog.evaluate(element => new Promise(resolve => {
+// DOM geometry settles over animation frames. The extension's rendered column
+// count arrives over the event stream and needs the longer sampling window.
+async function settledWidth(locator, { columns = false } = {}) {
+  return locator.evaluate((element, columns) => new Promise((resolve, reject) => {
     let last = -1;
     let steady = 0;
+    let stopped = false;
+    const deadline = setTimeout(() => {
+      stopped = true;
+      reject(new Error(`Extension ${columns ? "column count" : "width"} did not settle (last value: ${last})`));
+    }, 10_000);
     const check = () => {
-      const width = element.getBoundingClientRect().width;
-      steady = width === last ? steady + 1 : 0;
+      if (stopped) return;
+      const width = columns
+        ? Number(/^E2E panel-wrap (\d+)/.exec(element.textContent ?? "")?.[1])
+        : element.getBoundingClientRect().width;
+      steady = element.isConnected && width > 0 && width === last ? steady + 1 : 0;
       last = width;
-      if (steady >= 5) resolve(width);
+      if (steady >= (columns ? 6 : 5)) {
+        clearTimeout(deadline);
+        resolve(width);
+      } else if (columns) setTimeout(check, 150);
       else requestAnimationFrame(check);
     };
     check();
-  }));
+  }), columns);
 }
 
 /** Width the dialog may use: the content region minus the overlay's own 20px padding. */
@@ -295,13 +308,13 @@ export async function checkExtensionDialogSizing(page, width) {
   };
 
   const prose = await start("prose");
-  const proseWidth = await settledWidth(page, prose);
+  const proseWidth = await settledWidth(prose);
   const available = await availableWidth(prose);
   assert.ok(Math.abs(proseWidth - Math.min(560, available)) <= 1, `Prose keeps the default width, got ${proseWidth}px of ${available}px`);
   await close(prose, "prose", "false");
 
   const code = await start("code");
-  const codeWidth = await settledWidth(page, code);
+  const codeWidth = await settledWidth(code);
   assert.ok(codeWidth >= proseWidth, "A code block never makes the dialog narrower");
   assert.ok(codeWidth <= available + 1, "The dialog stays inside the content region");
   if (width > 600) assert.ok(codeWidth > 560, `Code that cannot fit in 560px widens the dialog, got ${codeWidth}px`);
@@ -309,20 +322,20 @@ export async function checkExtensionDialogSizing(page, width) {
 
   // Maximize is a per-dialog override: full width, and restore goes back to the fitted width.
   await code.getByRole("button", { name: "Maximize", exact: true }).click();
-  assert.ok(Math.abs((await settledWidth(page, code)) - available) <= 1, "Maximize fills the content region");
+  assert.ok(Math.abs((await settledWidth(code)) - available) <= 1, "Maximize fills the content region");
   await code.getByRole("button", { name: "Restore size", exact: true }).click();
-  assert.equal(await settledWidth(page, code), codeWidth, "Restore returns to the fitted width");
+  assert.equal(await settledWidth(code), codeWidth, "Restore returns to the fitted width");
   await close(code, "code", "false");
 
   // The next dialog starts from its own content, not from the last maximize or fit.
   // Give its result a distinct label: the first prose notice may still be visible, and must
   // neither make the strict locator ambiguous nor satisfy this second command's result check.
   const again = await start("prose-again", "E2E prose");
-  assert.ok(Math.abs((await settledWidth(page, again)) - proseWidth) <= 1, "A later dialog does not inherit the previous size");
+  assert.ok(Math.abs((await settledWidth(again)) - proseWidth) <= 1, "A later dialog does not inherit the previous size");
   await close(again, "prose-again", "false");
 
   const huge = await start("huge");
-  assert.ok(Math.abs((await settledWidth(page, huge)) - available) <= 1, "Content wider than the screen caps at the content region");
+  assert.ok(Math.abs((await settledWidth(huge)) - available) <= 1, "Content wider than the screen caps at the content region");
   assert.equal(await scrollsSideways(huge), false, "Code wider than the screen wraps instead of scrolling sideways");
   await close(huge, "huge", "false");
 
@@ -334,7 +347,7 @@ export async function checkExtensionDialogSizing(page, width) {
     const pre = document.querySelector(".extension-custom-panel pre");
     return pre && pre.scrollWidth - pre.clientWidth <= 1;
   });
-  const panelWidth = await settledWidth(page, panel);
+  const panelWidth = await settledWidth(panel);
   const panelAvailable = await availableWidth(panel);
   assert.ok(panelWidth <= panelAvailable + 1, "The panel stays inside the content region");
   assert.equal(await scrollsSideways(panel), false, "The panel shows its lines whole");
@@ -348,17 +361,7 @@ export async function checkExtensionDialogSizing(page, width) {
   // Word-wrapped lines end short of the width. The panel is as wide as its lines, so it must
   // report the width it could take, not its own: else each render narrows the next.
   const wrapped = await start("panel-wrap", null);
-  const renderedWidth = await wrapped.locator("pre").evaluate((pre) => new Promise((resolve) => {
-    const read = () => Number(/^E2E panel-wrap (\d+)/.exec(pre.textContent ?? "")?.[1]);
-    let last = read();
-    let steady = 0;
-    const timer = setInterval(() => {
-      const now = read();
-      steady = now === last ? steady + 1 : 0;
-      last = now;
-      if (steady >= 6) { clearInterval(timer); resolve(now); }
-    }, 150);
-  }));
+  const renderedWidth = await settledWidth(wrapped.locator("pre"), { columns: true });
   if (width > 600) assert.equal(renderedWidth, 118, "A panel with room renders at the width asked for");
   else assert.ok(renderedWidth < 118, `A phone's panel renders narrower, got ${renderedWidth}`);
   assert.equal(await scrollsSideways(wrapped), false, "The wrapped panel shows its lines whole");

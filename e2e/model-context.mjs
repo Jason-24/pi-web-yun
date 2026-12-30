@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { closeSettings, openSettings } from "./settings.mjs";
+import { closeSettings, openSettings, saveModels } from "./settings.mjs";
 
 // Keep account credentials and upstream services outside this UI boundary.
 // The route tests separately exercise the real writer and SDK model resolution.
@@ -37,9 +37,7 @@ export async function checkModelContext(page) {
   const input = settings.getByRole("textbox", { name: "Context window for GPT-6 Astra", exact: true });
   // Edits save themselves: type, then wait for the write.
   const save = async (value) => {
-    const response = page.waitForResponse((reply) => reply.url().endsWith("/api/models-config") && reply.request().method() === "PUT");
-    await input.fill(value);
-    await response;
+    await saveModels(page, () => input.fill(value), { expectError: rejectSave });
     await input.waitFor({ state: "visible" });
   };
   try {
@@ -75,9 +73,7 @@ export async function checkModelContext(page) {
     await settings.getByText("Fixture save unavailable", { exact: true }).waitFor();
     assert.equal(writes, 3, "Re-entering the same value after discard starts a fresh save");
     rejectSave = false;
-    const retry = page.waitForResponse((reply) => reply.url().endsWith("/api/models-config") && reply.request().method() === "PUT");
-    await settings.locator(".config-footer").getByRole("button", { name: "Retry", exact: true }).click();
-    await retry;
+    await saveModels(page, () => settings.locator(".config-footer").getByRole("button", { name: "Retry", exact: true }).click());
     assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 600000);
 
     const bounds = await input.boundingBox();

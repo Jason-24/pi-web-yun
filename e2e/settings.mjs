@@ -21,3 +21,15 @@ export async function openProviderSettings(page, settings, provider, { more = "M
   await settings.getByRole("button", { name: `${more} · ${provider}`, exact: true }).filter({ visible: true }).click();
   await page.getByRole("menuitem", { name: item, exact: true }).filter({ visible: true }).click();
 }
+
+// The footer can look idle before the debounce fires. Listen before the edit,
+// and let both the write and the resulting enabled-models refresh finish.
+export async function saveModels(page, edit, { expectError = false } = {}) {
+  const put = (path) => page.waitForEvent("requestfinished", request =>
+    request.method() === "PUT" && new URL(request.url()).pathname === path);
+  await Promise.all([
+    put("/api/models-config"),
+    ...(expectError ? [] : [put("/api/models/enabled")]),
+    edit(),
+  ]);
+}

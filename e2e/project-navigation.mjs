@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { inContext } from "./check-runner.mjs";
 import { showSidebarFiles, showSidebarSessions } from "./sidebar.mjs";
 import { filePanelFixture } from "./file-panel.mjs";
 
@@ -98,7 +99,6 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
         locale: "en-US", hasTouch: mobile, isMobile: mobile,
       });
-      await context.tracing.start({ screenshots: true, snapshots: true });
       const errors = [];
       const forbidden = [];
       const forbiddenCommands = new Set(["prompt", "steer", "follow_up", "fork", "fork_branch", "clone", "new_session", "abort", "abort_bash"]);
@@ -143,10 +143,10 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
       };
       const openTab = async (key, keyboard = false) => {
         const menu = await openMenu(key);
-        const opened = context.waitForEvent("page");
-        if (keyboard) await page.keyboard.press("t");
-        else await menu.getByRole("menuitem", { name: /^Open in new tab/ }).click();
-        const tab = await opened;
+        const [tab] = await Promise.all([
+          context.waitForEvent("page", { timeout: 30_000 }),
+          keyboard ? page.keyboard.press("t") : menu.getByRole("menuitem", { name: /^Open in new tab/ }).click(),
+        ]);
         tab.setDefaultTimeout(30_000);
         await tab.waitForURL((url) => url.href !== "about:blank", { waitUntil: "domcontentloaded" });
         return tab;
@@ -164,7 +164,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         assert.equal(await tab.locator("textarea.chat-input-textarea").inputValue(), "");
         assert.equal(await tab.evaluate(() => window.opener), null);
       };
-      try {
+      await inContext(context, artifacts, async () => {
         // Remember another project's session, then this project's. Neither
         // memory may override the new tab's explicit cwd (including reload).
         await page.goto(`${base}/?session=${otherSessionId}`, { waitUntil: "domcontentloaded" });
@@ -244,14 +244,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         assert.deepEqual((await api("/api/sessions")).sessions.map((session) => session.id).sort(), initialIds);
         assert.deepEqual(errors, []);
         console.log(`PASS: ${mobile ? "mobile" : "desktop"} project + stays in this tab; no session mutation while opening projects`);
-        await context.tracing.stop();
-      } catch (error) {
-        await page.screenshot({ path: join(artifacts, `project-navigation-${mobile ? "mobile" : "desktop"}-failure.png`) }).catch(() => {});
-        await context.tracing.stop({ path: join(artifacts, "project-navigation-trace.zip") }).catch(() => {});
-        throw error;
-      } finally {
-        await context.close();
-      }
+      });
     }
   } finally {
     await post("/api/sessions/ui-state", { ...pin, pinned: false });

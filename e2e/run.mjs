@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { createCheckRunner } from "./check-runner.mjs";
 import {
   checkElementPick,
   checkFilePanel,
@@ -94,8 +95,6 @@ function writeSession(id, entries) {
 let server;
 let serverExited;
 let browser;
-let page;
-let context;
 let serverError;
 const serverLog = createWriteStream(join(artifacts, "server.log"));
 const interrupt = () => {
@@ -338,23 +337,22 @@ try {
   assert.equal(firstPage.status, 200, "The application page must be served before browser checks");
   await firstPage.arrayBuffer();
   browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined });
-  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
-    context = await browser.newContext({ viewport, locale: "en-US" });
-    await context.tracing.start({ screenshots: true, snapshots: true });
-    page = await context.newPage();
-    page.setDefaultTimeout(30_000);
-    const errors = [];
+  const suite = createCheckRunner({ browser, base, artifacts });
+  async function checkHistory(page, artifacts) {
+    const viewport = page.viewportSize();
     const olderResponses = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.on("console", (event) => { if (event.type() === "error") errors.push(event.text()); });
+    // The first message can also be the session title in the sidebar and header.
+    const waitForMessage = text => page.locator(".transcript-rows")
+      .getByText(text, { exact: true }).waitFor({ state: "attached" });
     page.on("response", (response) => {
-      if (response.url().startsWith(base) && response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
       const url = new URL(response.url());
       if (url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before")) olderResponses.push(response);
     });
-    const stateReady = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${LONG}/state`);
-    await page.goto(`${base}/?session=${LONG}`, { waitUntil: "domcontentloaded" });
-    assert.equal((await stateReady).status(), 200);
+    const [stateReady] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${LONG}/state`),
+      page.goto(`${base}/?session=${LONG}`, { waitUntil: "domcontentloaded" }),
+    ]);
+    assert.equal(stateReady.status(), 200);
     await page.getByText(text(4999), { exact: true }).waitFor();
     const latestUser = await page.getByText(text(4998), { exact: true }).elementHandle();
     assert.ok(latestUser, "Latest user message must be mounted before pagination");
@@ -421,31 +419,33 @@ try {
     for (let turn = 0; turn < 2; turn++) {
       const responsesBefore = olderResponses.length;
       await startAnchorRowSampling();
-      const responsePromise = page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
-      });
       // Read in the same synchronous step as the scroll: a response that lands
       // before the next evaluate would otherwise have moved the top row already.
-      const before = await sentinel.evaluate((element) => {
-        element.scrollIntoView({ block: "start", behavior: "instant" });
-        const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
-        const top = container.getBoundingClientRect().top;
-        const row = Array.from(container.querySelectorAll(".transcript-rows > [data-entry-id]"))
-          .find((candidate) => candidate.getBoundingClientRect().bottom > top + 1);
-        window.__anchorRowId = row?.dataset.entryId ?? null;
-        return {
-          time: performance.now(),
-          entryId: row?.dataset.entryId ?? null,
-          offset: row ? Math.round(row.getBoundingClientRect().top - top) : null,
-        };
-      });
+      const [response, before] = await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
+        }),
+        sentinel.evaluate((element) => {
+          element.scrollIntoView({ block: "start", behavior: "instant" });
+          const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
+          const top = container.getBoundingClientRect().top;
+          const row = Array.from(container.querySelectorAll(".transcript-rows > [data-entry-id]"))
+            .find((candidate) => candidate.getBoundingClientRect().bottom > top + 1);
+          window.__anchorRowId = row?.dataset.entryId ?? null;
+          return {
+            time: performance.now(),
+            entryId: row?.dataset.entryId ?? null,
+            offset: row ? Math.round(row.getBoundingClientRect().top - top) : null,
+          };
+        }),
+      ]);
       assert.ok(before.entryId, "A transcript row must sit at the top when the sentinel shows");
-      const response = await responsePromise;
       const older = (await response.json()).context;
       const firstMessage = older.messages.find((message) => message.role === "user")?.content;
       assert.equal(typeof firstMessage, "string", "Older page must contain user messages");
-      await page.getByText(firstMessage, { exact: true }).waitFor({ state: "attached" });
+      await waitForMessage(firstMessage);
+      // Keep sampling through delayed layout shifts and unintended extra requests.
       await page.waitForTimeout(300);
       const samples = (await stopAnchorRowSampling())
         .filter((sample) => sample.time > before.time && sample.offset !== null);
@@ -472,15 +472,17 @@ try {
       });
       try {
         const responsesBefore = olderResponses.length;
-        const pendingHistory = page.waitForRequest((request) => {
-          const url = new URL(request.url());
-          return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
-        });
-        await sentinel.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
-        await pendingHistory;
+        await Promise.all([
+          page.waitForRequest((request) => {
+            const url = new URL(request.url());
+            return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
+          }),
+          sentinel.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" })),
+        ]);
         // Resolve on the scroll event itself: the re-capture runs in the same
         // dispatch, ahead of this listener, while the gate still holds the page.
-        const anchor = await page.evaluate(() => new Promise((resolve) => {
+        const anchor = await page.evaluate(() => new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("No scroll during the delayed history request")), 5000);
           const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
           const read = () => {
             const top = container.getBoundingClientRect().top;
@@ -491,7 +493,10 @@ try {
               offset: row ? Math.round(row.getBoundingClientRect().top - top) : null,
             };
           };
-          container.addEventListener("scroll", () => resolve(read()), { once: true });
+          container.addEventListener("scroll", () => {
+            clearTimeout(timer);
+            resolve(read());
+          }, { once: true });
           container.scrollTop += 600;
         }));
         assert.ok(anchor.entryId, "A row must sit at the viewport top while the page is in flight");
@@ -504,7 +509,7 @@ try {
         const older = (await response.json()).context;
         const firstMessage = older.messages.find((message) => message.role === "user")?.content;
         assert.equal(typeof firstMessage, "string", "The delayed page must contain user messages");
-        await page.getByText(firstMessage, { exact: true }).waitFor({ state: "attached" });
+        await waitForMessage(firstMessage);
         await page.evaluate(() => new Promise(requestAnimationFrame));
         const landedOffset = await page.evaluate((entryId) => {
           const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
@@ -547,12 +552,9 @@ try {
       // The minimap lists the turns again a moment after a page lands (its
       // measure is throttled), while `turnsBefore` changes with the page: read
       // too soon, the last page's turns are numbered from the new count.
-      let paged;
-      for (let attempt = 0; attempt < 20; attempt++) {
-        paged = await readMinimapTurn("minimap-turns-paged.png");
-        if (paged.number === "2500") break;
-        await page.waitForTimeout(100);
-      }
+      const lastIndex = (5000 - oldest) / 2 - 1;
+      await page.locator(`[data-minimap-node-index="${lastIndex}"]`).waitFor();
+      const paged = await readMinimapTurn("minimap-turns-paged.png");
       assert.deepEqual(paged, {
         number: "2500",
         earlier: `Earlier turns not loaded: ${oldest / 2}. Click to load`,
@@ -584,20 +586,28 @@ try {
         const rowsBeforePaging = await page.locator(".transcript-rows > *").count();
         // Page in two older pages: the window grows past its first page.
         for (let turn = 0; turn < 2; turn++) {
-          const pending = page.waitForResponse((response) => isShapeOlder(response.url()));
-          await shapeSentinel.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
-          await pending;
-          await page.waitForTimeout(300);
+          const [response] = await Promise.all([
+            page.waitForResponse((response) => isShapeOlder(response.url())),
+            shapeSentinel.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" })),
+          ]);
+          assert.equal(response.status(), 200);
+          const older = (await response.json()).context;
+          const first = older.messages.find(message => message.role === "user")?.content;
+          assert.equal(typeof first, "string", "An older page must contain a user message");
+          await waitForMessage(first);
         }
         assert.ok(await page.locator(".transcript-rows > *").count() > rowsBeforePaging * 2,
           "Two older pages must widen the rendered window");
         // A `!` command ends a run and the history is read again. Under a reader
         // who scrolled up the older pages stay, and their row with them.
         const rereadAfter = async (command) => {
-          const reread = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${SHAPE}`);
           await page.locator(".chat-input-textarea").fill(command);
-          await page.locator(".chat-input-textarea").press("Control+Enter");
-          await reread;
+          const [reread] = await Promise.all([
+            page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${SHAPE}`),
+            page.locator(".chat-input-textarea").press("Control+Enter"),
+          ]);
+          assert.equal(reread.status(), 200);
+          await reread.finished();
         };
         const place = () => page.locator(".transcript-rows").evaluate((rows) => {
           const top = rows.closest(".scrollbar-subtle").getBoundingClientRect().top;
@@ -606,13 +616,18 @@ try {
         });
         const placeBefore = await place();
         await rereadAfter("!echo e2e");
+        // Observe the reading offset after the response has been applied.
         await page.waitForTimeout(300);
         assert.deepEqual(await place(), placeBefore, "A run's end must leave a reader who scrolled up where they are");
         // At the end the loaded messages fall back to one page, while the window
         // keeps its wider size.
-        await page.locator(".transcript-rows").evaluate((rows) => new Promise((resolve) => {
+        await page.locator(".transcript-rows").evaluate((rows) => new Promise((resolve, reject) => {
           const container = rows.closest(".scrollbar-subtle");
-          container.addEventListener("scroll", resolve, { once: true });
+          const timer = setTimeout(() => reject(new Error("No scroll to the transcript end")), 5000);
+          container.addEventListener("scroll", () => {
+            clearTimeout(timer);
+            resolve();
+          }, { once: true });
           container.scrollTop = container.scrollHeight;
         }));
         await rereadAfter("!echo e2e again");
@@ -657,19 +672,20 @@ try {
           };
           requestAnimationFrame(tick);
         });
-        const pending = page.waitForResponse((response) => isShapeOlder(response.url()));
-        const before = await shapeSentinel.evaluate((element) => {
-          element.scrollIntoView({ block: "start", behavior: "instant" });
-          const anchor = window.__shapeReadAnchor();
-          window.__shapeAnchor = anchor.entryId;
-          return { time: performance.now(), ...anchor };
-        });
+        const [response, before] = await Promise.all([
+          page.waitForResponse((response) => isShapeOlder(response.url())),
+          shapeSentinel.evaluate((element) => {
+            element.scrollIntoView({ block: "start", behavior: "instant" });
+            const anchor = window.__shapeReadAnchor();
+            window.__shapeAnchor = anchor.entryId;
+            return { time: performance.now(), ...anchor };
+          }),
+        ]);
         assert.ok(before.entryId, "An entry row must sit at the viewport top when the sentinel shows");
-        const response = await pending;
         const older = (await response.json()).context;
         const firstMessage = older.messages.find((entry) => entry.role === "user")?.content;
         assert.equal(typeof firstMessage, "string", "The landing page must contain a user message");
-        await page.getByText(firstMessage, { exact: true }).waitFor({ state: "attached" });
+        await waitForMessage(firstMessage);
         await page.waitForTimeout(300);
         const samples = await page.evaluate(() => {
           window.__shapeSampling = false;
@@ -682,12 +698,15 @@ try {
           `A landing in a wider window moved ${before.entryId} from ${before.offset}px to ${moved?.offset}px (scrollTop ${moved?.scrollTop})`);
         assert.equal(shapeOlder.length, responsesBefore + 1,
           "A landing in a wider window must not fetch the next page without a scroll");
-        console.log(`PASS: ${viewport.width}px a landing in a wider window, inside a turn, keeps the reader's row`);
+        console.log(`PASS: ${viewport.width}px browser pagination and landing inside a turn keep the reader's row`);
       } finally {
         page.off("response", countShapeOlder);
       }
     }
+  }
 
+  async function checkTranscript(page, artifacts) {
+    const viewport = page.viewportSize();
     await page.goto(`${base}/?session=${BRANCH}`, { waitUntil: "domcontentloaded" });
     await page.getByText("Active branch answer", { exact: true }).waitFor();
     assert.equal(await page.getByText("Inactive branch answer", { exact: true }).count(), 0);
@@ -804,9 +823,10 @@ try {
         return readingOffset(target);
       };
       await selectSession(text(0), "e4999");
-      const olderPage = page.waitForResponse((response) => response.url().includes(`/api/sessions/${LONG}/context?`));
-      await page.getByText("Scroll up to load earlier messages", { exact: true }).evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
-      await olderPage;
+      await Promise.all([
+        page.waitForResponse((response) => response.url().includes(`/api/sessions/${LONG}/context?`)),
+        page.getByText("Scroll up to load earlier messages", { exact: true }).evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" })),
+      ]);
       const olderMessage = page.locator("[data-entry-id='e4920']");
       const olderOffset = await positionForReading(olderMessage);
       await selectSession("Render **E2E markdown**", "user");
@@ -835,9 +855,10 @@ try {
         // The cached view restores the paged-in window without a page read; drop
         // it, as its expiry or eviction would, so the remount pages history again.
         await page.evaluate((id) => globalThis.__piSessionViewCache?.delete(id), LONG);
-        const pendingHistory = page.waitForRequest((request) => request.url().includes(`/api/sessions/${LONG}/context?`) && new URL(request.url()).searchParams.has("before"));
-        await clickSessionRow(text(0));
-        await pendingHistory;
+        await Promise.all([
+          page.waitForRequest((request) => request.url().includes(`/api/sessions/${LONG}/context?`) && new URL(request.url()).searchParams.has("before")),
+          clickSessionRow(text(0)),
+        ]);
         const [sources] = await Promise.all([
           page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${LONG}/sources`),
           page.getByRole("button", { name: "Conversation overview", exact: true }).click(),
@@ -856,97 +877,95 @@ try {
       await page.goto(`${base}/?session=${COMPACTED}`, { waitUntil: "domcontentloaded" });
       await heading.waitFor({ state: "visible" });
     }
+    console.log(`PASS: ${viewport.width}px branch, markdown, code, tool call, and compaction navigation`);
+  }
+
+  async function openRichSession(page) {
     await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
     await page.locator(".markdown-code-block pre").waitFor();
-    await checkFilePanel(page, previewFile);
-    await checkLargeHtmlStorage(page, largeStorageFile);
-    await checkElementPick(page, elementPickFile);
-    await checkExtensionDialogs(page, artifacts, viewport.width);
-    await checkExtensionDialogSizing(page, viewport.width);
-    await checkComposerFocus(page, { base, sessionId: RICH });
-    await checkComposerFastTyping(page, { base, sessionId: RICH });
-    await checkComposerPageKeys(page, { base, sessionId: LONG });
+  }
+
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const test = (name, check) => suite.page(name, viewport, check);
+    await test("history", checkHistory);
+    await test("transcript", checkTranscript);
+    await test("file-panel", async page => {
+      await openRichSession(page);
+      await checkFilePanel(page, previewFile);
+      await checkLargeHtmlStorage(page, largeStorageFile);
+      await checkElementPick(page, elementPickFile);
+    });
+    await test("extension-dialogs", async (page, dir) => {
+      await openRichSession(page);
+      await checkExtensionDialogs(page, dir, viewport.width);
+      await checkExtensionDialogSizing(page, viewport.width);
+    });
+    await test("composer", async page => {
+      await checkComposerFocus(page, { base, sessionId: RICH });
+      await checkComposerFastTyping(page, { base, sessionId: RICH });
+      await checkComposerPageKeys(page, { base, sessionId: LONG });
+    });
+    // Each settings scenario owns its localStorage, drafts, routes and viewport.
+    const settings = (name, check) => test(name, async page => {
+      await openRichSession(page);
+      await check(page);
+    });
     if (viewport.width > 600) {
-      await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
-      await page.locator(".markdown-code-block pre").waitFor();
-      await checkChatAppearance(page);
-      await page.setViewportSize(viewport);
-      // Returning from mobile restores the desktop preference; wait for its boundary or restore edge.
-      const hideSidebar = page.locator('[data-resize-handle="sidebar"]').or(page.getByRole("button", { name: "Hide sidebar", exact: true }));
-      const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-      await hideSidebar.or(showSidebar).waitFor({ state: "visible" });
-      // That effect can also open the sidebar between the visible check and the click, so "Show sidebar" is
-      // gone and the click waits its full 30s for a button that will not come back. Retry against a short
-      // deadline: only the click's own timeout is ignored, and the wait below still fails if the sidebar
-      // never opens.
-      for (let attempt = 0; attempt < 5 && !(await hideSidebar.isVisible()); attempt++) {
-        await showSidebar.click({ timeout: 1_000 }).catch(() => {});
-        await page.waitForTimeout(200);
-      }
-      await hideSidebar.waitFor({ state: "visible" });
-      // Below the dock breakpoint, the compatibility preference still switches
-      // the inline explorer between below and tab layouts.
-      await page.setViewportSize({ width: 1199, height: viewport.height });
-      await checkFilesPlacement(page);
-      await page.setViewportSize(viewport);
-      console.log("PASS: inline file browser placement preserves the explorer and search");
-      await checkModelDiscovery(page);
-      await checkProviderKey(page);
+      await settings("appearance", async page => {
+        await checkChatAppearance(page);
+        await page.setViewportSize(viewport);
+        // The desktop sidebar was open before switching to the phone layout.
+        await page.locator('[data-resize-handle="sidebar"]').waitFor();
+      });
+      await settings("files-placement", async page => {
+        await page.setViewportSize({ width: 1199, height: viewport.height });
+        await checkFilesPlacement(page);
+        console.log("PASS: inline file browser placement preserves the explorer and search");
+      });
+      await settings("model-discovery", checkModelDiscovery);
+      await settings("provider-key", checkProviderKey);
     }
-    await checkModelContext(page);
-    await checkModelOrder(page);
-    await page.goto(`${base}/?session=${CODE_BACKGROUND}`, { waitUntil: "domcontentloaded" });
-    await page.locator(".markdown-code-block pre").waitFor();
-    await checkCodeBackground(page);
-    await checkChatBidi(page);
-    await checkStreamingMetrics(page);
-    await checkModelSelector(page, { base, project, artifacts });
-    assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
-    console.log(`PASS: ${viewport.width}px browser pagination, branch, markdown, code, tool call, and compaction navigation`);
-    await context.tracing.stop();
-    await context.close();
-    context = undefined;
-    page = undefined;
+    await settings("model-context", checkModelContext);
+    await settings("model-order", checkModelOrder);
+    await test("rendering", async page => {
+      await page.goto(`${base}/?session=${CODE_BACKGROUND}`, { waitUntil: "domcontentloaded" });
+      await page.locator(".markdown-code-block pre").waitFor();
+      await checkCodeBackground(page);
+      await checkChatBidi(page);
+      await checkStreamingMetrics(page);
+    });
+    await test("model-selector", (page, dir) => checkModelSelector(page, { base, project, artifacts: dir }));
   }
   // One session more would push the ones below out of the sidebar's first rows.
   await deleteSession(LONG_CARDS);
-  // Last, in its own context and tabs, so the checks above run as before. It
-  // restores the sidebar state (pins, archive) and deletes the fork it makes.
-  await checkSessionNavigation({
-    browser,
-    base,
-    artifacts,
-    a: { id: BRANCH, entry: "new", text: "Active branch answer" },
+  const branch = { id: BRANCH, text: "Active branch answer" };
+  await suite.run("session-navigation", checkSessionNavigation, {
+    a: { ...branch, entry: "new" },
     b: { id: CODE_BACKGROUND, entry: "answer", text: "const x = 1;" },
-    api,
-    deleteSession,
+    api, deleteSession,
   });
-  await checkProjectRemoval({ browser, base, artifacts, fixture: projectNavigation, api, post });
-  await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
-  await checkWorkspaceViews({ browser, base, artifacts });
-  await checkArchiveWorkspace({ browser, base, artifacts });
-  await checkChatMinimap({ browser, base, artifacts });
-  await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
-  await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
-  await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
-  await checkPanelSizes({ browser, base, project });
-  await checkRowButtonFocus({ browser, base, session: BRANCH });
-  await checkSavedLayout({ browser, base, project, session: { id: BRANCH, text: "Active branch answer" } });
-  await checkThemes({ browser, base, artifacts });
-  await checkQuoteSelection({ browser, base, session: { id: BRANCH, text: "Active branch answer" } });
-  await checkQuoteFilePreview({ browser, base, project, sessionId: BRANCH });
-  await checkBackButton({
-    browser,
-    base,
-    artifacts,
+  await suite.run("project-removal", checkProjectRemoval, { fixture: projectNavigation, api, post });
+  await suite.run("project-navigation", checkProjectNavigation, { fixture: projectNavigation, otherSessionId: BRANCH, api, post });
+  await suite.run("workspace", checkWorkspaceViews);
+  await suite.run("archive", checkArchiveWorkspace);
+  await suite.run("minimap", checkChatMinimap);
+  await suite.run("directory-picker", checkDirectoryPicker, { fixture: directoryPicker });
+  await suite.run("missing-cwd-fork", checkMissingCwdFork, { fixture: missingCwdFork, api, deleteSession });
+  await suite.run("missing-cwd-new", checkMissingCwdNewSession, { fixture: missingCwdNewSession, api });
+  await suite.run("panel-sizes", checkPanelSizes, { project });
+  await suite.run("row-focus", checkRowButtonFocus, { session: BRANCH });
+  await suite.run("saved-layout", checkSavedLayout, { project, session: branch });
+  await suite.run("themes", checkThemes);
+  await suite.run("quote-transcript", checkQuoteSelection, { session: branch });
+  await suite.run("quote-file", checkQuoteFilePreview, { project, sessionId: BRANCH });
+  await suite.run("back-button", checkBackButton, {
     a: { id: BRANCH, entry: "new" },
     b: { id: CODE_BACKGROUND, entry: "answer" },
   });
+  suite.finish();
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
-  if (page) await page.screenshot({ path: join(artifacts, "failure.png") }).catch(() => {});
-  if (context) await context.tracing.stop({ path: join(artifacts, "trace.zip") }).catch(() => {});
 } finally {
   await browser?.close().catch(() => {});
   if (server && server.exitCode === null && server.signalCode === null) {

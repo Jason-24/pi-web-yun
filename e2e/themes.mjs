@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { inContext } from "./check-runner.mjs";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
@@ -46,7 +46,7 @@ export async function checkThemes({ browser, base, artifacts }) {
     page.setDefaultTimeout(30_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    try {
+    await inContext(context, artifacts, async () => {
       const settings = page.getByRole("button", { name: "Settings", exact: true });
       const radio = (label) => page.getByRole("radio", { name: label, exact: true });
       // The radio itself is visually hidden: its label is what a pointer reaches.
@@ -135,12 +135,7 @@ export async function checkThemes({ browser, base, artifacts }) {
         }
       }
       assert.deepEqual(errors, [], `Browser errors in the themes check at ${width}px`);
-    } catch (error) {
-      await page.screenshot({ path: join(artifacts, `themes-failure-${width}.png`) }).catch(() => {});
-      throw error;
-    } finally {
-      await context.close();
-    }
+    });
   }
   console.log("PASS: every theme applies, persists and fits its swatch; contrast, system preference and arrow keys on a desktop");
 }

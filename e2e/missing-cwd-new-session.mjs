@@ -5,6 +5,7 @@
 // project's "+" and Ctrl+Alt+N: Cancel changes nothing, a chosen folder gets
 // the new session. Nothing is sent to a model.
 import assert from "node:assert/strict";
+import { inContext } from "./check-runner.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -156,7 +157,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       }
       assert.equal(await page.locator(".new-session-hero").count(), 0);
     };
-    try {
+    await inContext(context, artifacts, async () => {
       // A removed worktree whose repository is known: New starts there at once.
       await open(fixture.worktree);
       assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.worktree.root} (Ctrl+Alt+N)`);
@@ -220,11 +221,6 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       assert.deepEqual((await api("/api/sessions")).sessions.map((session) => session.id).sort(), initialIds);
       assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
       console.log(`PASS: ${viewport.width}px a new session asks for a folder when its folder is gone and no repository is known`);
-    } catch (error) {
-      await page.screenshot({ path: join(artifacts, `missing-cwd-new-session-${viewport.width}-failure.png`) }).catch(() => {});
-      throw error;
-    } finally {
-      await context.close();
-    }
+    });
   }
 }

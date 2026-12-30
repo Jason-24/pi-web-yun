@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inContext } from "./check-runner.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { showSidebarFiles, showSidebarSessions } from "./sidebar.mjs";
@@ -99,7 +100,7 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         await page.getByRole("menu").waitFor();
       };
 
-      try {
+      await inContext(context, artifacts, async () => {
         await page.goto(`${base}/?session=${fixture.id}`, { waitUntil: "domcontentloaded" });
         await page.getByText("E2E linked-worktree answer", { exact: true }).waitFor();
         const input = page.locator("textarea.chat-input-textarea");
@@ -218,12 +219,9 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         assert.deepEqual(forbidden, [], "removing and reopening never starts, stops, deletes or prompts a session");
         assert.deepEqual(errors, []);
         console.log(`PASS: ${mobile ? "mobile" : "desktop"} project removal, reload, file picks and all three same-directory composer picks preserve sessions, files and drafts`);
-      } catch (error) {
+      }, async () => {
         await page.screenshot({ path: join(artifacts, `project-removal-${mobile ? "mobile" : "desktop"}.png`), fullPage: true }).catch(() => {});
-        throw error;
-      } finally {
-        await context.close();
-      }
+      });
     }
   } finally {
     for (const project of projects) {

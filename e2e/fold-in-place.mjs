@@ -29,12 +29,16 @@ export async function checkFoldsFromAnywhere(page, button, { block, what, inDeta
   }, block);
   // A notice (this session's model is gone) covers part of the top for a few seconds, and
   // Playwright would scroll the button from under it before clicking its middle.
-  const deadline = Date.now() + 15_000;
-  let open = await read();
-  while (!open.reachable && Date.now() < deadline) {
-    await page.waitForTimeout(200);
-    open = await read();
+  const handle = await button.elementHandle();
+  try {
+    await page.waitForFunction((element) => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }, handle, { timeout: 15_000 });
+  } finally {
+    await handle.dispose();
   }
+  const open = await read();
   const edge = inDetails ? 24 : 0;
   assert.ok(open.top >= edge && open.top < edge + 16, `The button of ${what} must stick ${inDetails ? "under the Process details header" : "at the top"}, got ${open.top}px`);
   assert.ok(open.reachable, `Nothing may cover the stuck button of ${what}`);

@@ -4,13 +4,13 @@
 // so the tabs share localStorage (workspace memory) as real tabs do.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { inContext } from "./check-runner.mjs";
 import { openSettings } from "./settings.mjs";
 
 const FORBIDDEN_COMMANDS = new Set(["prompt", "steer", "follow_up", "fork", "fork_branch", "clone", "new_session"]);
 
 export async function checkSessionNavigation({ browser, base, artifacts, a, b, api, deleteSession }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
-  await context.tracing.start({ screenshots: true, snapshots: true });
   const errors = [];
   const watch = (target) => {
     target.on("pageerror", (error) => errors.push(error.message));
@@ -104,7 +104,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
   const markDocument = (target) => target.evaluate(() => { window.__piNavMarker = "kept"; });
   const documentKept = (target) => target.evaluate(() => window.__piNavMarker === "kept");
 
-  try {
+  await inContext(context, artifacts, async () => {
     await page.goto(`${base}/?session=${a.id}`, { waitUntil: "domcontentloaded" });
     await expectShows(page, a.id);
     for (const id of [a.id, b.id]) {
@@ -242,7 +242,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     // back to it through the workspace memory (AppShell's
     // restoreWorkspaceContext), so that case is not asserted here.
     const freshContext = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
-    try {
+    await inContext(freshContext, join(artifacts, "missing"), async () => {
       const missing = await freshContext.newPage();
       // Uncaught errors only: the 404 for the missing session is logged as a console error by design.
       missing.on("pageerror", (error) => errors.push(error.message));
@@ -253,9 +253,7 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
       const shown = new URL(missing.url()).searchParams.get("session");
       assert.ok(shown === null || shown === "e2e-does-not-exist", `URL moved to session ${shown}`);
       for (const id of [a.id, b.id]) assert.equal(await content[id](missing).count(), 0, `missing link shows ${id}`);
-    } finally {
-      await freshContext.close();
-    }
+    });
     console.log("PASS: a link to a missing session selects and shows no other session (fresh profile)");
 
     // Keyboard Fork: the copy's row takes focus on its link (the row's first
@@ -265,9 +263,11 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     await row(page, b.id).hover();
     await row(page, b.id).getByRole("button", { name: "More actions" }).click();
     await menu.waitFor();
-    const forked = page.waitForResponse((response) => response.url() === `${base}/api/sessions/${b.id}/fork` && response.request().method() === "POST");
-    await page.keyboard.press("f");
-    const copyId = (await (await forked).json()).session.id;
+    const [forked] = await Promise.all([
+      page.waitForResponse((response) => response.url() === `${base}/api/sessions/${b.id}/fork` && response.request().method() === "POST"),
+      page.keyboard.press("f"),
+    ]);
+    const copyId = (await forked.json()).session.id;
     try {
       await page.waitForFunction((key) => document.activeElement?.matches(`[data-row-key="${key}"] a.session-tree-main`) === true, `session:group:${copyId}`);
       assert.equal(await link(page, copyId).getAttribute("href"), `?session=${copyId}`);
@@ -283,13 +283,5 @@ export async function checkSessionNavigation({ browser, base, artifacts, a, b, a
     assert.deepEqual(await sessionIds(), initialIds, "the fork's copy is gone");
 
     assert.deepEqual(errors, [], "browser errors while opening sessions in tabs");
-    await context.tracing.stop();
-  } catch (error) {
-    await page.screenshot({ path: join(artifacts, "session-navigation-failure.png") }).catch(() => {});
-    await context.tracing.stop({ path: join(artifacts, "session-navigation-trace.zip") }).catch(() => {});
-    throw error;
-  } finally {
-    await browserSession.detach().catch(() => {});
-    await context.close();
-  }
+  }).finally(() => browserSession.detach().catch(() => {}));
 }

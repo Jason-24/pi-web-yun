@@ -1,4 +1,5 @@
 import { toolSettingsFixture } from "./tool-settings-fixture.mjs";
+import { inContext } from "./check-runner.mjs";
 // Run against an existing dev server: E2E_BROWSER_CHANNEL=chrome node e2e/chat-minimap.mjs
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -50,7 +51,7 @@ export async function checkChatMinimap({ browser, base, artifacts }) {
     return reply({});
   });
 
-  try {
+  await inContext(context, artifacts, async () => {
     await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded", timeout: 120000 });
     const rail = page.locator("[data-chat-minimap]");
     const preview = page.locator("[data-minimap-preview-box]");
@@ -140,10 +141,7 @@ export async function checkChatMinimap({ browser, base, artifacts }) {
     assert.equal(commands.some(type => type === "prompt" || type === "abort"), false);
     assert.deepEqual(errors, []);
     console.log("PASS: left conversation ticks, compact per-turn previews, lists, heading jumps, keyboard selection, blank gutter, retired lock preference ignored, history numbering, sidebar collapse, dark and responsive layouts.");
-  } catch (error) {
-    await page.screenshot({ path: resolve(artifacts, "chat-minimap-failure.png") });
-    throw error;
-  } finally { await context.close(); }
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

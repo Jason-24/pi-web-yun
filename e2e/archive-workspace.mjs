@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inContext } from "./check-runner.mjs";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -111,7 +112,7 @@ export async function checkArchiveWorkspace({ browser, base, artifacts }) {
       return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
     }), true, "the toast remains reachable");
   };
-  try {
+  await inContext(context, artifacts, async () => {
     await page.goto(`${base}/?session=${live.id}`, { waitUntil: "domcontentloaded", timeout: 120000 });
     await sidebarRow(live.name).first().waitFor({ timeout: 90000 });
     await page.locator(".workspace-chat-view textarea").first().fill("未发送的草稿");
@@ -192,9 +193,10 @@ export async function checkArchiveWorkspace({ browser, base, artifacts }) {
     await confirmation().getByRole("button", { name: "删除", exact: true }).click();
     await row(a.id).getByRole("alert").waitFor();
     assert.ok(sessions.some(session => session.id === a.id), "a failed delete preserves the session");
-    const runningResponse = page.waitForResponse(response => response.url().endsWith("/api/sessions/delete"));
-    await confirmation().getByRole("button", { name: "删除", exact: true }).click();
-    await runningResponse;
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/api/sessions/delete")),
+      confirmation().getByRole("button", { name: "删除", exact: true }).click(),
+    ]);
     await row(a.id).getByRole("alert").waitFor();
     assert.ok(sessions.some(session => session.id === child.id), "a running-family refusal preserves subagents");
     await confirmation().getByRole("button", { name: "删除", exact: true }).click();
@@ -306,11 +308,9 @@ export async function checkArchiveWorkspace({ browser, base, artifacts }) {
     assert.equal(commands.some(type => type === "prompt" || type === "abort"), false);
     assert.deepEqual(errors, []);
     console.log("PASS: archive navigation/search/restore, single and batch deletion, Cancel/Escape, failure/retry, running-family refusal, confirmed-id snapshot, family cleanup, unarchived protection, duplicate-submit guard, selected-session preservation, mobile/dark; no prompt/abort or browser errors.");
-  } catch (error) {
-    await page.screenshot({ path: resolve(artifacts, "archive-failure.png") }).catch(() => {});
+  }, async () => {
     console.error({ deletes, errors, archiveErrors: await pane.getByRole("alert").allTextContents().catch(() => []) });
-    throw error;
-  } finally { await context.close(); }
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

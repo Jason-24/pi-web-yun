@@ -1,4 +1,5 @@
 import { toolSettingsFixture } from "./tool-settings-fixture.mjs";
+import { inContext } from "./check-runner.mjs";
 // Run against an existing dev server: E2E_BROWSER_CHANNEL=chrome node e2e/workspace-views.mjs
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -125,7 +126,7 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     return reply({});
   });
 
-  try {
+  await inContext(context, artifacts, async () => {
     await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded", timeout: 120000 });
     const nav = page.getByRole("navigation", { name: "工作区导航" });
     const toggleSidebar = async () => {
@@ -347,9 +348,10 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     await history.getByText("导出失败，请点击“导出 HTML”重试。", { exact: true }).waitFor();
     assert.equal(downloads, 0, "An error response must not download JSON");
     historyFailure = false;
-    const downloadReady = page.waitForEvent("download");
-    await history.getByRole("button", { name: "导出 HTML", exact: true }).click();
-    const download = await downloadReady;
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      history.getByRole("button", { name: "导出 HTML", exact: true }).click(),
+    ]);
     assert.equal(await download.failure(), null);
     assert.ok(download.suggestedFilename().endsWith(".html"));
     historyFailure = true;
@@ -519,12 +521,10 @@ export async function checkWorkspaceViews({ browser, base, artifacts }) {
     assert.equal(commands.some(type => type === "prompt" || type === "abort"), false);
     assert.deepEqual(errors, []);
     console.log("PASS: fixed navigation, embedded system/tools/history/settings/branches/agents, left content/right directory and resizing, native history tree, no popups, mounted chat and draft preservation, session switching, mobile width, no prompt/abort or browser errors.");
-  } catch (error) {
-    await page.screenshot({ path: resolve(artifacts, "workspace-failure.png") });
+  }, async () => {
     console.error({ url: page.url(), branchReads, branchTargets, errors,
       views: await page.locator('[aria-current="page"]').evaluateAll(elements => elements.map(el => el.getAttribute("data-workspace-view"))) });
-    throw error;
-  } finally { await context.close(); }
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

@@ -133,12 +133,14 @@ export async function checkLargeHtmlStorage(page, filePath) {
   const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
   if (await showSidebar.isVisible()) await showSidebar.click();
   await showSidebarFiles(page);
-  const served = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return url.pathname.startsWith("/api/html-preview/") && url.pathname.endsWith("/large-storage.html");
-  });
-  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
-  assert.equal((await served).status(), 200);
+  const [served] = await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname.startsWith("/api/html-preview/") && url.pathname.endsWith("/large-storage.html");
+    }),
+    page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click(),
+  ]);
+  assert.equal(served.status(), 200);
   const panel = page.locator("#file-panel");
   const iframe = panel.locator('iframe[src*="/api/html-preview/"]:visible');
   await iframe.waitFor();

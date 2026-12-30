@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { closeSettings, openSettings } from "./settings.mjs";
+import { closeSettings, openSettings, saveModels } from "./settings.mjs";
 
 export async function checkModelOrder(page) {
   const initial = { providers: {
@@ -37,12 +37,9 @@ export async function checkModelOrder(page) {
   const settings = page.getByRole("region", { name: "Settings", exact: true });
   const modelRows = settings.locator(".models-sidebar-indented-item:not(.models-sidebar-add-item)");
   const row = (label) => modelRows.filter({ hasText: label });
-  // Edits save themselves; wait for the write before the next order change.
-  const settled = () => page.waitForFunction(() => !document.querySelector(".config-footer")?.textContent?.match(/Saving|Unsaved/));
   const drag = async (label, target, after) => {
     const box = await row(target).boundingBox();
     await row(label).dragTo(row(target), { targetPosition: { x: 20, y: after ? box.height - 4 : 4 } });
-    await settled();
   };
   const labels = () => modelRows.locator(".config-sidebar-text").allTextContents();
   const field = (label) => settings.locator(".config-field-label").filter({ hasText: label }).locator("..").locator("input");
@@ -79,18 +76,18 @@ export async function checkModelOrder(page) {
     await filter.press("Escape");
     assert.equal(await filter.inputValue(), "");
     // The provider row itself shows and hides its models.
-    const expand = settings.locator(".models-sidebar-group").first().locator("button.config-sidebar-item").first();
+    const expand = settings.getByRole("button", { name: "order-relay", exact: true });
     await expand.click();
     assert.deepEqual(await labels(), ["keep-last"]);
     await expand.click();
     assert.deepEqual(await labels(), ["Zulu", "alpha", "Model 10", "Model 2", "keep-last"]);
     assert.equal(await (await menu("order-other", sortName)).isDisabled(), true);
     await page.keyboard.press("Escape");
-    await drag("alpha", "Zulu", false);
+    await saveModels(page, () => drag("alpha", "Zulu", false));
     assert.deepEqual(await labels(), ["alpha", "Zulu", "Model 10", "Model 2", "keep-last"]);
     await row("Model 10").click();
     await backToList();
-    await drag("Zulu", "Model 2", true);
+    await saveModels(page, () => drag("Zulu", "Model 2", true));
     assert.deepEqual(await labels(), ["alpha", "Model 10", "Model 2", "Zulu", "keep-last"]);
     await checkSelectedModel();
     // A model never lands in another provider.
@@ -102,26 +99,27 @@ export async function checkModelOrder(page) {
     assert.equal(await zulu.getAttribute("aria-keyshortcuts"), "Alt+ArrowUp Alt+ArrowDown");
     await page.keyboard.press("Alt+ArrowDown");
     assert.deepEqual(await labels(), ["alpha", "Model 10", "Model 2", "Zulu", "keep-last"]);
-    await page.keyboard.press("Alt+ArrowUp");
-    assert.deepEqual(await labels(), ["alpha", "Model 10", "Zulu", "Model 2", "keep-last"]);
-    assert.equal(await zulu.evaluate((node) => document.activeElement === node), true);
-    await settled();
+    await saveModels(page, async () => {
+      await page.keyboard.press("Alt+ArrowUp");
+      assert.deepEqual(await labels(), ["alpha", "Model 10", "Zulu", "Model 2", "keep-last"]);
+      assert.equal(await zulu.evaluate((node) => document.activeElement === node), true);
+    });
 
-    await (await menu("order-relay", sortName)).click();
-    assert.deepEqual(await labels(), ["alpha", "Model 2", "Model 10", "Zulu", "keep-last"]);
-    await checkSelectedModel();
-    await settled();
+    const sort = await menu("order-relay", sortName);
+    await saveModels(page, async () => {
+      await sort.click();
+      assert.deepEqual(await labels(), ["alpha", "Model 2", "Model 10", "Zulu", "keep-last"]);
+      await checkSelectedModel();
+    });
     await zulu.click();
     const zuluRow = await zulu.elementHandle();
-    const saveResponse = page.waitForResponse((response) => response.url().endsWith("/api/models-config") && response.request().method() === "PUT");
-    const resyncResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/models/enabled"
-      && response.request().method() === "PUT" && response.request().postDataJSON().modelRenames?.length > 0);
-    await field(/^ID \*$/).fill("z-renamed");
-    // Editing the model keeps its sidebar row mounted.
-    assert.equal(await zuluRow.evaluate((node) => node.isConnected), true);
-    await Promise.all([saveResponse, resyncResponse]);
+    await saveModels(page, async () => {
+      await field(/^ID \*$/).fill("z-renamed");
+      // Editing the model keeps its sidebar row mounted.
+      assert.equal(await zuluRow.evaluate((node) => node.isConnected), true);
+    });
     await backToList();
-    await settled();
+    assert.ok(resyncs.at(-1).modelRenames?.length > 0, "The rename must reach the resync for this edit");
     assert.ok(writes >= 1);
     assert.deepEqual(saved.providers["order-relay"].models.map((model) => model.id), ["a-id", "two-id", "ten-id", "z-renamed"]);
     assert.equal(saved.providers["order-relay"].models.find((model) => model.id === "z-renamed").contextWindow, 123456);

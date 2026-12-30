@@ -2,16 +2,17 @@
 // transcript wherever the button is released, and a selection left over from
 // before does not reopen it on a click elsewhere.
 import assert from "node:assert/strict";
+import { inContext } from "./check-runner.mjs";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { showSidebarFiles } from "./sidebar.mjs";
 
-export async function checkQuoteSelection({ browser, base, session }) {
+export async function checkQuoteSelection({ browser, base, artifacts, session }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
   await context.addInitScript(() => localStorage.setItem("pi-quote-selection-enabled", "true"));
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
-  try {
+  await inContext(context, artifacts, async () => {
     await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded" });
     const text = page.locator(".chat-transcript p").filter({ hasText: session.text }).last();
     const popover = page.getByRole("toolbar", { name: "Selected text actions" });
@@ -71,9 +72,7 @@ export async function checkQuoteSelection({ browser, base, session }) {
     await page.locator('[data-resize-handle="sidebar"]').dblclick();
     await page.getByRole("button", { name: "Show sidebar", exact: true }).waitFor();
     assert.equal(await popover.count(), 0, "A click elsewhere must not reopen the popover for the old selection");
-  } finally {
-    await context.close();
-  }
+  });
   console.log("PASS: the quote popover opens wherever a drag from the transcript is released");
 }
 
@@ -88,7 +87,7 @@ export async function openPreview(page, filePath) {
 
 // Issue #2347: the same popover for text selected in a file's Markdown preview.
 // The quote names the file, and the composer comes into view to take it.
-export async function checkQuoteFilePreview({ browser, base, project, sessionId }) {
+export async function checkQuoteFilePreview({ browser, base, artifacts, project, sessionId }) {
   const file = join(project, "quote-plan.md");
   writeFileSync(file, "# Plan\n\nRewrite the parser first.\n\n```text\n    first()\n        second()\n```\n");
   for (const [where, width] of [["beside the chat", 1280], ["expanded over the chat", 1280], ["on a phone", 390]]) {
@@ -96,7 +95,7 @@ export async function checkQuoteFilePreview({ browser, base, project, sessionId 
     await context.addInitScript(() => localStorage.setItem("pi-quote-selection-enabled", "true"));
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
-    try {
+    await inContext(context, artifacts, async () => {
       await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
       await openPreview(page, file);
       const panel = page.locator("#file-panel");
@@ -143,9 +142,7 @@ export async function checkQuoteFilePreview({ browser, base, project, sessionId 
         await panel.locator(".file-viewer-content").dispatchEvent("scroll");
         await popover.waitFor({ state: "detached" });
       }
-    } finally {
-      await context.close();
-    }
+    });
   }
   console.log("PASS: text selected in a Markdown preview is quoted with its file");
 }

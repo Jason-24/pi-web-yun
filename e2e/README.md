@@ -122,9 +122,28 @@ Coverage:
   address through a reload; with nothing open, Back leaves the page.
 
 Model prompts, live model streaming, and agent execution are outside this suite.
-Failures save a screenshot, Playwright trace, and server log under
-`test-results/e2e/`; CI uploads that directory. Open a trace with
-`npx playwright show-trace test-results/e2e/trace.zip`.
+
+## Isolation and failure reports
+
+The browser scenarios run in order against one temporary fixture server.
+Each starts with fresh browser storage and routes. Keep steps that exercise
+reloads, shared tabs or a sequence of edits together in the same scenario.
+Wait for the relevant UI or request to finish. Register request listeners
+before the triggering action and await both together. Keep observation windows
+where the assertion covers delayed events, such as a second page load or a
+layout shift.
+
+A failed scenario stops its own steps. The runner continues with the next
+independent scenario and exits with an error if any failed. It never retries
+an assertion. Fixture startup failures and browser disconnections stop the run.
+
+GitHub Actions shows scenario results and durations in the job summary.
+The runner updates `test-results/e2e/results.json` after each scenario and
+writes the shared server output to `test-results/e2e/server.log`. On failure,
+CI uploads that directory for seven days. Look in the named scenario folder
+for screenshots of the open tabs and a Playwright trace. For example, open
+a failed phone history trace with
+`npx playwright show-trace test-results/e2e/history-390/trace.zip`.
 
 ## Project dialog and retention checks against a running server
 

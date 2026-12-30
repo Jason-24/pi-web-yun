@@ -2,6 +2,7 @@
 // folder not found" banner offers it, the directory picker chooses where, and
 // the copy opens there with the composer's draft. Nothing is sent to a model.
 import assert from "node:assert/strict";
+import { inContext } from "./check-runner.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,7 +54,7 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       if (response.url().startsWith(base) && response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
     });
     let forkedId = null;
-    try {
+    await inContext(context, artifacts, async () => {
       await page.goto(`${base}/?session=${fixture.id}`, { waitUntil: "domcontentloaded" });
       await page.getByText("E2E answer before the move", { exact: true }).waitFor();
       // The model list's load already reports the missing folder: no prompt is needed.
@@ -78,10 +79,11 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       await nextFrames();
       const path = picker.locator("input").first();
       await path.fill(fixture.moved);
-      const forkResponse = page.waitForResponse((response) =>
-        new URL(response.url()).pathname === `/api/sessions/${fixture.id}/fork` && response.request().method() === "POST");
-      await picker.getByRole("button", { name: "Select this folder", exact: true }).click();
-      const response = await forkResponse;
+      const [response] = await Promise.all([
+        page.waitForResponse((response) =>
+          new URL(response.url()).pathname === `/api/sessions/${fixture.id}/fork` && response.request().method() === "POST"),
+        picker.getByRole("button", { name: "Select this folder", exact: true }).click(),
+      ]);
       assert.equal(response.status(), 200);
       assert.deepEqual(response.request().postDataJSON(), { cwd: fixture.moved });
       forkedId = (await response.json()).sessionId;
@@ -111,9 +113,8 @@ export async function checkMissingCwdFork({ browser, base, artifacts, fixture, a
       assert.ok((await worktreeBanner.textContent()).includes(`${fixture.goneWorktree} no longer exists`));
       assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
       console.log(`PASS: ${viewport.width}px a chat whose worktree was removed shows the banner before a prompt`);
-    } finally {
+    }).finally(async () => {
       if (forkedId) await deleteSession(forkedId);
-      await context.close();
-    }
+    });
   }
 }

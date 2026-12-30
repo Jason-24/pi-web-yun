@@ -2,6 +2,7 @@
 // with "Select this folder" and no Go first, browsed on the way so the choice is
 // the folder's real path, as Go + Select gives. Enter/Go still only browses.
 import assert from "node:assert/strict";
+import { inContext } from "./check-runner.mjs";
 import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join, sep } from "node:path";
 import { showSidebarFiles } from "./sidebar.mjs";
@@ -26,7 +27,7 @@ export function createDirectoryPickerFixtures(agentDir) {
 }
 
 /** Its own context: the refused path's 404 is a console error the main pages count. */
-export async function checkDirectoryPicker({ browser, base, fixture }) {
+export async function checkDirectoryPicker({ browser, base, artifacts, fixture }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
   const errors = [];
   context.on("page", (page) => {
@@ -35,7 +36,7 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
       if (response.url().startsWith(base) && response.status() >= 500) errors.push(`${response.status()} ${response.url()}`);
     });
   });
-  try {
+  await inContext(context, artifacts, async () => {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     // Dev's StrictMode browses twice on open: the steps below start once both
@@ -55,11 +56,12 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     const nextFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     // The sidebar's first session list: the page is mounted, so the first click
     // on the project box opens its menu.
-    const mounted = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/sessions");
     // PI-YUN's Home has no active directory. Start a fresh composer in the
     // fixture so the Files dock is available before opening its project picker.
-    await page.goto(`${base}/?cwd=${encodeURIComponent(fixture.root)}`, { waitUntil: "domcontentloaded" });
-    await mounted;
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/sessions"),
+      page.goto(`${base}/?cwd=${encodeURIComponent(fixture.root)}`, { waitUntil: "domcontentloaded" }),
+    ]);
     const files = page.locator("#session-sidebar-panel-files");
     const project = files.locator(".project-picker-button.is-project").first();
     await showSidebarFiles(page);
@@ -181,7 +183,5 @@ export async function checkDirectoryPicker({ browser, base, fixture }) {
     await projectIs(fixture.beta);
     assert.deepEqual(errors, [], "Browser errors in the directory picker check");
     console.log("PASS: directory picker selects a typed path's real folder without Go, keeps it over a late listing, and shows a refused one's error");
-  } finally {
-    await context.close();
-  }
+  });
 }

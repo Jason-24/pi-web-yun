@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inContext } from "./check-runner.mjs";
 
 /*
  * Desktop files live in the right dock. Below 1200px the inline explorer uses
@@ -59,7 +60,7 @@ export async function showSidebarSessions(page) {
 }
 
 /** A resize sets the starting size for fresh tabs, not for a reload of another tab (#2111). */
-export async function checkPanelSizes({ browser, base, project }) {
+export async function checkPanelSizes({ browser, base, artifacts, project }) {
   // Below the dock breakpoint, opening a file leaves the explorer under
   // Sessions. All three resize handles are then available at once.
   const context = await browser.newContext({ viewport: { width: 1199, height: 800 }, locale: "en-US" });
@@ -91,7 +92,7 @@ export async function checkPanelSizes({ browser, base, project }) {
     await page.locator("a.session-tree-main").first().waitFor();
     return page;
   };
-  try {
+  await inContext(context, artifacts, async () => {
     const a = await load();
     const b = await load();
     const initial = await sizes(b);
@@ -108,9 +109,7 @@ export async function checkPanelSizes({ browser, base, project }) {
     await handle(b, "sidebar-files").press("Enter");
     await load(a);
     assert.deepEqual(await sizes(a), resized, "a reset in another tab does not undo the resize");
-  } finally {
-    await context.close();
-  }
+  });
 }
 
 /**
@@ -119,9 +118,9 @@ export async function checkPanelSizes({ browser, base, project }) {
  * ⋯. A file's are no Tab stops (an open folder has hundreds), though its menu
  * gives focus back to ⋯. A mouse click leaves none of them showing.
  */
-export async function checkRowButtonFocus({ browser, base, session }) {
+export async function checkRowButtonFocus({ browser, base, artifacts, session }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
-  try {
+  await inContext(context, artifacts, async () => {
     const page = await context.newPage();
     await page.goto(`${base}/?session=${session}`, { waitUntil: "domcontentloaded" });
     await page.locator(".session-tree-session.is-selected").waitFor();
@@ -178,9 +177,7 @@ export async function checkRowButtonFocus({ browser, base, session }) {
     assert.equal(await toggle.evaluate((element) => element === document.activeElement), true);
     assert.equal(await shown(), false, "a click leaves the header's buttons hidden");
     console.log("PASS: Tab and Shift+Tab reach a row's buttons but not a file's, a click leaves them hidden");
-  } finally {
-    await context.close();
-  }
+  });
 }
 
 /**
@@ -197,9 +194,9 @@ export async function checkSavedLayout(options) {
   await checkSavedLayoutAtWidth(options, 1402, 400);
 }
 
-async function checkSavedLayoutAtWidth({ browser, base, project, session }, width, expectedSidebarWidth) {
+async function checkSavedLayoutAtWidth({ browser, base, artifacts, project, session }, width, expectedSidebarWidth) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, locale: "en-US" });
-  try {
+  await inContext(context, artifacts, async () => {
     await context.addInitScript((cwd) => {
       const id = "1".repeat(32);
       localStorage.setItem("pi-web:sidebar-list-mode", "recent");
@@ -235,9 +232,7 @@ async function checkSavedLayoutAtWidth({ browser, base, project, session }, widt
     assert.equal(await page.evaluate(() => window.__projectRows), false, "the list by date never shows as projects first");
     assert.equal(await page.locator(".right-panel-open").count(), 1, "the terminal's panel stays");
     console.log(`PASS: the saved layout is there from the first frame at ${width}px`);
-  } finally {
-    await context.close();
-  }
+  });
 }
 
 /**
