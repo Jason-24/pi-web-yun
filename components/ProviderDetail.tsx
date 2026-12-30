@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { DiscoveredModel } from "@/lib/model-discovery";
-import { readJsonOrThrow } from "@/lib/fetch-json";
+import { fetchProviderModels } from "./model-setup";
 import { errorMessage } from "@/lib/errors";
 import {
   ConfigButton,
@@ -52,18 +52,8 @@ export function ProviderDetail({ name, editingName, fallbackLabel, provider, onC
     setDiscoveryState({ phase: "loading" });
     setSelectedModelIds([]);
     try {
-      const res = await fetch("/api/models-config/discover", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ providerName: name, provider: { ...provider, models: undefined } }),
-      });
-      const data = await readJsonOrThrow<{ models?: DiscoveredModel[]; endpoint?: string }>(res);
-      if (requestId !== discoveryRequestIdRef.current) return;
-      if (!data.models) {
-        setDiscoveryState({ phase: "error", message: `HTTP ${res.status}` });
-        return;
-      }
-      setDiscoveryState({ phase: "success", models: data.models, endpoint: data.endpoint ?? provider.baseUrl ?? "" });
+      const result = await fetchProviderModels(name, provider);
+      if (requestId === discoveryRequestIdRef.current) setDiscoveryState({ phase: "success", ...result });
     } catch (error) {
       if (requestId !== discoveryRequestIdRef.current) return;
       setDiscoveryState({ phase: "error", message: errorMessage(error) });

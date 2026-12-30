@@ -75,6 +75,21 @@ import { ModelDetail } from "./ModelDetail";
 import { OAuthDetail } from "./OAuthDetail";
 import { ApiKeyDetail } from "./ApiKeyDetail";
 import { AddProviderPicker } from "./AddProviderPicker";
+import { CustomProviderSetup, DefaultStar, ModelSpecs, ModelSymbol, QuickConnect, type SetupStart } from "./CustomProviderSetup";
+import { setNewChatModel } from "./model-setup";
+
+async function writeModelsConfig(draft: ModelsJson) {
+  draft = normalizeContextWindowOverrides(draft);
+  checkProviderEntries(draft);
+  checkImageMaxBytes(draft);
+  checkSamplingParams(draft);
+  const res = await fetch("/api/models-config", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(draft),
+  });
+  await readJsonOrThrow(res);
+}
 
 function readRememberedSelection(): Selection | null {
   const raw = getLastSettingsSelection("models");
@@ -111,94 +126,131 @@ function customSelectionExists(config: ModelsJson, selection: Selection): boolea
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-function DefaultModelSetting({ cwd, revision, scope, onConfigure }: { cwd: string | null; revision: number; scope: EnabledModelsController["view"]; onConfigure: () => void }) {
+type DefaultChoice = { provider: string; id: string; name: string };
+
+function choiceKey(model: Pick<DefaultChoice, "provider" | "id">) {
+  return JSON.stringify([model.provider, model.id]);
+}
+
+function useModelDefaults(cwd: string | null, revision: number, scope: EnabledModelsController["view"]) {
   const { t } = useI18n();
-  const [models, setModels] = useState<{ provider: string; id: string; name: string }[]>([]);
+  const [models, setModels] = useState<DefaultChoice[]>([]);
   const [selected, setSelected] = useState("");
   const [thinking, setThinking] = useState("");
   const [busy, setBusy] = useState(false);
-  const [modelsLoaded, setModelsLoaded] = useState(false);
-  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const available = useMemo(() => new Map(models.map(model => [choiceKey(model), model])), [models]);
+
   useEffect(() => {
     const controller = new AbortController();
-    setModelsLoaded(false);
+    setLoaded(false);
+    setMessage("");
+    setError("");
     const query = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";
     fetch(`/api/models${query}`, { signal: controller.signal }).then(async (res) => {
-      const data = await res.json() as { modelList?: { provider: string; id: string; name: string }[]; defaultModel?: { provider: string; modelId: string } | null; savedDefaultThinkingLevel?: string | null; error?: string };
-      if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`);
-      const value = data.defaultModel ? JSON.stringify([data.defaultModel.provider, data.defaultModel.modelId]) : "";
-      const available = data.modelList ?? [];
-      setModels(available);
-      setSelected((previous) => available.some((item) => JSON.stringify([item.provider, item.id]) === previous) ? previous : value);
-      setThinking((previous) => previous || data.savedDefaultThinkingLevel || "");
-      setError("");
-    }).catch((err: unknown) => { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err)); }).finally(() => { if (!controller.signal.aborted) setModelsLoaded(true); });
+      const data = await readJsonOrThrow<{
+        modelList?: DefaultChoice[];
+        defaultModel?: { provider: string; modelId: string } | null;
+        savedDefaultThinkingLevel?: string | null;
+      }>(res);
+      if (controller.signal.aborted) return;
+      setModels(data.modelList ?? []);
+      setSelected(data.defaultModel ? JSON.stringify([data.defaultModel.provider, data.defaultModel.modelId]) : "");
+      setThinking(data.savedDefaultThinkingLevel ?? "");
+      setLoaded(true);
+    }).catch(err => {
+      if (!controller.signal.aborted) setError(errorMessage(err));
+    });
     return () => controller.abort();
-  }, [cwd, revision, scope, loadAttempt]);
+  }, [cwd, revision, scope, attempt]);
 
-  async function saveDefault() {
-    const model = models.find((item) => JSON.stringify([item.provider, item.id]) === selected);
-    if (!model) return;
-    setBusy(true); setError(""); setMessage("");
+  async function save(value: { model: DefaultChoice } | { thinkingLevel: string }) {
+    if (busy || !loaded) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
     try {
-      const res = await fetch("/api/models/default", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(cwd ? { cwd } : {}), provider: model.provider, modelId: model.id }) });
-      const data = await res.json() as { error?: string };
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      setMessage(t("models.defaultSaved"));
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
+      if ("model" in value) {
+        await setNewChatModel(cwd, value.model.provider, value.model.id);
+        setSelected(choiceKey(value.model));
+        setMessage(t("models.defaultSaved"));
+      } else {
+        const res = await fetch("/api/models/default", {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(cwd ? { cwd } : {}), thinkingLevel: value.thinkingLevel }),
+        });
+        await readJsonOrThrow(res);
+        setThinking(value.thinkingLevel);
+        setMessage(t("models.thinkingDefaultSaved"));
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
-  async function saveThinking() {
-    if (!thinking) return;
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const res = await fetch("/api/models/default", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(cwd ? { cwd } : {}), thinkingLevel: thinking }) });
-      const data = await res.json() as { error?: string };
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      setMessage(t("models.thinkingDefaultSaved"));
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
+
+  function choose(key: string) {
+    const model = available.get(key);
+    if (model && key !== selected) void save({ model });
   }
+
+  return {
+    models, available, selected, thinking, loaded, busy, message, error, choose,
+    changeThinking: (level: string) => void save({ thinkingLevel: level }),
+    reload: () => setAttempt(value => value + 1),
+  };
+}
+
+function DefaultModelSetting({ defaults, onConfigure }: {
+  defaults: ReturnType<typeof useModelDefaults>; onConfigure: () => void;
+}) {
+  const { t } = useI18n();
+  const { models, available, selected, thinking, loaded, busy, message } = defaults;
+  const value = available.has(selected) ? selected : "";
   return <details className="model-defaults" open>
     <summary className="model-defaults-toggle">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
         <path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="3" fill="var(--bg-panel)" /><circle cx="15" cy="17" r="3" fill="var(--bg-panel)" />
       </svg>
       <span>{t("models.newChatDefaults")}</span>
+      <span className="model-defaults-hint" role="status">
+        <span>{busy ? t("i18n.saving") : message || t("models.defaultInstant")}</span>
+        <span aria-hidden="true">{busy ? t("i18n.saving") : message ? t("i18n.saved") : t("models.defaultInstant")}</span>
+      </span>
       <svg className="model-defaults-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
     </summary>
     <div className="model-defaults-body">
-    <div className="model-defaults-fields">
-    <div className="model-defaults-field">
-    <label htmlFor="settings-default-model">{t("models.defaultForNewChats")}</label>
-    <div className="model-defaults-control">
-      <select id="settings-default-model" value={selected} disabled={busy || models.length === 0} onChange={(event) => { setSelected(event.target.value); setMessage(""); }}>
-        {!selected && <option value="">{t("models.defaultSelect")}</option>}
-        {models.map((model) => <option key={JSON.stringify([model.provider, model.id])} value={JSON.stringify([model.provider, model.id])}>{model.provider} / {model.name || model.id}</option>)}
-      </select>
-      <ConfigButton onClick={saveDefault} disabled={busy || !selected}>{t("models.setDefault")}</ConfigButton>
-    </div>
-    </div>
-    <div className="model-defaults-field">
-    <label htmlFor="settings-default-thinking">{t("models.thinkingDefault")}</label>
-    <div className="model-defaults-control">
-      <select id="settings-default-thinking" value={thinking} disabled={busy} onChange={(event) => { setThinking(event.target.value); setMessage(""); }}>
-        <option value="">{t("models.thinkingDefaultSelect")}</option>
-        {(["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const).map((level) => <option key={level} value={level}>{t(`chat.reasoningShort.${level}`)}</option>)}
-      </select>
-      <ConfigButton aria-label={t("models.thinkingSetDefault")} onClick={saveThinking} disabled={busy || !thinking}>{t("models.setDefault")}</ConfigButton>
-    </div>
-    </div>
-    </div>
-    <div className="model-defaults-meta">
-      <span>{t("models.defaultInstant")}</span>
-      {modelsLoaded && !error && models.length === 0 && <div className="model-defaults-empty"><p>{t("models.noDefaultModels")}</p><ConfigButton size="small" onClick={onConfigure}>{t("i18n.addProvider")}</ConfigButton></div>}
-      <details className="model-defaults-help"><summary>{t("models.defaultNotes")}</summary><p>{t("models.defaultHelp")} {t("models.thinkingDefaultHelp")}</p></details>
-      {error && <ConfigButton size="small" onClick={() => setLoadAttempt(value => value + 1)}>{t("i18n.refresh")}</ConfigButton>}
-      <span role="status" className={error ? "model-defaults-status is-error" : "model-defaults-status"}>{error || message}</span>
-    </div>
+      <div className="model-defaults-fields">
+        <div className="model-defaults-field">
+          <label htmlFor="settings-default-model" title={t("models.defaultHelp")}>{t("models.defaultForNewChats")}</label>
+          <div className="model-defaults-control">
+            <select id="settings-default-model" value={value} disabled={busy || !loaded || !models.length}
+              onChange={event => defaults.choose(event.target.value)}>
+              {!value && <option value="" disabled>{t("models.defaultSelect")}</option>}
+              {models.map(model => <option key={choiceKey(model)} value={choiceKey(model)}>{model.name || model.id} · {model.provider}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="model-defaults-field">
+          <label htmlFor="settings-default-thinking" title={t("models.thinkingDefaultHelp")}>{t("models.thinkingDefault")}</label>
+          <div className="model-defaults-control">
+            <select id="settings-default-thinking" value={thinking} disabled={busy || !loaded}
+              onChange={event => defaults.changeThinking(event.target.value)}>
+              {!thinking && <option value="" disabled>{t("models.thinkingDefaultSelect")}</option>}
+              {(["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const).map(level =>
+                <option key={level} value={level}>{t(`chat.reasoningShort.${level}`)}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
+      {loaded && !models.length && <div className="model-defaults-empty">
+        <p>{t("models.noDefaultModels")}</p>
+        <ConfigButton size="small" onClick={onConfigure}>{t("i18n.addProvider")}</ConfigButton>
+      </div>}
     </div>
   </details>;
 }
@@ -227,6 +279,18 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const [savedOk, setSavedOk] = useState(false);
   const [savedConfigJson, setSavedConfigJson] = useState<string | null>(null);
   const [defaultModelRevision, setDefaultModelRevision] = useState(0);
+  const [setup, setSetup] = useState<SetupStart | null>(null);
+  const [addedKey, setAddedKey] = useState("");
+  const addedRow = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!addedKey) return;
+    addedRow.current?.focus({ preventScroll: true });
+    addedRow.current?.scrollIntoView({ block: "nearest" });
+    const timer = setTimeout(() => setAddedKey(""), 2400);
+    return () => clearTimeout(timer);
+  }, [addedKey]);
+  const defaults = useModelDefaults(cwd, defaultModelRevision, enabledModels.view);
+
   const [selection, setSelection] = useState<Selection | null>(() => initialTarget && initialTarget.type !== "add-provider"
     ? { type: initialTarget.type, providerId: initialTarget.providerId }
     : readRememberedSelection());
@@ -394,14 +458,6 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       }
     },
   });
-
-  const addCustomProvider = useCallback(() => {
-    let finalName = "new-provider";
-    let n = 1;
-    while (config.providers?.[finalName]) finalName = `new-provider-${n++}`;
-    setConfig((prev) => ({ ...prev, providers: { ...(prev.providers ?? {}), [finalName]: { api: "openai-completions" } } }));
-    setSelection({ type: "provider", name: finalName });
-  }, [config.providers]);
 
   const updateProvider = useCallback((name: string, p: ProviderEntry) => {
     setConfig((prev) => ({ ...prev, providers: { ...(prev.providers ?? {}), [name]: p } }));
@@ -649,16 +705,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     }
     const draftSnapshot = JSON.stringify(draft);
     try {
-      draft = normalizeContextWindowOverrides(draft);
-      checkProviderEntries(draft);
-      checkImageMaxBytes(draft);
-      checkSamplingParams(draft);
-      const res = await fetch("/api/models-config", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft),
-      });
-      await readJsonOrThrow(res);
+      await writeModelsConfig(draft);
       setSavedOk(true);
       setSavedConfigJson(draftSnapshot);
       setDefaultModelRevision((value) => value + 1);
@@ -768,6 +815,54 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     return showAll || rows.length ? [{ name, label, rows, entry }] : [];
   });
 
+  // A quick setup is its own transaction. An unfinished edit in another provider
+  // stays in the draft and must never be committed by the setup's Save button.
+  const reservedIds = new Set([
+    ...Object.keys(config.providers ?? {}), ...Object.keys(savedConfig?.providers ?? {}),
+    ...Object.keys(providerNames), ...apiKeyProviders.map(p => p.id), ...oauthProviders.map(p => p.id),
+    ...(enabledModels.view?.providers.map(p => p.id) ?? []),
+    ...(providerNameDraft ? [providerNameDraft.name.trim()] : []),
+  ]);
+  function canAppend(id: string, entry: ProviderEntry) {
+    return providerNameDraft?.provider !== id && !!savedConfig?.providers?.[id]
+      && JSON.stringify(savedConfig.providers[id]) === JSON.stringify(entry);
+  }
+
+  async function saveSetup(id: string, entry: ProviderEntry, revealId?: string) {
+    if (!savedConfig || loading || saving || loadError) throw new Error(loadError ?? t("i18n.loading"));
+    const append = setup?.kind === "existing" && setup.id === id;
+    if (append) {
+      if (config.providers?.[id] !== setup.provider || !canAppend(id, setup.provider)) {
+        throw new Error(t("config.unsavedChanges"));
+      }
+    } else if (reservedIds.has(id)) throw new Error(t("models.providerIdTaken", { name: id }));
+    const next = { ...savedConfig, providers: { ...savedConfig.providers, [id]: entry } };
+    setSaving(true);
+    try {
+      await writeModelsConfig(next);
+      setSavedConfigJson(JSON.stringify(next));
+      savedProvidersRef.current.add(id);
+      savedModelIdsRef.current.set(id, (entry.models ?? []).map(model => model.id));
+      setConfig(before => ({ ...before, providers: { ...before.providers, [id]: entry } }));
+      setSavedNames(savedProviderNames(next));
+      setSelection({ type: "provider", name: id });
+      setDefaultModelRevision(value => value + 1);
+      if (revealId) {
+        setFilter("");
+        setSetup(null);
+        setAddedKey(choiceKey({ provider: id, id: revealId }));
+      }
+      if (append && enabledModels.view?.scope === "global") {
+        enabledModels.resync([], []);
+      } else if (!append && enabledModels.view?.scope === "global" && enabledModels.view.patterns?.length) {
+        enabledModels.setProvider(id, true);
+      } else enabledModels.refresh();
+      void refreshAuthProviders();
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const openPicker = () => {
     setFilter("");
     setPickerOpen(true);
@@ -855,7 +950,14 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         <ConfigSplitView>
 
           <ConfigSidebar>
-            <DefaultModelSetting key={cwd ?? ""} cwd={cwd} revision={defaultModelRevision} scope={enabledModels.view} onConfigure={openPicker} />
+            <DefaultModelSetting key={cwd ?? ""} defaults={defaults} onConfigure={openPicker} />
+            {defaults.error && (
+              <div role="alert" className="config-sidebar-message is-error">
+                {defaults.error}
+                <ConfigButton size="small" onClick={defaults.reload}>{t("i18n.refresh")}</ConfigButton>
+              </div>
+            )}
+            {!modelSelection && <QuickConnect disabled={loading || saving || !!loadError} onOpen={setSetup} />}
             {hasAnyProvider && !modelSelection && (
               <div className="config-list-tools">
                 <span>{t("i18n.provider")}</span>
@@ -924,6 +1026,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 const expanded = selecting || Boolean(query) || !collapsed.has(pName);
                 const noteId = `${switchPrefix}-note-${providerIndex}`;
                 const modelCount = entry.models?.length ?? 0;
+                const canFetch = canAppend(pName, entry);
                 const count = modelCount === 1 ? t("models.modelCountOne") : t("models.modelCount", { count: modelCount });
                 return (
                   <div key={pName} className="models-sidebar-group">
@@ -977,52 +1080,64 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                         modelKeysRef.current.set(m, modelKey);
                       }
                       const drop = modelDrop?.providerName === pName && modelDrop.index === i ? modelDrop : null;
+                      const key = choiceKey({ provider: pName, id: m.id });
+                      const active = defaults.selected === key;
                       return (
-                        <ConfigSidebarItem
-                          key={modelKey}
-                          active={!selecting && isModelSelected}
-                          aria-pressed={selecting ? isChecked : undefined}
-                          className={`models-sidebar-indented-item${isChecked ? " is-model-selected" : ""}`}
-                          style={drop ? { boxShadow: `inset 0 ${drop.after ? "-2px" : "2px"} 0 var(--accent)` } : undefined}
-                          aria-keyshortcuts={selecting || query ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
-                          onClick={(event) => {
-                            if (selecting) {
-                              // Toggle the row instead of opening the model detail.
+                        <div className="models-quick-row" key={modelKey} data-added={addedKey === key || undefined}>
+                          <ConfigSidebarItem
+                            ref={addedKey === key ? addedRow : undefined}
+                            active={!selecting && isModelSelected}
+                            aria-pressed={selecting ? isChecked : undefined}
+                            className={`models-sidebar-indented-item${isChecked ? " is-model-selected" : ""}`}
+                            style={drop ? { boxShadow: `inset 0 ${drop.after ? "-2px" : "2px"} 0 var(--accent)` } : undefined}
+                            aria-keyshortcuts={selecting || query ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
+                            onClick={(event) => {
+                              if (selecting) {
+                                // Toggle the row instead of opening the model detail.
+                                event.preventDefault();
+                                toggleSelectedModel(pName, i, event.shiftKey);
+                                return;
+                              }
+                              const openModel = selection?.type === "model" && selection.providerName === pName
+                                ? selection.index
+                                : null;
+                              if (!query && openModel !== null && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+                                // A modified click on a second row starts selection mode from the open model.
+                                event.preventDefault();
+                                startModelSelection(pName, modifierClickSelection(openModel, i, event.shiftKey), i);
+                                return;
+                              }
+                              setSelection({ type: "model", providerName: pName, index: i });
+                            }}
+                            onKeyDown={(event) => {
+                              if (query || modelSelection || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                              const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
+                              if (direction === null) return;
                               event.preventDefault();
-                              toggleSelectedModel(pName, i, event.shiftKey);
-                              return;
-                            }
-                            const openModel = selection?.type === "model" && selection.providerName === pName
-                              ? selection.index
-                              : null;
-                            if (!query && openModel !== null && (event.shiftKey || event.ctrlKey || event.metaKey)) {
-                              // A modified click on a second row starts selection mode from the open model.
-                              event.preventDefault();
-                              startModelSelection(pName, modifierClickSelection(openModel, i, event.shiftKey), i);
-                              return;
-                            }
-                            setSelection({ type: "model", providerName: pName, index: i });
-                          }}
-                          onKeyDown={(event) => {
-                            if (query || modelSelection || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                            const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
-                            if (direction === null) return;
-                            event.preventDefault();
-                            moveModel(pName, i, i + direction);
-                          }}
-                          {...(query ? {} : modelDragProps(pName, i, m.id))}
-                        >
-                          <ConfigSidebarText className="is-grow" title={m.id}>
-                            {modelSidebarLabel(m) || t("i18n.newModel")}
-                          </ConfigSidebarText>
-                          {isChecked && (
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: "var(--accent)", flexShrink: 0 }}>
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
+                              moveModel(pName, i, i + direction);
+                            }}
+                            {...(query ? {} : modelDragProps(pName, i, m.id))}
+                          >
+                            <ModelSymbol id={m.id} />
+                            <ConfigSidebarText className="is-grow" title={m.id}>
+                              {modelSidebarLabel(m) || t("i18n.newModel")}
+                            </ConfigSidebarText>
+                            {isChecked && (
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: "var(--accent)", flexShrink: 0 }}>
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            )}
+                            {addedKey === key ? <span role="status" className="models-added-label">{t("i18n.saved")}</span> : <ModelSpecs model={m} />}
+                          </ConfigSidebarItem>
+                          {!selecting && defaults.available.has(key) && (
+                            <button type="button" className="models-default-star" aria-pressed={active}
+                              aria-label={`${t("models.setDefault")} · ${m.id}`} title={t("models.setDefault")}
+                              disabled={defaults.busy || !defaults.loaded}
+                              onClick={() => defaults.choose(key)}>
+                              <DefaultStar active={active} />
+                            </button>
                           )}
-                          {m.contextWindow && <span className="models-sidebar-badge" title={t("models.contextWindow")}>{m.contextWindow.toLocaleString()}</span>}
-                          {m.reasoning && <span className="models-thinking" title={t("models.reasoning")}>T</span>}
-                        </ConfigSidebarItem>
+                        </div>
                       );
                     })}
 
@@ -1062,11 +1177,22 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                       </div>
                     ) : (
                       <div key="footer" className="models-sidebar-model-footer">
+                        {canFetch && (
+                          <button type="button" className="models-fetch-button" disabled={saving || !!loadError}
+                            onClick={() => setSetup({ kind: "existing", id: pName, provider: entry, fetch: true })}>
+                            <ConfigIcon icon="plug" />{t("setup.fetch")}
+                          </button>
+                        )}
                         <ConfigSidebarItem
                           className="models-sidebar-indented-item models-sidebar-add-item"
-                          onClick={(e) => { e.stopPropagation(); addModel(pName); }}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (!canFetch) return addModel(pName);
+                            event.preventDefault();
+                            setSetup({ kind: "existing", id: pName, provider: entry, fetch: false });
+                          }}
                         >
-                          <ConfigSidebarText>+ {t("models.addModel")}</ConfigSidebarText>
+                          <ConfigSidebarText>+ {t(canFetch ? "setup.manual" : "models.addModel")}</ConfigSidebarText>
                         </ConfigSidebarItem>
                         <button
                           type="button"
@@ -1111,30 +1237,32 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         </ConfigSplitView>
 
         {/* Footer */}
-        <ConfigFooter status={(loadError || saveError) ? (
-          <span style={{ color: "var(--danger)" }}>
-            {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
-          </span>
-        ) : <span role="status">{t(saving ? "i18n.saving" : dirty ? "config.unsavedChanges" : showSaved ? "i18n.saved" : "config.noPendingChanges")} · {t("models.applyHelp")}</span>}>
-          {!embedded && <ConfigButton onClick={onClose}>{t("i18n.cancel")}</ConfigButton>}
-          {dirty && savedConfigJson !== null && (
-            <ConfigButton onClick={discardChanges} disabled={saving}>{t("models.discardChanges")}</ConfigButton>
-          )}
-          <ConfigButton
-            variant="primary"
-            onClick={handleSave}
-            disabled={saving || !dirty || loadError !== null}
-            className={showSaved ? "is-success" : undefined}
-          >
-            {showSaved && (
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
-                className="config-button-success-icon">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
+        {(!embedded || !navigation || navigation.detailOpen || dirty || showSaved || saving || saveError || loadError) && (
+          <ConfigFooter status={(loadError || saveError) ? (
+            <span style={{ color: "var(--danger)" }}>
+              {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
+            </span>
+          ) : <span role="status">{t(saving ? "i18n.saving" : dirty ? "config.unsavedChanges" : showSaved ? "i18n.saved" : "config.noPendingChanges")} · {t("models.applyHelp")}</span>}>
+            {!embedded && <ConfigButton onClick={onClose}>{t("i18n.cancel")}</ConfigButton>}
+            {dirty && savedConfigJson !== null && (
+              <ConfigButton onClick={discardChanges} disabled={saving}>{t("models.discardChanges")}</ConfigButton>
             )}
-             <span>{showSaved ? t("i18n.saved") : saving ? t("i18n.saving") : t("i18n.save")}</span>
-          </ConfigButton>
-        </ConfigFooter>
+            <ConfigButton
+              variant="primary"
+              onClick={handleSave}
+              disabled={saving || !dirty || loadError !== null}
+              className={showSaved ? "is-success" : undefined}
+            >
+              {showSaved && (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
+                  className="config-button-success-icon">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              )}
+               <span>{showSaved ? t("i18n.saved") : saving ? t("i18n.saving") : t("i18n.save")}</span>
+            </ConfigButton>
+          </ConfigFooter>
+        )}
       </div>
     </ConfigPanelShell>
     {pickerOpen && (
@@ -1143,8 +1271,22 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         apiKeyProviders={apiKeyProviders}
         onSelectOAuth={(id) => { setSelection({ type: "oauth", providerId: id }); openDetail(); }}
         onSelectApiKey={(id) => { setSelection({ type: "apikey", providerId: id }); openDetail(); }}
-        onAddCustom={() => { addCustomProvider(); openDetail(); }}
+        onAddCustom={() => setSetup({ kind: "new" })}
         onClose={() => setPickerOpen(false)}
+      />
+    )}
+    {setup && (
+      <CustomProviderSetup
+        start={setup}
+        taken={reservedIds}
+        blocked={loadError ?? (loading || saving ? t("i18n.loading") : null)}
+        enabledModels={enabledModels}
+        onSave={saveSetup}
+        onDefault={async (id, modelId) => {
+          await setNewChatModel(cwd, id, modelId);
+          setDefaultModelRevision(value => value + 1);
+        }}
+        onClose={() => setSetup(null)}
       />
     )}
     </>

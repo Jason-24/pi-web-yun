@@ -4,7 +4,8 @@ import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model
 import { DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
 import { samplingParamsApply } from "@/lib/model-sampling-params";
 import { isRecord } from "@/lib/is-record";
-import { readJsonBody, readJsonOrThrow } from "@/lib/fetch-json";
+import { readJsonOrThrow } from "@/lib/fetch-json";
+import { probeModel } from "./model-setup";
 import { errorMessage } from "@/lib/errors";
 import {
   ConfigButton,
@@ -100,6 +101,13 @@ function fillEmptyModelFields(
   return { model: next, appliedCount };
 }
 
+interface ModelFieldsProps {
+  providerName: string;
+  provider: ProviderEntry;
+  model: ModelEntry;
+  onChange: (model: ModelEntry) => void;
+}
+
 export function ModelDetail({
   providerName,
   providerLabel,
@@ -108,24 +116,120 @@ export function ModelDetail({
   model,
   onChange,
   onDelete,
-}: {
-  providerName: string;
+}: ModelFieldsProps & {
   providerLabel: string;
   onOpenProvider: () => void;
-  provider: ProviderEntry;
-  model: ModelEntry;
-  onChange: (m: ModelEntry) => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const [testState, setTestState] = useState<ModelTestState>({ phase: "idle" });
   const fieldId = useId();
   const { t } = useI18n();
+  const testRequestIdRef = useRef(0);
+  const set = <K extends keyof ModelEntry>(k: K, v: ModelEntry[K]) => onChange({ ...model, [k]: v });
+  const testSummary = (() => {
+    if (testState.phase === "idle") return null;
+     if (testState.phase === "testing") return t("i18n.testingModel");
+    const meta = [
+      testState.latencyMs !== undefined ? `${testState.latencyMs}ms` : null,
+      testState.status !== undefined ? `HTTP ${testState.status}` : null,
+    ].filter(Boolean);
+    if (testState.phase === "success") {
+       return [t("i18n.connected"), ...meta, testState.responseText || null].filter(Boolean).join(" · ");
+    }
+     return [t("i18n.failed"), ...meta, testState.message].filter(Boolean).join(" · ");
+  })();
+
+  useEffect(() => {
+    testRequestIdRef.current += 1;
+    setTestState({ phase: "idle" });
+    // An in-flight result belongs to the old draft, including after unmount.
+    return () => { testRequestIdRef.current += 1; };
+  }, [providerName, provider, model]);
+
+  const handleTest = useCallback(async () => {
+    if (!model.id.trim() || testState.phase === "testing") return;
+    const requestId = ++testRequestIdRef.current;
+    setTestState({ phase: "testing" });
+    const result = await probeModel(providerName, provider, model);
+    if (requestId === testRequestIdRef.current) setTestState(result);
+  }, [model, provider, providerName, testState.phase]);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <ConfigDetailHeader>
+        <ConfigDetailHeaderInfo>
+          <div className="model-detail-identity">
+            <button type="button" className="model-provider-link" onClick={onOpenProvider}>
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="m12.5 4-6 6 6 6" />
+              </svg>
+              {providerLabel}
+            </button>
+            <h3>{model.name?.trim() || model.id || t("i18n.newModel")}</h3>
+          </div>
+        </ConfigDetailHeaderInfo>
+        <ConfigDetailActions>
+          <ConfigButton
+            size="small"
+            variant={testState.phase === "success" ? "primary" : "secondary"}
+            onClick={testState.phase === "success" ? () => setTestState({ phase: "idle" }) : handleTest}
+            disabled={!model.id.trim() || testState.phase === "testing"}
+            title={t("i18n.testConnection")}
+            className={testState.phase === "success" ? "is-success" : undefined}
+          >
+            {testState.phase === "success" && (
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            )}
+             {testState.phase === "testing" ? t("i18n.checking") : testState.phase === "success" ? t("models.testPassed") : t("i18n.test")}
+          </ConfigButton>
+          {onDelete && <ConfigButton variant="danger" size="small" onClick={onDelete}>{t("i18n.remove")}</ConfigButton>}
+        </ConfigDetailActions>
+      </ConfigDetailHeader>
+      {testSummary && (
+        <div
+          role={testState.phase === "error" ? "alert" : "status"}
+          style={{
+            padding: "8px 11px",
+            border: `1px solid ${testState.phase === "error" ? "color-mix(in srgb, var(--ansi-red) 40%, var(--border))" : testState.phase === "success" ? "color-mix(in srgb, var(--ansi-green) 40%, var(--border))" : "var(--border)"}`,
+            borderRadius: 6,
+            background: testState.phase === "error"
+              ? "color-mix(in srgb, var(--ansi-red) 10%, var(--bg-panel))"
+              : testState.phase === "success"
+                ? "color-mix(in srgb, var(--ansi-green) 10%, var(--bg-panel))"
+                : "var(--bg-panel)",
+            color: testState.phase === "error" ? "var(--ansi-red)" : testState.phase === "success" ? "var(--ansi-green)" : "var(--text-muted)",
+            fontSize: 12,
+            lineHeight: 1.45,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {testSummary}
+        </div>
+      )}
+
+      <div className="model-field-pair">
+        <ConfigField label="ID *" htmlFor={fieldId}><TextInput id={fieldId} value={model.id} onChange={(v) => set("id", v)} placeholder="model-id" mono /></ConfigField>
+        <ConfigField label={t("models.providerDisplayName")} htmlFor={fieldId + "-name"}><TextInput id={fieldId + "-name"} value={model.name ?? ""} onChange={(v) => set("name", v || undefined)} placeholder={t("models.displayNamePlaceholder")} /></ConfigField>
+      </div>
+
+      <ModelSettingsFields providerName={providerName} provider={provider} model={model} onChange={onChange} />
+    </div>
+  );
+}
+
+/** Manual setup already presents the identity, limits and capabilities above these fields. */
+export function ModelSettingsFields({ providerName, provider, model, onChange, inline = false }: ModelFieldsProps & {
+  inline?: boolean;
+}) {
+  const { t } = useI18n();
+  const advancedId = useId();
   const [catalogState, setCatalogState] = useState<ModelCatalogState>({ phase: "idle" });
   const [costEditing, setCostEditing] = useState(false);
   const [costDraft, setCostDraft] = useState<ModelCostDraft>(() => modelCostToDraft(model.cost));
   const costDraftRef = useRef(costDraft);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const testRequestIdRef = useRef(0);
   const effectiveBaseUrl = model.baseUrl ?? provider.baseUrl;
   const catalogRequestIdRef = useRef(0);
   const catalogUndoRef = useRef<ModelEntry | null>(null);
@@ -156,71 +260,12 @@ export function ModelDetail({
     setCostDraft(nextDraft);
     setCostEditing(true);
   };
-  const testSummary = (() => {
-    if (testState.phase === "idle") return null;
-     if (testState.phase === "testing") return t("i18n.testingModel");
-    const meta = [
-      testState.latencyMs !== undefined ? `${testState.latencyMs}ms` : null,
-      testState.status !== undefined ? `HTTP ${testState.status}` : null,
-    ].filter(Boolean);
-    if (testState.phase === "success") {
-       return [t("i18n.connected"), ...meta, testState.responseText || null].filter(Boolean).join(" · ");
-    }
-     return [t("i18n.failed"), ...meta, testState.message].filter(Boolean).join(" · ");
-  })();
-
-  useEffect(() => {
-    testRequestIdRef.current += 1;
-    setTestState({ phase: "idle" });
-    // An in-flight result belongs to the old draft, including after unmount.
-    return () => { testRequestIdRef.current += 1; };
-  }, [providerName, provider, model]);
 
   useEffect(() => {
     catalogRequestIdRef.current += 1;
     setCatalogState({ phase: "idle" });
     catalogUndoRef.current = null;
   }, [providerName, effectiveBaseUrl, model.id]);
-
-  const handleTest = useCallback(async () => {
-    if (!model.id.trim() || testState.phase === "testing") return;
-    const requestId = ++testRequestIdRef.current;
-    setTestState({ phase: "testing" });
-    try {
-      const res = await fetch("/api/models-config/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ providerName, provider, model }),
-      });
-      // A failed test answers its own fields (latency, the provider's status) with `ok: false`.
-      const d = await readJsonBody<{
-        ok?: boolean;
-        error?: string;
-        latencyMs?: number;
-        status?: number;
-        responseText?: string;
-      }>(res);
-      if (requestId !== testRequestIdRef.current) return;
-      if (!res.ok || !d.ok) {
-        setTestState({
-          phase: "error",
-          message: d.error ?? `HTTP ${res.status}`,
-          latencyMs: d.latencyMs,
-          status: d.status,
-        });
-        return;
-      }
-      setTestState({
-        phase: "success",
-        latencyMs: d.latencyMs,
-        status: d.status,
-        responseText: d.responseText,
-      });
-    } catch (e) {
-      if (requestId !== testRequestIdRef.current) return;
-      setTestState({ phase: "error", message: errorMessage(e) });
-    }
-  }, [model, provider, providerName, testState.phase]);
 
   const handleCatalogFill = useCallback(async () => {
     const query = model.id.trim();
@@ -347,65 +392,7 @@ export function ModelDetail({
     : t("models.providerDefaults");
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <ConfigDetailHeader>
-        <ConfigDetailHeaderInfo>
-          <div className="model-detail-identity">
-            <button type="button" className="model-provider-link" onClick={onOpenProvider}>
-              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                <path d="m12.5 4-6 6 6 6" />
-              </svg>
-              {providerLabel}
-            </button>
-            <h3>{model.name?.trim() || model.id || t("i18n.newModel")}</h3>
-          </div>
-        </ConfigDetailHeaderInfo>
-        <ConfigDetailActions>
-          <ConfigButton
-            size="small"
-            variant={testState.phase === "success" ? "primary" : "secondary"}
-            onClick={testState.phase === "success" ? () => setTestState({ phase: "idle" }) : handleTest}
-            disabled={!model.id.trim() || testState.phase === "testing"}
-            title={t("i18n.testConnection")}
-            className={testState.phase === "success" ? "is-success" : undefined}
-          >
-            {testState.phase === "success" && (
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            )}
-             {testState.phase === "testing" ? t("i18n.checking") : testState.phase === "success" ? t("models.testPassed") : t("i18n.test")}
-          </ConfigButton>
-          <ConfigButton variant="danger" size="small" onClick={onDelete}>{t("i18n.remove")}</ConfigButton>
-        </ConfigDetailActions>
-      </ConfigDetailHeader>
-      {testSummary && (
-        <div
-          role={testState.phase === "error" ? "alert" : "status"}
-          style={{
-            padding: "8px 11px",
-            border: `1px solid ${testState.phase === "error" ? "color-mix(in srgb, var(--ansi-red) 40%, var(--border))" : testState.phase === "success" ? "color-mix(in srgb, var(--ansi-green) 40%, var(--border))" : "var(--border)"}`,
-            borderRadius: 6,
-            background: testState.phase === "error"
-              ? "color-mix(in srgb, var(--ansi-red) 10%, var(--bg-panel))"
-              : testState.phase === "success"
-                ? "color-mix(in srgb, var(--ansi-green) 10%, var(--bg-panel))"
-                : "var(--bg-panel)",
-            color: testState.phase === "error" ? "var(--ansi-red)" : testState.phase === "success" ? "var(--ansi-green)" : "var(--text-muted)",
-            fontSize: 12,
-            lineHeight: 1.45,
-            overflowWrap: "anywhere",
-          }}
-        >
-          {testSummary}
-        </div>
-      )}
-
-      <div className="model-field-pair">
-        <ConfigField label="ID *" htmlFor={fieldId}><TextInput id={fieldId} value={model.id} onChange={(v) => set("id", v)} placeholder="model-id" mono /></ConfigField>
-        <ConfigField label={t("models.providerDisplayName")} htmlFor={fieldId + "-name"}><TextInput id={fieldId + "-name"} value={model.name ?? ""} onChange={(v) => set("name", v || undefined)} placeholder={t("models.displayNamePlaceholder")} /></ConfigField>
-      </div>
-
+    <>
       <div style={{ padding: "2px 0" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <button
@@ -457,18 +444,20 @@ export function ModelDetail({
         )}
       </div>
 
-      <div>
-        <SectionTitle>{t("models.capabilities")}</SectionTitle>
-        <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginTop: 8 }}>
-          <Check label={t("models.reasoning")} checked={model.reasoning ?? false} onChange={(v) => set("reasoning", v || undefined)} />
-          <Check label={t("models.imageInput")} checked={model.input?.includes("image") ?? false}
-            onChange={(v) => set("input", v ? ["text", "image"] : undefined)} />
+      {!inline && (
+        <div>
+          <SectionTitle>{t("models.capabilities")}</SectionTitle>
+          <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginTop: 8 }}>
+            <Check label={t("models.reasoning")} checked={model.reasoning ?? false} onChange={(v) => set("reasoning", v || undefined)} />
+            <Check label={t("models.imageInput")} checked={model.input?.includes("image") ?? false}
+              onChange={(v) => set("input", v ? ["text", "image"] : undefined)} />
+          </div>
         </div>
-      </div>
+      )}
 
       <section>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <SectionTitle>{t("models.modelSpecs")}</SectionTitle>
+          <SectionTitle>{t(inline ? "models.costPerMillion" : "models.modelSpecs")}</SectionTitle>
           <button
             type="button"
             onClick={toggleCostEditing}
@@ -479,21 +468,25 @@ export function ModelDetail({
           </button>
         </div>
 
-        <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
-          <ConfigField label={t("models.contextWindow")}>
-            <NumInput value={model.contextWindow !== undefined ? String(model.contextWindow) : ""}
-              onChange={(v) => set("contextWindow", v ? parseInt(v) : undefined)} placeholder="128000" />
-          </ConfigField>
-          <ConfigField label={t("models.maxOutputTokens")}>
-            <NumInput value={model.maxTokens !== undefined ? String(model.maxTokens) : ""}
-              onChange={(v) => set("maxTokens", v ? parseInt(v) : undefined)} placeholder="16384" />
-          </ConfigField>
-        </div>
-
-        <div style={{ marginTop: 16 }}>
-          <div style={{ fontSize: 10, color: "var(--text-dim)", fontWeight: 600, textTransform: "uppercase" }}>
-            {t("models.costPerMillion")}
+        {!inline && (
+          <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+            <ConfigField label={t("models.contextWindow")}>
+              <NumInput value={model.contextWindow !== undefined ? String(model.contextWindow) : ""}
+                onChange={(v) => set("contextWindow", v ? parseInt(v) : undefined)} placeholder="128000" />
+            </ConfigField>
+            <ConfigField label={t("models.maxOutputTokens")}>
+              <NumInput value={model.maxTokens !== undefined ? String(model.maxTokens) : ""}
+                onChange={(v) => set("maxTokens", v ? parseInt(v) : undefined)} placeholder="16384" />
+            </ConfigField>
           </div>
+        )}
+
+        <div style={{ marginTop: inline ? 8 : 16 }}>
+          {!inline && (
+            <div style={{ fontSize: 10, color: "var(--text-dim)", fontWeight: 600, textTransform: "uppercase" }}>
+              {t("models.costPerMillion")}
+            </div>
+          )}
           {costEditing ? (
             <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 8 }}>
               {costFields.map(({ key, label }) => (
@@ -526,49 +519,53 @@ export function ModelDetail({
       </section>
 
       <section style={{ borderTop: "1px solid var(--border)", paddingTop: 4 }}>
-        <button
-          type="button"
-          onClick={() => setAdvancedOpen((open) => !open)}
-          aria-expanded={advancedOpen}
-          aria-controls="model-advanced-settings"
-          style={{
-            width: "100%", minHeight: 48, padding: "8px 0", border: "none", background: "transparent",
-            display: "grid", gridTemplateColumns: "minmax(0, 1fr) 18px", alignItems: "center", gap: 10,
-            color: "var(--text)", cursor: "pointer", textAlign: "left",
-          }}
-        >
-          <span style={{ minWidth: 0 }}>
-            <span style={{ display: "block", fontSize: 11, fontWeight: 600 }}>{t("models.advancedSettings")}</span>
-            <span style={{ display: "block", marginTop: 3, color: "var(--text-dim)", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {advancedSummary}
-            </span>
-          </span>
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            style={{ color: "var(--text-dim)", transform: advancedOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }}
+        {!inline && (
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((open) => !open)}
+            aria-expanded={advancedOpen}
+            aria-controls={advancedId}
+            style={{
+              width: "100%", minHeight: 48, padding: "8px 0", border: "none", background: "transparent",
+              display: "grid", gridTemplateColumns: "minmax(0, 1fr) 18px", alignItems: "center", gap: 10,
+              color: "var(--text)", cursor: "pointer", textAlign: "left",
+            }}
           >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </button>
+            <span style={{ minWidth: 0 }}>
+              <span style={{ display: "block", fontSize: 11, fontWeight: 600 }}>{t("models.advancedSettings")}</span>
+              <span style={{ display: "block", marginTop: 3, color: "var(--text-dim)", fontSize: 10, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {advancedSummary}
+              </span>
+            </span>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              style={{ color: "var(--text-dim)", transform: advancedOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }}
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+        )}
 
-        {advancedOpen && (
-          <div id="model-advanced-settings" style={{ display: "flex", flexDirection: "column", gap: 14, padding: "4px 0 16px" }}>
-            <ConfigField label={t("models.baseUrlOverride")}>
-              <TextInput value={model.baseUrl ?? ""} onChange={(v) => set("baseUrl", v.trim() || undefined)}
-                placeholder={provider.baseUrl ?? t("models.providerDefaults")} inputMode="url" mono />
-            </ConfigField>
+        {(inline || advancedOpen) && (
+          <div id={advancedId} style={{ display: "flex", flexDirection: "column", gap: 14, padding: "4px 0 16px" }}>
+            <div className={inline ? "model-field-pair" : undefined} style={inline ? undefined : { display: "contents" }}>
+              <ConfigField label={t("models.baseUrlOverride")} htmlFor={advancedId + "-url"}>
+                <TextInput id={advancedId + "-url"} value={model.baseUrl ?? ""} onChange={(v) => set("baseUrl", v.trim() || undefined)}
+                  placeholder={provider.baseUrl ?? t("models.providerDefaults")} inputMode="url" mono />
+              </ConfigField>
 
-            <ConfigField label={t("models.apiOverride")}>
-              <Select value={model.api ?? ""} onChange={(v) => set("api", v || undefined)} options={API_OPTIONS} />
-            </ConfigField>
+              <ConfigField label={t("models.apiOverride")} htmlFor={advancedId + "-api"}>
+                <Select id={advancedId + "-api"} value={model.api ?? ""} onChange={(v) => set("api", v || undefined)} options={API_OPTIONS} />
+              </ConfigField>
+            </div>
 
             <ConfigField label={t("models.headers")}>
               <HeaderListEditor
@@ -665,6 +662,6 @@ export function ModelDetail({
           </div>
         )}
       </section>
-    </div>
+    </>
   );
 }

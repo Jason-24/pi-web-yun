@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>PI-YUN · 模型设置交互原型</title>
+<style>
+:root{
+ color-scheme:dark;
+ --bg:#202123;--well:#191a1c;--raised:#26272a;--hover:#2c2e31;--edge:#393a3e;--line:#333538;
+ --text:#f1f2f4;--muted:#b5b8c0;--dim:#9b9fa8;--primary:#f1f2f4;--ink:#17191b;--green:#6ed6b0;
+ --red:#ff9894;--gold:#f0c166;--focus:#9ec5fa;--shadow:#0005;
+ --mono:"Cascadia Mono",Consolas,"SFMono-Regular",monospace;
+ font:14px/1.5 "Segoe UI Variable Text","Segoe UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+ -webkit-font-smoothing:antialiased
+}
+:root[data-theme=light]{
+ color-scheme:light;--bg:#fff;--well:#f8f9fa;--raised:#fff;--hover:#f1f2f4;--edge:#dcdee3;--line:#e7e8ec;
+ --text:#202124;--muted:#494e55;--dim:#646b75;--primary:#25262b;--ink:#fff;--green:#0b7557;
+ --red:#b32f2f;--gold:#975f00;--focus:#265cad;--shadow:#161b2924
+}
+*{box-sizing:border-box}
+html{background:var(--bg);color:var(--text);scroll-padding:14px 0 90px}
+body,h1,h2,h3,p,ul{margin:0}
+body{overflow-wrap:anywhere}
+button,select,input,textarea{font:inherit;font-size:13px;color:inherit;border:0;outline:0;padding:0;background:none;min-width:0}
+button,select,summary,label:has(input[type=checkbox]){cursor:pointer;touch-action:manipulation}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;white-space:nowrap;border-radius:8px;min-height:34px;padding:0 12px;font-weight:500}
+button,select,input,.item,summary{transition:background .13s,color .13s,border-color .13s}
+button:hover:not(:disabled),summary:hover{color:var(--text);background:var(--hover)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.field:focus-within,.filter:focus-within{outline:2px solid var(--focus);outline-offset:2px}
+.field input:focus-visible,.filter input:focus-visible{outline:none}
+[hidden]{display:none!important}
+svg{display:block;flex:none;width:16px;height:16px;pointer-events:none}
+h1{font-size:23px;line-height:1.4;letter-spacing:-.5px;font-weight:620}
+h2{font-size:16px;font-weight:600}
+h3{font-size:14px;font-weight:600}
+a{color:inherit}
+small,.small{font-size:12px;color:var(--dim);font-weight:400}
+.muted{color:var(--muted)}
+.dim{color:var(--dim)}
+.good{color:var(--green)}
+.bad{color:var(--red)}
+.mono{font-family:var(--mono);font-variant-ligatures:none}
+.row{display:flex;align-items:center;gap:10px;min-width:0}
+.wrap{flex-wrap:wrap}
+.fill{flex:1;min-width:0}
+.end{margin-left:auto}
+.split{justify-content:space-between}
+.box{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.btn{border:1px solid var(--edge);min-height:36px;padding:0 13px}
+.btn:hover:not(:disabled){border-color:var(--dim)}
+.primary{background:var(--primary);color:var(--ink);font-weight:600;min-height:37px;padding:0 17px}
+.primary:hover:not(:disabled){color:var(--ink);background:color-mix(in srgb,var(--primary) 89%,var(--bg))}
+.icon{width:32px;height:32px;min-height:32px;padding:0;color:var(--dim)}
+.quiet{color:var(--muted);padding-inline:8px}
+.subtle{font-size:12px;min-height:29px;color:var(--muted);padding:0 8px}
+input:not([type=checkbox]),select,textarea,.field{
+ display:block;background:var(--well);border:1px solid var(--edge);border-radius:8px;width:100%;height:40px;padding:0 12px
+}
+.field{display:flex;align-items:center;padding:0 4px 0 12px;color:var(--dim);gap:8px}
+.field input:not([type=checkbox]),.filter input:not([type=checkbox]){color:var(--text);padding:0;border:0;background:none;height:100%;flex:1}
+::placeholder{color:var(--dim);opacity:.9}
+textarea{padding:10px 12px;height:70px;resize:vertical}
+input[type=checkbox]{appearance:none;flex:none;width:16px;height:16px;margin:0;background:transparent;border:1px solid var(--dim);border-radius:5px;cursor:pointer;display:grid;place-items:center}
+input[type=checkbox]:checked,input[type=checkbox]:indeterminate{background:var(--primary);border-color:var(--primary)}
+input[type=checkbox]:checked:before{content:"";border:solid var(--ink);border-width:0 1.8px 1.8px 0;width:4px;height:8px;transform:translateY(-1px) rotate(45deg)}
+input[type=checkbox]:indeterminate:before{content:"";width:8px;height:2px;background:var(--ink)}
+input[type=checkbox]:disabled{opacity:.5}
+label.caption,.caption>span:first-child{font-size:13px;font-weight:500}
+.caption{display:flex;flex-direction:column;gap:7px;min-width:0}
+.caption small{margin-left:5px}
+.pick{position:relative;display:flex;min-width:0;align-items:center}
+.pick>select{appearance:none;padding-right:32px;text-overflow:ellipsis}
+.pick>svg:last-child{position:absolute;right:10px;width:14px;height:14px;color:var(--dim)}
+option{background:var(--bg);color:var(--text)}
+main{width:min(100%,824px);padding:0 40px;margin:auto;min-height:min(100dvh,900px);display:flex;flex-direction:column}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:20px 0 22px}
+.top .row{gap:4px}
+.top .quiet{margin-left:-8px}
+.top .icon:last-child{margin-right:-6px}
+.top .pick>select{font-size:12px;height:30px;background:transparent;border-color:transparent;padding:0 24px 0 29px;color:var(--dim)}
+.top .pick>select:hover{background:var(--hover);color:var(--text)}
+.top .pick>svg:first-child{position:absolute;left:8px;width:14px;color:var(--dim)}
+.top .pick>svg:last-child{right:6px}
+.vline{background:var(--edge);width:1px;height:14px;margin:0 4px}
+.title{gap:12px;margin-bottom:24px}
+.title h1{flex:1}
+.title .symbol{width:35px;height:35px;border-radius:10px;display:grid;place-items:center;border:1px solid var(--edge);color:var(--text);background:var(--well)}
+.title .symbol svg{width:20px;height:20px}
+.connect{padding-bottom:19px;border-bottom:1px solid var(--edge)}
+.connFields{grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);gap:18px}
+.connFields input{font-size:13px}
+#key{letter-spacing:.6px}
+.connControls{margin-top:15px}
+.connControls .quiet{margin-left:-8px}
+.connControls .quiet svg{width:14px}
+.connControls .quiet[aria-expanded=true] svg{transform:rotate(90deg)}
+.advanced{padding:15px 0 4px;display:grid;row-gap:14px}
+.alert{margin-top:12px;display:flex;align-items:start;gap:9px;color:var(--red);background:color-mix(in srgb,var(--red) 7%,transparent);font-size:13px;padding:10px 12px;border-radius:8px}
+.alert svg{margin-top:2px}
+.titlebar{margin:20px 0 11px;gap:8px}
+.titlebar .quiet{margin-right:-7px}
+.count{display:inline-block;background:var(--hover);color:var(--muted);font-size:12px;border-radius:5px;padding:0 7px;line-height:20px;font-variant-numeric:tabular-nums}
+.panel{border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+.tools{display:flex;align-items:center;gap:12px;padding:0 13px 0 17px;background:var(--well);min-height:45px}
+.filter{display:flex;align-items:center;gap:8px;color:var(--dim);flex:1;min-width:0;height:29px;border-radius:5px;padding-inline:4px}
+.filter input{width:100%}
+.filter svg{width:15px;height:15px}
+.tools button[aria-pressed=true]{background:var(--hover);color:var(--text)}
+.item{padding:0 11px 0 17px;display:flex;align-items:center;gap:10px;min-height:57px;border-top:1px solid var(--line)}
+.item:hover{background:color-mix(in srgb,var(--hover) 63%,transparent)}
+.choose{flex:1;align-self:stretch;display:flex;align-items:center;gap:14px;min-width:0;padding:8px 0}
+.choose .row{gap:10px}
+.brand{flex:none;width:23px;height:23px;display:grid;place-items:center}
+.brand svg{width:22px;height:22px}
+.name{font-size:14px;font-weight:510;min-width:0;letter-spacing:.05px}
+.name small{display:block;font-size:11px;line-height:1.5;margin-top:2px;color:var(--dim)}
+.name .good,.result.good{color:var(--green)}
+.name .bad,.result.bad{color:var(--red)}
+.caps{display:grid;align-items:center;grid-template-columns:48px 48px 66px;gap:12px;color:var(--dim);font-size:12px}
+.cap{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.cap.vision{grid-column:2}
+.caps .context{grid-column:3}
+.cap svg{width:14px;height:14px}
+.context{width:66px;text-align:right;color:var(--muted);font:12px var(--mono)}
+.gear{margin-left:12px}
+.empty{text-align:center;padding:34px 14px;color:var(--dim);font-size:13px}
+.empty>svg{width:28px;height:28px;margin:0 auto 14px}
+.empty p{margin-top:5px}
+.empty h3{color:var(--muted)}
+.empty button{margin-top:12px}
+.foot{display:flex;justify-content:space-between;gap:12px;align-items:center;position:sticky;bottom:0;z-index:1;background:var(--bg);padding:15px 0 20px;border-top:1px solid var(--edge);box-shadow:0 -10px 12px -9px var(--bg)}
+.foot .small{display:block;margin-top:3px}
+.foot strong{font-size:13px;font-weight:540}
+.bottomGap{height:26px;flex:1}
+.done{padding:18px 0 26px}
+.okIcon{background:color-mix(in srgb,var(--green) 12%,transparent);border-radius:50%;color:var(--green);display:grid;place-items:center;width:46px;height:46px}
+.okIcon svg{width:25px;height:25px}
+.done .row{gap:14px}
+.done p{color:var(--muted);font-size:13px;margin-top:5px}
+.result{font-size:12px;display:flex;align-items:center;gap:5px}
+.star[aria-pressed=true]{color:var(--gold)}
+.star[aria-pressed=true] svg{fill:currentColor}
+.panel .item:first-child{border-top:0}
+.actionArea{margin-top:24px}
+.actionArea p{margin-top:6px}
+.defaults{padding:16px;display:grid;gap:15px}
+.defaults summary,.fold{display:flex;align-items:center;gap:9px;list-style:none;font-size:14px;font-weight:550}
+.defaults summary:hover{background:none}
+.defaults[open] summary{margin-bottom:14px}
+.defaults summary svg:last-child{margin-left:auto}
+.defaults[open] summary svg:last-child{transform:rotate(180deg)}
+summary::-webkit-details-marker{display:none}
+.group{margin-bottom:14px}
+.groupTitle{padding:12px 14px;gap:11px}
+.groupTitle>.name{font-weight:600}
+.groupTitle>.name small{font-weight:400}
+.group .item{padding-left:22px;min-height:50px}
+.group .item .brand{width:20px}
+.group .item .brand svg{width:18px;height:18px}
+.toggle{min-height:19px;width:33px;border-radius:12px;padding:3px;background:var(--edge);justify-content:flex-start}
+.toggle:before{content:"";background:var(--bg);height:13px;width:13px;border-radius:50%}
+.toggle[aria-checked=true],.toggle[aria-checked=true]:hover:not(:disabled){background:var(--primary);justify-content:flex-end}
+.toggle:hover:not(:disabled){background:var(--dim)}
+.groupActions{padding:5px 9px;border-top:1px solid var(--line);display:flex;gap:6px}
+.note{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);padding:10px 0}
+dialog{width:min(490px,calc(100% - 26px));background:var(--bg);border:1px solid var(--edge);color:var(--text);padding:22px;border-radius:16px;box-shadow:0 20px 70px var(--shadow);max-height:90dvh}
+dialog::backdrop{background:rgba(0,0,0,.53);backdrop-filter:blur(2px)}
+.dialogTitle{margin-bottom:19px}
+.dialogTitle h2{font-size:18px}
+.dialogBody{display:grid;gap:16px}
+.dialogBody details{border-top:1px solid var(--edge);padding-top:14px}
+.dialogBody details summary{font-size:13px}
+.dialogBody details .box{margin-top:14px}
+.dialogBody .check{display:flex;align-items:center;gap:7px;font-size:13px}
+.dialogFoot{margin-top:19px;justify-content:flex-end}
+.dialogFoot .quiet{margin-right:auto}
+dialog p{font-size:13px;color:var(--muted);line-height:1.7}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;max-width:90vw;width:max-content;background:var(--raised);border:1px solid var(--edge);padding:11px 18px;z-index:2;border-radius:10px;box-shadow:0 5px 30px var(--shadow);font-size:13px}
+.busy{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(max-height:825px) and (min-width:621px){
+ .top{padding:11px 0 15px}.title{margin-bottom:19px}.connect{padding-bottom:14px}.titlebar{margin:15px 0 8px}.item{min-height:51px}.bottomGap{height:21px}.foot{padding:12px 0 15px}
+}
+@media(max-width:680px){
+ main{padding:0 18px;min-height:100dvh}.top{padding:10px 0 16px}.top .row{gap:0}.title{margin-bottom:18px}
+ h1{font-size:20px}.box,.connFields{gap:12px}.connFields,.defaults .box{grid-template-columns:1fr}
+ .connect{padding-bottom:14px}.connControls{margin-top:10px}.connControls .small{display:none}
+ .titlebar{margin-top:13px;margin-bottom:8px}.item{min-height:55px;padding-left:12px;padding-right:7px;gap:6px}.tools{padding-inline:12px 7px;gap:7px}.choose{gap:9px}.gear{margin:0}
+ .choose .row{gap:7px}.brand,.brand svg{width:18px;height:18px}.caps{display:flex;gap:6px}.cap{display:none}.name{font-size:13px}.context{font-size:11px;width:auto}.foot{gap:8px;padding:12px 0 16px}.foot .small{display:none}.foot .primary{padding-inline:13px}.foot .row{gap:3px}.icon{width:33px;min-height:36px}.foot strong{font-size:12px}
+ .group .item{padding-left:12px}.groupTitle{padding-inline:11px}.groupTitle .name{font-size:14px}.result{font-size:11px}.done{padding-top:6px}.done .row{align-items:flex-start}.done p{font-size:12px}.okIcon{width:35px;height:35px}.okIcon svg{width:20px}
+ .dialogBody .box,.advanced .box{grid-template-columns:1fr}.group .gear{display:none}
+ .subtle{padding-inline:6px}.bottomGap{height:18px}
+}
+@media(max-width:370px){main{padding-inline:12px}.item .context{display:none}.titlebar .quiet{font-size:12px}.top .vline{margin-inline:2px}.choose,.choose .row{gap:6px}.foot button{font-size:12px}.group .star{width:25px}.groupTitle .small{display:none}.result svg{display:none}.item .result{max-width:88px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main id="app" aria-label="PI-YUN 模型设置"></main>
+<dialog id="dialog" aria-labelledby="modal-title"></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+"use strict";
+const app = document.getElementById('app'), modal = document.getElementById('dialog');
+const $ = id => document.getElementById(id);
+const e = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const draw = {
+  left:'M20 12H4m7 7-7-7 7-7', right:'m9 6 6 6-6 6', down:'m6 9 6 6 6-6',
+  add:'M12 5v14M5 12h14',close:'M6 6l12 12M6 18 18 6',
+  flask:'M9 3h6m-5 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8',
+  reset:'M3 4v6h6M3 10a9 9 0 1 1 1 7', refresh:'M3 4v6h6M3 10a9 9 0 0 1 16-3M21 20v-6h-6m6 0a9 9 0 0 1-16 3',
+  sun:'M7.5 12a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  moon:'M20.5 14a8.8 8.8 0 0 1-11-11A9.4 9.4 0 1 0 20.5 14z',
+  chip:'M6 5h12q1 0 1 1v12q0 1-1 1H6q-1 0-1-1V6q0-1 1-1M9 9h6v6H9zM2 9h3m-3 6h3m14-6h3m-3 6h3M9 2v3m6-3v3M9 19v3m6-3v3',
+  url:'M10 14a5 5 0 0 1 0-7l3-3a5 5 0 0 1 7 7l-2 2m-8-2L4 17m10-7a5 5 0 0 1 0 7l-3 3a5 5 0 0 1-7-7l2-2',
+  key:'M10 9a6 6 0 1 1 5 5l-7 7H3v-5l7-7M17 7h.2',
+  eye:'M2 12q10-16 20 0-10 16-20 0M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  hide:'M3 3l18 18M9 5q8-2 13 7l-3 4M5 8l-3 4q6 9 13 7m-5-9a3 3 0 0 0 4 4',
+  search:'M17 17l4 4M3 10.5a7.5 7.5 0 1 0 15 0 7.5 7.5 0 1 0-15 0',
+  sliders:'M3 7h3m6 0h9M3 17h9m6 0h3M6 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  image:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2M3 17l5-5 5 5 3-3 5 5M14 8a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0',
+  think:'M9 18h6M10 21h4M9 15c0-2-3-3-3-7a6 6 0 0 1 12 0c0 4-3 5-3 7',
+  check:'M5 12.5l4.5 4.5L20 6.5', plug:'M8 3l0 5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4M3 8h18',
+  star:'m12 2 3 6.4 7 .9-5.1 4.9 1.4 7L12 18l-6.3 3.2 1.4-7L2 9.3l7-.9z',
+  warn:'M12 8v5m0 3v.3M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0',
+  wand:'M3 18 15 6l3 3L6 21zM12 9l3 3m3-10v3m-1.5-1.5h3M6 4v5M3.5 6.5h5M18 15v6m-3-3h6',
+  loader:'M21 12a9 9 0 1 1-9-9'
+};
+function icon(id){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="${id==='loader'?'busy':''}"><path d="${draw[id]}"/></svg>`}
+function mark(id) {
+  let art;
+  if (/deepseek/i.test(id)) art='<path fill="#5894ff" d="M1 8q5-3 12 2 5 4 7-4l3-2-1 5-2 2Q18 22 9 19 2 17 1 8Z"/><path d="m5 11 5 5 5 1" stroke="var(--bg)" stroke-width="1.5" fill="none"/>';
+  else if (/claude/i.test(id)) art=Array.from({length:12},(_,n)=>`<path d="M12 12l${n%3-1}-${9+n%2}" transform="rotate(${n*30} 12 12)" stroke="#e68b62" stroke-width="2.4" stroke-linecap="round"/>`).join('');
+  else if (/qwen/i.test(id)) art=Array.from({length:3},(_,n)=>`<path transform="rotate(${n*120} 12 12)" d="M12 2 6 11l4.6 7.5 2-3.5-2.5-4L12 8l3.3 5h4Z" fill="#9680ff"/>`).join('');
+  else if (/gemini/i.test(id)) art='<path d="M12 0Q13 11 24 12 13 13 12 24 11 13 0 12 11 11 12 0" fill="#669dff"/><path d="M0 12Q11 11 12 0L12 12Z" fill="#b88af6"/>';
+  else if (/gpt/i.test(id)) art=Array.from({length:6},(_,n)=>`<path transform="rotate(${n*60} 12 12)" fill="none" d="M8 10V7a5 5 0 0 1 9.5-1L12 9v3" stroke="currentColor" stroke-width="1.55"/>`).join('');
+  else return `<span class="brand">${icon('chip')}</span>`;
+  return `<span class="brand"><svg aria-hidden="true" viewBox="0 0 24 24">${art}</svg></span>`;
+}
+function btn(act,title,i,cls='icon',body='',extra=''){
+ return `<button type="button" data-act="${act}" title="${e(title)}" aria-label="${e(title)}" class="${cls}" ${extra}>${i?icon(i):''}${body}</button>`;
+}
+function pick(id, title, options, current, prefix='') {
+ return `<div class="pick">${prefix}<select id="${id}" aria-label="${title}">${options.map(([value,label])=>`<option value="${e(value)}" ${value===current?'selected':''}>${e(label)}</option>`).join('')}</select>${icon('down')}</div>`;
+}
+function input(id,label,value='',placeholder='',attrs='') {
+ return `<label class="caption"><span>${label}</span><input autocomplete="off" id="${id}" value="${e(value)}" placeholder="${e(placeholder)}" ${attrs}></label>`;
+}
+function model(id,name,ctx,out,reason,vision){return {id,name,ctx,out,reason,vision,temp:'',custom:false}}
+const catalog=[
+ model('deepseek-v3.2','DeepSeek V3.2',128000,64000,true,false),
+ model('claude-sonnet-4-5','Claude Sonnet 4.5',200000,64000,true,true),
+ model('gemini-2.5-pro','Gemini 2.5 Pro',1000000,65536,true,true),
+ model('qwen3-coder','Qwen3 Coder',256000,32000,false,false),
+ model('gpt-4.1','GPT-4.1',1000000,32000,false,true),
+];
+const modes=[['ok','模拟 · 正常连接'],['auth','模拟 · 密钥无效'],['list','模拟 · 无法获取列表'],['part','模拟 · 部分不可用']];
+const protocols=[['OpenAI 兼容','OpenAI 兼容（Chat Completions）'],['OpenAI Responses','OpenAI Responses'],['Anthropic','Anthropic Messages'],['Google','Google Gemini']];
+const copy = obj=>JSON.parse(JSON.stringify(obj));
+let groups=[], currentDefault='', level='自动', mode='ok', page='', draft, busy=false, seq=0, toastId, lastSaved=[], filterHome='';
+const demo = {url:'https://relay.example.com/v1',key:'demo-key-for-preview',name:'Relay',id:'relay',proto:protocols[0][0],headers:''};
+function newDraft(withExample=true,loaded=true){
+  draft={...demo, ...(withExample?{}:{url:'',key:'',name:'',id:''}), advanced:false, auto:true,
+    autoName:true,loaded, models:loaded?copy(catalog):[], chosen:new Set(loaded?catalog.slice(0,2).map(m=>m.id):[]),
+    q:'',only:false,results:new Map(),error:'',edited:false,existing:'',revealed:false};
+}
+function reset(start='import'){
+ seq++;busy=false;mode='ok';filterHome='';lastSaved=[];
+ groups=[{...demo,name:'工作室',id:'studio',url:'https://studio.example.com/v1',enabled:true,models:[copy(catalog[3]),copy(catalog[4])]}];
+ currentDefault='studio/gpt-4.1';level='自动';newDraft(start!=='start',start!=='start');
+ go(start==='home'?'home':'setup');
+}
+function toast(message){
+ const node=$('toast');clearTimeout(toastId);node.textContent=message;node.hidden=false;toastId=setTimeout(()=>node.hidden=true,2400);
+}
+function go(next){
+ page=next;modal.close();$('toast').hidden=true;render();window.scrollTo(0,0);
+}
+function nav(){
+ const dark=document.documentElement.dataset.theme==='dark';
+ return `<div class="top">
+ ${page==='home'?'<span class="small">PI-YUN　/　设置</span>':btn('home','返回模型列表','left','quiet','模型')}
+ <div class="row">${pick('mode','模拟场景',modes,mode,icon('flask'))}<span class="vline"></span>
+ ${btn('reset','重新体验','reset') + btn('theme',dark?'浅色模式':'深色模式',dark?'sun':'moon')}</div>
+ </div>`;
+}
+function render(){
+ app.innerHTML=nav()+(page==='setup'?setup():page==='saved'?saved():home());
+ if(page==='setup') updateRows();
+ if(page==='home') updateGroups();
+}
+function errorLine(msg){return msg?`<div class="alert" role="alert">${icon('warn')}<div>${e(msg)}</div></div>`:''}
+function setup(){
+ const d=draft;
+ return `<div class="row title">
+ <div class="symbol">${icon('chip')}</div><h1>${d.existing?e(d.name||d.existing):'添加服务商'}</h1>
+ ${!d.existing&&!d.loaded?btn('example','填入示例','wand','quiet','填入示例'):''}</div>
+ <section class="connect">
+ <div class="box connFields">
+ <label class="caption"><span>接口地址<small>Base URL</small></span>
+ <span class="field">${icon('url')}<input id="url" class="mono" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1" value="${e(d.url)}"></span></label>
+ <div class="caption"><label for="key">API Key</label>
+ <div class="field">${icon('key')}<input id="key" class="mono" type="${d.revealed?'text':'password'}" autocomplete="off" spellcheck="false" value="${e(d.key)}" placeholder="仅填写示例值">${btn('eye',d.revealed?'隐藏密钥':'显示密钥',d.revealed?'hide':'eye')}</div></div>
+ </div>
+ <div class="row connControls">
+ ${btn('advanced','更多连接设置','right','quiet','更多设置','aria-expanded="'+d.advanced+'" aria-controls="options"')}
+ <span class="small" id="summary">${e([d.proto,d.name||d.id].filter(Boolean).join(' · '))}</span>
+ <span class="end" id="fetchArea">${fetchButton()}</span></div>
+ <div id="options" class="advanced" ${d.advanced?'':'hidden'}>
+ <div class="box">${input('name','显示名称',d.name,'默认使用服务商 ID') + input('id','服务商 ID',d.id,'根据地址自动生成','class="mono" '+(d.existing?'readonly':''))}</div>
+ <div class="caption"><label for="proto">接口协议</label>${pick('proto','接口协议',protocols,d.proto)}</div>
+ <label class="caption">请求头<small>可选，每行一项</small><textarea id="headers" spellcheck="false" class="mono" placeholder="X-Project: example">${e(d.headers)}</textarea></label>
+ </div><div id="connError">${errorLine(d.error)}</div>
+ </section>
+ <div class="row titlebar"><h2>选择模型</h2><span id="count" class="count">${d.models.length}</span>
+ ${btn('manual','手动添加模型','add','quiet end','手动添加')}</div>
+ <section class="panel" aria-label="模型列表">
+ <div class="tools" id="tools">
+ <input id="all" aria-label="全选筛选结果" type="checkbox">
+ <label class="filter">${icon('search')}<input id="search" placeholder="搜索模型" type="search" aria-label="搜索模型" value="${e(d.q)}"></label>
+ <button class="subtle" id="selectedOnly" data-act="only"></button>
+ </div>
+ <div id="rows"></div>
+ </section><div id="status" aria-live="polite"></div>
+ <div class="bottomGap"></div><footer class="foot" id="footer"></footer>`;
+}
+function fetchButton(){
+ return btn('fetch',draft.loaded?'重新获取模型':'获取模型',draft.loaded?'refresh':'plug',draft.loaded?'btn':'primary',draft.loaded?'重新获取模型':'获取模型');
+}
+function matched(){
+ const d=draft,q=d.q.trim().toLowerCase();
+ return d.models.filter(m=>(!d.only||d.chosen.has(m.id))&&(!q||(m.id+' '+m.name).toLowerCase().includes(q)));
+}
+function capabilities(m){
+ const ctx=m.ctx>=1000000?+(m.ctx/1000000).toFixed(2)+'M':m.ctx>=1000?+(m.ctx/1000).toFixed(1)+'K':m.ctx||'—';
+ return `<span class="caps">${m.reason?'<span class="cap">'+icon('think')+'推理</span>':''}${m.vision?'<span class="cap vision">'+icon('image')+'图片</span>':''}
+ <span class="context" title="上下文窗口">${e(ctx)}</span></span>`;
+}
+function updateRows(){
+ const d=draft,list=matched(),n=d.chosen.size,all=$('all');
+ $('count').hidden=!d.models.length;$('count').textContent=d.models.length;
+ $('tools').hidden=!d.models.length;
+ all.disabled=!list.length;all.checked=!!list.length&&list.every(m=>d.chosen.has(m.id));
+ all.indeterminate=!all.checked&&list.some(m=>d.chosen.has(m.id));
+ const only=$('selectedOnly');only.textContent=d.only?'显示全部':'只看已选'+(n?' · '+n:'');only.setAttribute('aria-pressed',String(d.only));
+ $('rows').innerHTML=list.length?list.map(m=>{
+   const result=d.results.get(m.id), selected=d.chosen.has(m.id);
+   const sub=result?`<small class="${result.ok?'good':'bad'}">${e(result.text)}</small>`:m.custom?'<small>已自定义</small>':'';
+   return `<div class="item">
+    <label class="choose"><input type="checkbox" aria-label="${e(m.name)}" data-id="${e(m.id)}" ${selected?'checked':''}>
+    <span class="row fill">${mark(m.id)}<span class="name">${e(m.name)}${sub}</span></span>${capabilities(m)}</label>
+    ${btn('edit',m.name+' 参数设置','sliders','icon gear','','data-model="'+e(m.id)+'"')}</div>`;
+ }).join(''):d.models.length?`<div class="empty">没有符合条件的模型<br>${btn('clear','重置筛选','','btn','显示全部')}</div>`:
+ `<div class="empty">${icon('chip')}<h3>还没有模型</h3><p>获取服务商的模型列表，或手动输入模型 ID。</p></div>`;
+ const failed=listFailures();
+ const successes=passedModels();
+ $('status').innerHTML=failed.length?errorLine(`${failed.length} 个模型未通过，尚未保存。可修改配置后重试。`):'';
+ if(failed.length && successes.length && !d.existing){
+  $('status').querySelector('.alert').insertAdjacentHTML('afterend',
+    `<button class="btn" data-act="keepPassed" style="margin-top:12px">仅保存通过的 ${successes.length} 个模型</button>`);
+ }
+ $('footer').innerHTML=`<div><strong>${n?'已选 '+n+' 个模型':'尚未选择模型'}</strong>
+ <span class="small">${d.existing?'保存后更新此服务商的模型列表':'保存后自动启用，可在会话中选择'}</span></div>
+ <div class="row"><button class="quiet" data-act="save" ${n?'':'disabled'}>仅保存</button>
+ <button class="primary" data-act="test" ${n?'':'disabled'}>${icon('plug')}测试并保存</button></div>`;
+}
+function listFailures(){return draft.models.filter(m=>draft.chosen.has(m.id)&&draft.results.get(m.id)?.ok===false)}
+function passedModels(){return draft.models.filter(m=>draft.chosen.has(m.id)&&draft.results.get(m.id)?.ok)}
+function endPoint(){
+ try{const url=new URL(draft.url.trim());return /^(https?:)$/.test(url.protocol)&&!url.username&&!url.password?url:null}catch{return null}
+}
+function infer(){
+ const d=draft,u=endPoint();
+ const id=u?(u.hostname.split('.')[0]||'relay').toLowerCase().replace(/[^a-z0-9_-]/g,'-'):'';
+ if(d.auto&&!d.existing){d.id=id;$('id').value=id}
+ if(d.autoName&&!d.existing){d.name=id.charAt(0).toUpperCase()+id.slice(1);$('name').value=d.name}
+ $('summary').textContent=[d.proto,d.name||d.id].filter(Boolean).join(' · ');
+}
+function edited(connection){
+ const d=draft;
+ d.edited=true;d.error='';$('connError').innerHTML='';
+ if(connection){
+  d.results.clear();
+  if(d.loaded){
+   d.models=d.models.filter(m=>d.chosen.has(m.id)||m.custom);
+   d.loaded=false;d.q='';d.only=false;$('search').value='';
+  }
+  $('fetchArea').innerHTML=fetchButton();updateRows();
+ }
+}
+function invalid(message,field){
+ draft.error=message;$('connError').innerHTML=errorLine(message);
+ if(['name','id','headers'].includes(field)&&!draft.advanced) toggleAdvanced();
+ $(field).focus();$('connError').scrollIntoView({block:'nearest'});return false;
+}
+function validate(){
+ if(!endPoint())return invalid('请填写完整的接口地址，例如 https://relay.example.com/v1。','url');
+ if(!draft.id.trim()||/\s|\//.test(draft.id))return invalid('服务商 ID 不能为空，也不能包含空格或斜杠。','id');
+ if(groups.some(g=>g.id===draft.id&&g.id!==draft.existing))return invalid('服务商 ID 已存在，请换一个。','id');
+ if(draft.headers.split(/\r?\n/).some(s=>s.trim()&&!/^[^:\s]+:\s*\S/.test(s)))return invalid('请按「名称: 值」的格式填写请求头。','headers');
+ if(mode==='auth')return invalid('密钥验证失败。请检查 API Key，或将模拟场景切回正常连接。','key');
+ return true;
+}
+function toggleAdvanced(){
+ draft.advanced=!draft.advanced;$('options').hidden=!draft.advanced;
+ app.querySelector('[data-act=advanced]').setAttribute('aria-expanded',String(draft.advanced));
+}
+function pending(label,operation){
+ const ticket=++seq;busy=true;
+ app.inert=true;
+ const action=app.querySelector('[data-act="'+label+'"]');
+ action.innerHTML=icon('loader')+(label==='fetch'?'正在获取…':'测试中…');
+ setTimeout(()=>{if(ticket===seq){app.inert=false;busy=false;operation()}},620);
+}
+function discover(){
+ if(!validate())return;
+ pending('fetch',()=>{
+   const d=draft;
+   if(mode==='list'){
+    d.error='此接口未提供模型列表。可手动添加模型 ID，或切换模拟场景后重试。';render();return;
+   }
+   const byId=new Map(d.models.map(m=>[m.id,m]));
+   d.models=copy(catalog).map(m=>byId.get(m.id)||m).concat(d.models.filter(m=>!catalog.some(c=>c.id===m.id)));
+   d.q='';d.only=false;d.error='';d.loaded=true;render();
+   toast('已获取 '+catalog.length+' 个模型，已保留当前选择');
+   $('tools').scrollIntoView({block:'nearest'});
+ });
+}
+function save(shouldTest,passedOnly=false){
+ if(!draft.chosen.size||!validate())return;
+ const d=draft, chosen=passedOnly?passedModels():d.models.filter(m=>d.chosen.has(m.id));
+ if(!chosen.length)return;
+ function finish(){
+   if(!passedOnly)d.results.clear();
+   if(shouldTest&&!passedOnly){
+    chosen.forEach((m,i)=>d.results.set(m.id,mode==='part'&&m.id===catalog[0].id?
+      {ok:false,text:'当前密钥无权使用该模型'}:{ok:true,text:'测试通过 · '+(206+i*51)+' ms'}));
+    if(listFailures().length){d.only=true;d.q='';render();$('status').scrollIntoView({block:'nearest'});return}
+   }
+   const old=groups.find(g=>g.id===d.existing);
+   const group={id:d.id,name:d.name.trim()||d.id,url:d.url,key:d.key,proto:d.proto,headers:d.headers,
+     enabled:old?old.enabled:true,models:copy(chosen)};
+   if(old)groups.splice(groups.indexOf(old),1,group);else groups.unshift(group);
+   if(!enabled().some(([k])=>k===currentDefault))currentDefault=enabled()[0]?.[0]||'';
+   d.edited=false;lastSaved=[group,shouldTest];go('saved');
+ }
+ if(shouldTest&&!passedOnly)pending('test',finish);else finish();
+}
+function enabled(){
+ return groups.filter(g=>g.enabled).flatMap(g=>g.models.map(m=>[g.id+'/'+m.id,g.name+' / '+m.name]));
+}
+function modelStar(g,m){
+ const k=g.id+'/'+m.id,active=currentDefault===k;
+ return btn('default',active?'新会话默认模型':'将 '+m.name+' 设为新会话默认模型','star','icon star','',
+  'data-ref="'+e(k)+'" aria-pressed="'+active+'" '+(!g.enabled?'disabled':''));
+}
+function saved(){
+ const [g,tested]=lastSaved;
+ const now=enabled().find(([key])=>key===currentDefault);
+ return `<section class="done"><div class="row"><div class="okIcon">${icon('check')}</div>
+ <div><h1>已保存${g.enabled?'并启用':''} ${g.models.length} 个模型</h1>
+ <p>${e(g.name)} · ${tested?'所选模型均已通过模拟测试':'已跳过连接测试'}。${g.enabled?'':'可回到模型列表启用。'}</p></div></div></section>
+ <div class="panel">${g.models.map(m=>`<div class="item">${mark(m.id)}<span class="name fill">${e(m.name)}</span>
+ <span class="result ${tested?'good':'dim'}">${tested?icon('check')+e(draft.results.get(m.id).text):'未测试'}</span>${modelStar(g,m)}</div>`).join('')}</div>
+ <div class="actionArea"><h3>新会话默认模型</h3>
+ <p class="muted">${e(now?.[1]||'尚未设置')}</p><p class="small">点击模型右侧的星标即可更换，已打开的会话保持不变。</p></div>
+ <div class="bottomGap"></div><footer class="foot"><button class="quiet" data-act="again">${icon('add')}继续添加</button>
+ <button class="primary" data-act="home">完成</button></footer>`;
+}
+function home(){
+ return `<div class="row title"><h1>模型</h1>${btn('again','添加服务商','add','primary','添加服务商')}</div>
+ <details class="panel defaults" open><summary>${icon('sliders')}新会话默认设置${icon('down')}</summary>
+ <div class="box">
+ <div class="caption"><label for="def">默认模型</label>${pick('def','默认模型',enabled(),currentDefault)}</div>
+ <div class="caption"><label for="reason">默认思考等级</label>${pick('reason','默认思考等级',['自动','关闭','低','中','高'].map(v=>[v,v]),level)}</div>
+ </div><div class="note">选择后立即生效，已打开的会话保持不变。</div></details>
+ <div class="row titlebar"><h2 class="fill">服务商</h2><label class="field" style="width:min(64%,235px)">${icon('search')}<input type="search" id="homeSearch" value="${e(filterHome)}" placeholder="搜索服务商或模型" aria-label="搜索服务商或模型"></label></div>
+ <div id="groups"></div>`;
+}
+function updateGroups(){
+ const q=filterHome.trim().toLowerCase();
+ $('groups').innerHTML=groups.map(g=>{
+   const all=(g.id+' '+g.name).toLowerCase().includes(q);
+   const models=g.models.filter(m=>all||(m.id+' '+m.name).toLowerCase().includes(q));
+   if(!models.length)return '';
+   return `<section class="panel group" data-provider="${e(g.id)}">
+   <div class="row groupTitle">${icon('chip')}<div class="name fill">${e(g.name)}<small>${g.models.length} 个模型 · ${g.enabled?'已启用':'已停用'}</small></div>
+   <button class="toggle" role="switch" aria-checked="${g.enabled}" aria-label="启用 ${e(g.name)}" data-act="toggle"></button>
+   ${btn('provider','服务商设置','sliders','quiet','设置')}</div>
+   ${models.map(m=>`<div class="item">${mark(m.id)}
+     <button data-act="edit" class="fill" style="white-space:normal;text-align:left;justify-content:start;padding:0 3px" data-model="${e(m.id)}">${e(m.name)}</button>
+     ${capabilities(m)}${btn('edit',m.name+' 参数设置','sliders','icon gear','','data-model="'+e(m.id)+'"')}${modelStar(g,m)}
+   </div>`).join('')}
+   <div class="groupActions">${btn('addFor','添加模型','add','quiet','添加模型')}</div></section>`;
+ }).join('')||'<div class="empty">没有找到匹配的服务商或模型。</div>';
+}
+function editProvider(g,expand=false){
+ newDraft(false,false);
+ Object.assign(draft,copy(g),{existing:g.id,chosen:new Set(g.models.map(m=>m.id)),auto:false,advanced:expand});
+ go('setup');
+}
+function dialog(title,content,buttons){
+ modal.innerHTML=`<div class="row dialogTitle"><h2 id="modal-title" class="fill">${e(title)}</h2>${btn('close','关闭','close')}</div>
+ <div class="dialogBody">${content}</div><div id="modalError"></div><div class="row dialogFoot">${buttons}</div>`;
+ modal.showModal();
+}
+function confirmLeave(fn){
+ if(page!=='setup'||!draft.edited){fn();return}
+ dialog('放弃未保存的修改？','<p>当前的连接配置和模型选择尚未保存。</p>',
+   '<button data-act="close" class="btn">继续编辑</button><button class="primary" id="discard">放弃修改</button>');
+ $('discard').onclick=()=>{modal.close();fn()};
+}
+function editModel(m,g){
+ const manual=!m;
+ const v=m||model('','','','',false,false);
+ const spec=copy(catalog.find(x=>x.id===v.id)||v);
+ dialog(manual?'手动添加模型':v.name,
+  `<div class="box">${input('mid','模型 ID',v.id,'例如 deepseek-v3.2','class="mono" '+(m?'readonly':''))}
+    ${input('mn','显示名称',v.name,'默认使用模型 ID')}</div>
+  <div class="row split"><h3>模型参数</h3><button id="restore" class="subtle">${icon('wand')}按模型 ID 填入</button></div>
+  <div class="box">${input('ctx','上下文窗口',v.ctx,'沿用默认','inputmode="numeric"') + input('out','最大输出 Token',v.out,'沿用默认','inputmode="numeric"')}</div>
+  <div class="row wrap" style="gap:22px"><label class="check"><input type="checkbox" id="reasoning" ${v.reason?'checked':''}>推理</label>
+    <label class="check"><input type="checkbox" id="vision" ${v.vision?'checked':''}>图片输入</label></div>
+  <details><summary>高级设置</summary><div class="box">
+    ${input('temp','温度',v.temp,'由服务商决定','inputmode="decimal"')}
+    ${input('override','独立接口地址',v.override||'','沿用服务商设置')}</div></details>`,
+  `<button class="quiet" id="probe">${icon('plug')}测试模型</button>
+   <button class="btn" data-act="close">取消</button><button class="primary" id="apply">${manual?'添加并选中':g?'保存':'应用'}</button>`);
+ const msg=(t,ok=false)=>{$('modalError').innerHTML=ok?`<div class="note"><span class="good">${e(t)}</span></div>`:errorLine(t)};
+ const lookup=()=>catalog.find(x=>x.id===$('mid').value.trim());
+ function fill(ref){
+  if(!ref)return msg('示例库没有这个 ID，可以留空使用默认参数。');
+  if(!$('mn').value.trim())$('mn').value=ref.name;
+  $('ctx').value=ref.ctx;$('out').value=ref.out;
+  $('reasoning').checked=ref.reason;$('vision').checked=ref.vision;msg('已填入示例库中的模型参数。',true);
+ }
+ if(manual)$('mid').onchange=()=>{if(lookup()&&!$('ctx').value&&!$('out').value)fill(lookup())};
+ $('restore').onclick=()=>fill(lookup()||(spec.id?spec:null));
+ $('probe').onclick=()=>{
+  if(!$('mid').value.trim())return msg('请填写模型 ID。');
+  if(mode==='auth')return msg('模拟测试失败，密钥无效。');
+  if(mode==='part'&&$('mid').value.trim()===catalog[0].id)return msg('当前密钥无权使用该模型。');
+  msg('模拟测试通过 · 206 ms',true);
+ };
+ $('apply').onclick=()=>{
+  const id=$('mid').value.trim(),ctx=$('ctx').value.trim(),out=$('out').value.trim(),temp=$('temp').value.trim();
+  if(!id)return msg('请填写模型 ID。');
+  if([ctx,out].some(s=>s&&(!/^[1-9]\d*$/.test(s)||!Number.isSafeInteger(+s))))return msg('请用正整数填写 Token 数。');
+  if(ctx&&out&&+ctx<+out)return msg('最大输出不能超过上下文窗口。');
+  if(temp&&!Number.isFinite(+temp))return msg('温度应为数字。');
+  const updated={...model(id,$('mn').value.trim()||id,ctx?+ctx:'',out?+out:'',$('reasoning').checked,$('vision').checked),
+     custom:true,temp,override:$('override').value.trim()};
+  if(g){Object.assign(m,updated);modal.close();render();toast('已保存模型参数');return}
+  if(manual&&draft.models.some(item=>item.id===id)){
+    draft.chosen.add(id);toast('列表中已有此模型，已为你选中');
+  }else if(m){Object.assign(m,updated);draft.chosen.add(id)}
+  else{draft.models.unshift(updated);draft.chosen.add(id)}
+  draft.edited=true;draft.results.delete(id);draft.q='';draft.only=false;$('search').value='';
+  modal.close();updateRows();
+ };
+}
+document.addEventListener('click',event=>{
+ const node=event.target.closest('button[data-act]');
+ if(!node||busy)return;
+ const g=groups.find(g=>g.id===node.closest('[data-provider]')?.dataset.provider);
+ const d=draft;
+ switch(node.dataset.act){
+ case 'close':modal.close();break;
+ case 'home':confirmLeave(()=>{filterHome='';go('home')});break;
+ case 'reset':confirmLeave(()=>{reset('start');toast('演示已重置，可点击「填入示例」')});break;
+ case 'again':newDraft(false,false);go('setup');break;
+ case 'theme':{
+  const root=document.documentElement,light=root.dataset.theme==='dark';
+  root.dataset.theme=light?'light':'dark';
+  node.innerHTML=icon(light?'moon':'sun');node.title=light?'深色模式':'浅色模式';node.setAttribute('aria-label',node.title);break}
+ case 'example':{
+  const sample=copy(demo);let i=1;
+  while(groups.some(g=>g.id===sample.id))sample.id='relay-'+i++;
+  Object.assign(d,{...sample,name:sample.id==='relay'?'Relay':sample.id,url:'https://'+sample.id+'.example.com/v1',edited:true,auto:true,autoName:true,results:new Map(),error:''});
+  render();$('url').focus();break}
+ case 'eye':{
+  d.revealed=!d.revealed;$('key').type=d.revealed?'text':'password';
+  node.innerHTML=icon(d.revealed?'hide':'eye');node.title=d.revealed?'隐藏密钥':'显示密钥';node.setAttribute('aria-label',node.title);break}
+ case 'advanced':toggleAdvanced();break;
+ case 'manual':editModel();break;
+ case 'edit':editModel((g||d).models.find(m=>m.id===node.dataset.model),g);break;
+ case 'only':d.only=!d.only;updateRows();break;
+ case 'clear':d.q='';$('search').value='';d.only=false;updateRows();break;
+ case 'fetch':discover();break;
+ case 'save':save(false);break;
+ case 'keepPassed':save(true,true);break;
+ case 'test':save(true);break;
+ case 'default':
+  currentDefault=node.dataset.ref;render();toast('已设为新会话默认模型');break;
+ case 'provider':editProvider(g,true);break;
+ case 'addFor':editProvider(g);break;
+ case 'toggle':
+  if(g.enabled&&groups.filter(x=>x.enabled).length===1){toast('至少需要保留一个启用的服务商');break}
+  if(g.enabled&&g.models.some(m=>g.id+'/'+m.id===currentDefault)){toast('请先为新会话选择其他服务商的默认模型');break}
+  g.enabled=!g.enabled;render();toast(g.enabled?'已启用':'已停用');break;
+ }
+});
+app.addEventListener('input',event=>{
+ const el=event.target,k=el.id,d=draft;
+ if(['url','key','id','name','headers'].includes(k)){
+  d[k]=k==='key'?el.value:el.value.trim();
+  if(k==='id')d.auto=false;
+  if(k==='name')d.autoName=false;
+  if(k!=='key')infer();
+  edited(k!=='name');return;
+ }
+ if(k==='search'){d.q=el.value;updateRows()}
+ if(k==='homeSearch'){filterHome=el.value;updateGroups()}
+});
+app.addEventListener('change',event=>{
+ const el=event.target,k=el.id,d=draft;
+ if(k==='mode'){
+   mode=el.value;
+   if(page==='setup'){
+    d.error='';d.results.clear();d.only=false;
+    render();
+   }
+   toast({ok:'已切换为正常连接',auth:'点击获取模型或测试，模拟密钥无效',list:'点击获取模型，模拟服务商不支持获取列表',part:'勾选 DeepSeek V3.2 并测试，模拟无访问权限'}[mode]);
+ }else if(k==='proto'){d.proto=el.value;infer();edited(true)}
+ else if(k==='def'){currentDefault=el.value;updateGroups();toast('新会话默认模型已更新')}
+ else if(k==='reason'){level=el.value;toast('默认思考等级已更新')}
+ else if(el.type==='checkbox'){
+   const items=k==='all'?matched().map(m=>m.id):[el.dataset.id];
+   for(const id of items){if(el.checked)d.chosen.add(id);else d.chosen.delete(id)}
+   d.edited=true;
+   const token=el.dataset.id;
+   updateRows();
+   if(token){const next=[...$('rows').querySelectorAll('input')].find(n=>n.dataset.id===token);
+    (next||$('selectedOnly')).focus({preventScroll:true})}
+ }
+});
+modal.addEventListener('click',ev=>{if(ev.target===modal){
+ const box=modal.getBoundingClientRect();
+ if(ev.clientX<box.left||ev.clientX>box.right||ev.clientY<box.top||ev.clientY>box.bottom)modal.close();
+}});
+document.addEventListener('keydown',ev=>{
+ if(ev.isComposing||modal.open||busy)return;
+ if(ev.key==='Enter'&&['key','url'].includes(ev.target.id)){ev.preventDefault();discover()}
+});
+reset(location.hash.slice(1));
+</script>
+</body>
+</html>

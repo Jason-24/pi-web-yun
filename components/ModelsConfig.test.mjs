@@ -47,9 +47,12 @@ test("the models.json draft is measured against the file as loaded and as saved"
 test("Save waits for a draft that differs from models.json", () => {
   // Before the file is read the draft is empty, and saving it would write a models.json without providers.
   const html = renderToStaticMarkup(h(I18nProvider, null, h(ModelsConfig, { embedded: true, onClose: () => {} })));
-  const save = html.match(/<button[^>]*config-button-primary[^>]*>/g);
+  const footer = html.match(/<footer class="config-footer">[\s\S]*?<\/footer>/)?.[0];
+  const save = footer?.match(/<button[^>]*config-button-primary[^>]*>/g);
   assert.equal(save?.length, 1);
   assert.match(save[0], / disabled=""/);
+  const quick = html.match(/<section class="model-connect"[\s\S]*?<\/section>/)?.[0];
+  assert.match(quick, /<button[^>]*disabled=""[^>]*config-button-primary|<button[^>]*config-button-primary[^>]*disabled=""/);
 });
 
 test("Save refuses sampling params pi would refuse before writing models.json (#2007)", async () => {
