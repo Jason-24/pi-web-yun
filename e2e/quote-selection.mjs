@@ -127,6 +127,8 @@ export async function checkQuoteFilePreview({ browser, base, project, sessionId 
         await composer.fill("");
         await panel.getByText("Rewrite the parser first.").click({ clickCount: 3 });
         await popover.waitFor();
+        // The tab strip can still be revealing the active file when the user selects text.
+        await panel.locator(".file-tab-list").dispatchEvent("scroll");
       }
       await popover.getByRole("button", { name: "Quote", exact: true }).click();
       await popover.waitFor({ state: "detached" });
@@ -135,6 +137,12 @@ export async function checkQuoteFilePreview({ browser, base, project, sessionId 
         "quote-plan.md:\n\n> Rewrite the parser first.\n\nWhy?", `Quote from a preview ${where}`);
       await page.locator(".chat-input-textarea").click();
       await page.locator(".chat-input-textarea").fill("");
+      if (where === "beside the chat") {
+        await panel.getByText("Rewrite the parser first.").click({ clickCount: 3 });
+        await popover.waitFor();
+        await panel.locator(".file-viewer-content").dispatchEvent("scroll");
+        await popover.waitFor({ state: "detached" });
+      }
     } finally {
       await context.close();
     }

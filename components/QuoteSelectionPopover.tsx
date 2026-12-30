@@ -229,9 +229,10 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, filePath, revealC
       if (!quoteSubmitting) closeQuotedSelection();
     };
     const onScroll = (event: Event) => {
-      if (quoteInputOpen) return;
-      if (event.target instanceof Node && quotePopoverRef.current?.contains(event.target)) return;
-      closeQuotedSelection();
+      if (quoteInputOpen || !(event.target instanceof Node)) return;
+      // Only dismiss when the scroller can move the selected text. A sibling
+      // such as the file tab strip may still be scrolling into place.
+      if (selectedRange()?.intersectsNode(event.target)) closeQuotedSelection();
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
