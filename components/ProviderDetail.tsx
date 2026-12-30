@@ -21,8 +21,8 @@ import { HeaderListEditor, SecretTextInput, Select, TextInput, inputStyle } from
 import { ConfigIcon } from "./ConfigIcon";
 import { API_OPTIONS, type ModelDiscoveryState, type ProviderEntry } from "./model-config-types";
 
-export function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, onEditingNameChange, onRename, onDelete, onAddModel, onAddModels, enabledModels }: {
-  name: string; editingName: string; fallbackLabel: string; provider: ProviderEntry;
+export function ProviderDetail({ name, editingName, fallbackLabel, provider, saving, onChange, onEditingNameChange, onRename, onDelete, onAddModel, onAddModels, enabledModels }: {
+  name: string; editingName: string; fallbackLabel: string; provider: ProviderEntry; saving: boolean;
   onChange: (p: ProviderEntry) => void; onEditingNameChange: (n: string) => void;
   onRename: (n: string) => void; onDelete: () => void;
   onAddModel: () => void;
@@ -124,14 +124,14 @@ export function ProviderDetail({ name, editingName, fallbackLabel, provider, onC
             <TextInput id={fieldId} value={editingName} onChange={onEditingNameChange} placeholder="provider-id" mono
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (event.key === "Enter" && canRename) onRename(editingName.trim());
+                if (event.key === "Enter" && canRename && !saving) onRename(editingName.trim());
                 if (event.key === "Escape" && editingName !== name) {
                   event.preventDefault();
                   onEditingNameChange(name);
                 }
               }} />
             {canRename && (
-              <ConfigButton size="small" onClick={() => onRename(editingName.trim())}>{t("i18n.rename")}</ConfigButton>
+              <ConfigButton size="small" disabled={saving} onClick={() => onRename(editingName.trim())}>{t("i18n.rename")}</ConfigButton>
             )}
           </div>
         </ConfigField>

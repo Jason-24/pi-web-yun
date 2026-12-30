@@ -44,14 +44,11 @@ test("the models.json draft is measured against the file as loaded and as saved"
   assert.match(source, /onDirtyChange\?\.\(dirty\)/);
 });
 
-test("edits save themselves once they differ from models.json", async () => {
+test("the models.json footer has no manual save before the file loads", () => {
   // No Save button: before the file is read the draft is empty, and saving it would write a models.json without providers.
   const html = renderToStaticMarkup(h(I18nProvider, null, h(ModelsConfig, { embedded: true, onClose: () => {} })));
   const footer = html.match(/<footer class="config-footer">[\s\S]*?<\/footer>/)?.[0] ?? "";
   assert.doesNotMatch(footer, /config-button-primary/);
-  const source = await readFile(new URL("./ModelsConfig.tsx", import.meta.url), "utf8");
-  assert.match(source, /if \(!dirty \|\| saving \|\| loadError \|\| providerNameDraft \|\| incomplete\) return;/);
-  assert.match(source, /failedDraftRef\.current === JSON\.stringify\(config\)/);
 });
 
 test("Save refuses sampling params pi would refuse before writing models.json (#2007)", async () => {

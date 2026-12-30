@@ -11,6 +11,9 @@ let failure = false;
 let authFailure = true;
 let emptyModels = false;
 const writes = [];
+const configs = [];
+const resyncs = [];
+let holdSave;
 await context.addInitScript(() => localStorage.setItem("pi-locale", "en"));
 await context.route("**/api/**", async (route) => {
   const path = new URL(route.request().url()).pathname;
@@ -22,11 +25,16 @@ await context.route("**/api/**", async (route) => {
     return route.fulfill({ json: { ok: true } });
   }
   if (path === "/api/models") return route.fulfill({ json: { modelList: emptyModels ? [] : [{ provider: "relay", id: "first", name: "First" }, { provider: "relay", id: "second", name: "Second" }], defaultModel: selected, savedDefaultThinkingLevel: thinking, models: {} } });
-  if (path === "/api/models-config" && route.request().method() === "PUT") return route.fulfill({json:{success:true}});
+  if (path === "/api/models-config" && route.request().method() === "PUT") {
+    configs.push(route.request().postDataJSON());
+    if (holdSave) await holdSave;
+    return route.fulfill({json:{success:true}});
+  }
   if (path === "/api/models-config") return route.fulfill({ json: { providers: { relay: { models: [{ id: "first" }, { id: "second" }] } } } });
   if (path === "/api/auth/providers") return authFailure
     ? route.fulfill({status:500,json:{error:"Provider read failure"}})
     : route.fulfill({json:{oauthProviders:[],apiKeyProviders:[{id:"deepseek",displayName:"DeepSeek",configured:true,modelCount:2}]}});
+  if (path === "/api/models/enabled" && route.request().method() === "PUT") resyncs.push(route.request().postDataJSON());
   if (path === "/api/models/enabled") return route.fulfill({ json: { allEnabled: true, patterns: null, stalePatterns: [], enabledTotal: 2, availableTotal: 2, scope: "global", editable: true, providers: [] } });
   if (path === "/api/sessions") return route.fulfill({ json: { sessions: [], runningSessionIds: [], awaitingInputSessionIds: [] } });
   if (path === "/api/sessions/ui-state") return route.fulfill({ json: { state: { version: 1, revision: 1, sessions: {}, projects: {} } } });
@@ -63,9 +71,25 @@ try {
  await footer.getByText(/^Saving/).waitFor();
  await footer.getByText(/^Saved/).waitFor();
  assert.equal(await footer.getByRole('button',{name:'Save',exact:true}).count(),0,'There is no Save button');
+ const pending = page.waitForRequest(r => r.url().endsWith('/api/models-config') && r.method() === 'PUT');
+ let release;
+ holdSave = new Promise(resolve => { release = resolve; });
  await baseUrl.fill('https://fixture.invalid/v2');
- await footer.getByText(/^Saving/).waitFor();
+ await pending;
+ const providerId = settings.getByLabel('Provider ID', { exact: true });
+ const rename = settings.getByRole('button', { name: 'Rename', exact: true });
+ await providerId.fill('relay-new');
+ assert.equal(await rename.isDisabled(), true);
+ await providerId.press('Enter');
+ await baseUrl.fill('https://fixture.invalid/v3');
+ release();
+ const synced = page.waitForResponse(r => r.url().endsWith('/api/models/enabled') && r.request().method() === 'PUT' && r.request().postDataJSON().renames?.length > 0);
+ await rename.click();
+ await synced;
  await footer.getByText(/^Saved/).waitFor();
+ assert.equal(configs[1].providers.relay.baseUrl, 'https://fixture.invalid/v2');
+ assert.equal(configs[2].providers['relay-new'].baseUrl, 'https://fixture.invalid/v3');
+ assert.deepEqual(resyncs.map(body => body.renames), [[], [], [{ from: 'relay', to: 'relay-new' }]]);
  await page.keyboard.press('Escape');
  await settings.getByText('No models are available. Configure a provider first, then try again.',{exact:true}).waitFor();
  await settings.locator('.model-defaults-empty').getByRole('button',{name:'Add provider',exact:true}).click();

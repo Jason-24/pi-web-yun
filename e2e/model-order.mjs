@@ -113,11 +113,13 @@ export async function checkModelOrder(page) {
     await settled();
     await zulu.click();
     const zuluRow = await zulu.elementHandle();
+    const saveResponse = page.waitForResponse((response) => response.url().endsWith("/api/models-config") && response.request().method() === "PUT");
+    const resyncResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/models/enabled"
+      && response.request().method() === "PUT" && response.request().postDataJSON().modelRenames?.length > 0);
     await field(/^ID \*$/).fill("z-renamed");
     // Editing the model keeps its sidebar row mounted.
     assert.equal(await zuluRow.evaluate((node) => node.isConnected), true);
-    const saveResponse = page.waitForResponse((response) => response.url().endsWith("/api/models-config") && response.request().method() === "PUT");
-    await saveResponse;
+    await Promise.all([saveResponse, resyncResponse]);
     await backToList();
     await settled();
     assert.ok(writes >= 1);

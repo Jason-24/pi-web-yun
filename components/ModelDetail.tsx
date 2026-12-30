@@ -116,10 +116,12 @@ export function ModelDetail({
   model,
   onChange,
   onDelete,
+  saving = false,
 }: ModelFieldsProps & {
   providerLabel: string;
   onOpenProvider: () => void;
   onDelete?: () => void;
+  saving?: boolean;
 }) {
   const [testState, setTestState] = useState<ModelTestState>({ phase: "idle" });
   const fieldId = useId();
@@ -184,7 +186,7 @@ export function ModelDetail({
             )}
              {testState.phase === "testing" ? t("i18n.checking") : testState.phase === "success" ? t("models.testPassed") : t("i18n.test")}
           </ConfigButton>
-          {onDelete && <ConfigButton variant="danger" size="small" onClick={onDelete}>{t("i18n.remove")}</ConfigButton>}
+          {onDelete && <ConfigButton variant="danger" size="small" disabled={saving} onClick={onDelete}>{t("i18n.remove")}</ConfigButton>}
         </ConfigDetailActions>
       </ConfigDetailHeader>
       {testSummary && (

@@ -94,19 +94,21 @@ try {
       const settings = page.getByRole("region", { name: "设置", exact: true });
       await button(settings, "模型").click();
       await button(settings, "studio").waitFor();
-      const add = async () => {
-        await button(settings, "添加服务商").first().click();
-        await button(page.getByRole("dialog", { name: "添加服务商" }), "更多设置").click();
-      };
+      const picker = page.locator(".provider-picker-custom");
+      const openPicker = () => button(settings, "添加服务商").first().click();
       assert.equal(discoveries.length, 0);
       const form = page.locator("dialog.provider-setup");
       const click = label => button(form, label).click();
-      await add();
-      await click("获取模型");
-      await form.getByRole("alert").waitFor();
+      await openPicker();
+      await button(picker, "获取模型").click();
+      await picker.getByRole("alert").waitFor();
+      await picker.getByLabel("Base URL", { exact: true }).fill("https://relay.example.com/v1");
+      await picker.getByLabel("API Key", { exact: true }).fill("layout-only-demo-key");
+      await button(picker, "更多设置").click();
+      await form.locator(".setup-advanced").waitFor();
+      assert.equal(await form.getByLabel("Base URL", { exact: true }).inputValue(), "https://relay.example.com/v1");
+      assert.equal(await form.getByLabel("API Key", { exact: true }).inputValue(), "layout-only-demo-key");
       assert.equal(discoveries.length, 0);
-      await form.getByLabel("Base URL", { exact: true }).fill("https://relay.example.com/v1");
-      await form.getByLabel("API Key", { exact: true }).fill("layout-only-demo-key");
       await click("获取模型");
       await form.getByLabel(catalog[0].id, { exact: true }).check();
       await form.getByLabel(catalog[1].id, { exact: true }).check();
@@ -153,7 +155,10 @@ try {
       await button(settings, "custom-relay-example-com").waitFor();
       assert.equal(await settings.locator("#settings-default-model").inputValue(), JSON.stringify([selected.provider, selected.modelId]));
       if (width === 1440) {
-        await add();
+        await openPicker();
+        await button(picker, "更多设置").click();
+        await click("获取模型");
+        await form.getByRole("alert").waitFor();
         await form.getByLabel("Base URL", { exact: true }).fill("https://manual.example.com/v1");
         await click("手动添加");
         const manual = form.locator(".setup-manual").first();
@@ -345,9 +350,10 @@ try {
         ...initial, catalog[2], { id: "manual-second", ...extra }, { id: "manual-third", maxTokens: 8192 },
       ]);
       assert.equal(probes.length, before);
-      await add();
-      await form.getByLabel("Base URL", { exact: true }).fill("https://api-localhost/v1");
-      await form.getByLabel("API Key", { exact: true }).press("Enter");
+      await openPicker();
+      assert.equal(await picker.getByLabel("API Key", { exact: true }).inputValue(), "");
+      await picker.getByLabel("Base URL", { exact: true }).fill("https://api-localhost/v1");
+      await picker.getByLabel("API Key", { exact: true }).press("Enter");
       await form.getByLabel(catalog[3].id, { exact: true }).check();
       await click("手动添加");
       await nextRow.getByLabel("Model ID", { exact: true }).fill("extra-a");

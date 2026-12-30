@@ -1,8 +1,7 @@
 import { closeSettings, openSettings } from "./settings.mjs";
 import assert from "node:assert/strict";
 
-// An API-key pane has a Save of its own, above the footer's for models.json. The routes are
-// fixtures: no credential is written, and no provider is asked.
+// API keys have a separate Save action. All requests use fixtures.
 export async function checkProviderKey(page) {
   let configured = false;
   let reads = 0;

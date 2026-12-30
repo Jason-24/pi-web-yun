@@ -15,8 +15,7 @@ interface AddProviderPickerProps {
   apiKeyProviders: ApiKeyProvider[];
   onSelectOAuth: (id: string) => void;
   onSelectApiKey: (id: string) => void;
-  /** With a connection, setup starts by fetching its models; without, on the full form. */
-  onAddCustom: (connection?: ProviderEntry) => void;
+  onAddCustom: (connection: ProviderEntry, fetchModels: boolean) => void;
   onClose: () => void;
 }
 
@@ -29,13 +28,13 @@ export function AddProviderPicker({
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
   const [invalid, setInvalid] = useState(false);
-  const fetchCustom = () => {
-    if (!validProviderAddress(url.trim())) {
+  const openCustom = (fetchModels: boolean) => {
+    if (fetchModels && !validProviderAddress(url.trim())) {
       setInvalid(true);
       document.getElementById(uid + "-url")?.focus();
       return;
     }
-    onAddCustom({ api: API_OPTIONS[0], baseUrl: url.trim(), apiKey: key.trim() || undefined });
+    onAddCustom({ api: API_OPTIONS[0], baseUrl: url.trim(), apiKey: key.trim() || undefined }, fetchModels);
     onClose();
   };
   const { t } = useI18n();
@@ -132,7 +131,7 @@ export function AddProviderPicker({
                 <div className="provider-picker-custom" style={{ gridColumn: "1 / -1" }} onKeyDown={(event) => {
                   if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    fetchCustom();
+                    openCustom(true);
                   }
                 }}>
                   <div className="provider-picker-custom-fields">
@@ -145,11 +144,11 @@ export function AddProviderPicker({
                       <label htmlFor={uid + "-key"}>API Key</label>
                       <SecretTextInput id={uid + "-key"} value={key} placeholder="sk-••••••••" mono onChange={setKey} />
                     </div>
-                    <ConfigButton variant="primary" onClick={fetchCustom}>{t("setup.fetch")}</ConfigButton>
+                    <ConfigButton variant="primary" onClick={() => openCustom(true)}>{t("setup.fetch")}</ConfigButton>
                   </div>
                   <div className="provider-picker-custom-actions">
                     {invalid ? <p role="alert" className="setup-error">{t("setup.invalidUrl")}</p> : <span />}
-                    <ConfigButton size="small" variant="ghost" onClick={() => { onAddCustom(); onClose(); }}>{t("setup.more")}</ConfigButton>
+                    <ConfigButton size="small" variant="ghost" onClick={() => openCustom(false)}>{t("setup.more")}</ConfigButton>
                   </div>
                 </div>
               )}

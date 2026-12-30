@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useId, useState, useEffect, useCallback, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useContext, useId, useState, useEffect, useEffectEvent, useCallback, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { useI18n } from "@/hooks/useI18n";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
@@ -268,18 +268,21 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const { t } = useI18n();
   const navigation = useContext(ConfigDetailNavigationContext);
   const { openDetail, closeDetail } = useConfigDetailNavigation();
-  // `enabledModels` lives in pi's settings, not models.json, so these switches
-  // apply immediately instead of waiting for this panel's Save button.
+  // `enabledModels` lives in pi's settings, so its switches apply immediately.
   const enabledModels = useEnabledModels(cwd);
   const [config, setConfig] = useState<ModelsJson>({ providers: {} });
-  /** models.json as last loaded or saved; the draft is dirty once it differs. */
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  // A failure belongs only to the submitted draft. A later edit can have
+  // identical content, including after discarding and re-entering a value.
+  const [failure, setFailure] = useState<{ draft: ModelsJson; message: string; retryable: boolean } | null>(null);
+  const saveError = failure?.draft === config ? failure : null;
   // Set when models.json could not be read. Saving stays disabled: the draft
   // would not contain the file's providers, and a save replaces the whole file.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savedOk, setSavedOk] = useState(false);
+  /** models.json as last loaded or saved; the draft is dirty once it differs. */
   const [savedConfigJson, setSavedConfigJson] = useState<string | null>(null);
   const [defaultModelRevision, setDefaultModelRevision] = useState(0);
   const [setup, setSetup] = useState<SetupStart | null>(null);
@@ -346,10 +349,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   /** Receives the focus a removed Select button cannot keep, so Escape still reaches the panel. */
   const selectAllModelsRef = useRef<HTMLButtonElement | null>(null);
   const selectingProviderRef = useRef<string | null>(null);
-  /**
-   * The provider name field while it differs from the provider's id. Save
-   * applies it like every other visible edit; Rename applies it right away.
-   */
+  /** A provider id stays local to its field until Rename is applied. */
   const [providerNameDraft, setProviderNameDraft] = useState<{ provider: string; name: string } | null>(null);
 
   const refreshAuthProviders = useCallback(() => {
@@ -458,9 +458,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       try {
         setConfig(withContextWindowOverride(config, providerId, modelId, value));
         setSavedOk(false);
-        setSaveError(null);
+        setEditError(null);
       } catch (error) {
-        setSaveError(errorMessage(error));
+        setEditError(errorMessage(error));
       }
     },
   });
@@ -491,8 +491,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   }, []);
 
   const renameProvider = useCallback((oldName: string, newName: string) => {
-    if (applyProviderRename(config, oldName, newName)) setSaveError(null);
-    else setSaveError(t("models.providerIdTaken", { name: newName }));
+    if (applyProviderRename(config, oldName, newName)) setEditError(null);
+    else setEditError(t("models.providerIdTaken", { name: newName }));
   }, [applyProviderRename, config, t]);
 
   const deleteProvider = useCallback((name: string) => {
@@ -502,6 +502,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       slots: savedModelIdsRef.current,
     }, name);
     const remaining = Object.keys(next.providers ?? {});
+    setEditError(null);
     setProviderNameDraft((prev) => prev?.provider === name ? null : prev);
     setConfig(next);
     setSelection(remaining.length > 0 ? { type: "provider", name: remaining[0] } : null);
@@ -562,7 +563,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (!change) return;
     setConfig(change.config);
     setSavedOk(false);
-    setSaveError(null);
+    setEditError(null);
     setSelection((current) => current?.type === "model" && current.providerName === change.providerName
       ? { ...current, index: change.order.indexOf(current.index) }
       : current);
@@ -686,45 +687,29 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     setModelSelection({ providerName, indices: new Set() });
     selectionAnchorRef.current = null;
     setSavedOk(false);
-    setSaveError(null);
+    setEditError(null);
     // The Delete button may have just disabled itself; keep focus inside the panel for Escape.
     selectAllModelsRef.current?.focus({ preventScroll: true });
   }, [config, loadError, modelSelection, saving]);
 
-  /** A draft that failed to save: autosave waits for the next edit instead of retrying it. */
-  const failedDraftRef = useRef<string | null>(null);
-  /** Every edit saves itself; `quiet` keeps a failed autosave from moving the view. */
-  const handleSave = useCallback(async (quiet = false) => {
-    if (loadError) return;
+  // Read the latest controllers without restarting the debounce on unrelated renders.
+  const saveDraft = useEffectEvent(async () => {
     setSaving(true);
-    setSaveError(null);
+    setFailure(null);
     setSavedOk(false);
-    // A provider name typed but not applied with Rename is still a visible
-    // edit: move the provider before writing, like every other field.
-    let draft = config;
-    const pendingName = providerNameDraft?.name.trim();
-    if (providerNameDraft && pendingName && config.providers?.[providerNameDraft.provider]) {
-      const renamed = applyProviderRename(config, providerNameDraft.provider, pendingName);
-      if (!renamed) {
-        setSaveError(t("models.providerIdTaken", { name: pendingName }));
-        setSaving(false);
-        return;
-      }
-      draft = renamed;
-    }
+    const draft = config;
     const draftSnapshot = JSON.stringify(draft);
+    // Scope updates must use the same names and model slots as this PUT.
+    const renames = [...renamesRef.current].map(([from, to]) => ({ from, to }));
+    const modelRenames = collectModelRenames(draft, savedModelIdsRef.current, renamesRef.current);
     try {
       await writeModelsConfig(draft);
-      failedDraftRef.current = null;
       setSavedOk(true);
       setSavedConfigJson(draftSnapshot);
       setDefaultModelRevision((value) => value + 1);
-      setTimeout(() => setSavedOk(false), 2000);
       // models.json just changed under the switches: providers may have been
       // renamed, models added, deleted or renamed. Re-verify the stored
       // patterns against the new catalog and re-read.
-      const renames = [...renamesRef.current].map(([from, to]) => ({ from, to }));
-      const modelRenames = collectModelRenames(draft, savedModelIdsRef.current, renamesRef.current);
       savedProvidersRef.current = new Set(Object.keys(draft.providers ?? {}));
       savedModelIdsRef.current = savedModelIds(draft);
       renamesRef.current.clear();
@@ -734,27 +719,29 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       const nextSavedNames = savedProviderNames(draft);
       void refreshAuthProviders().then((refreshed) => { if (refreshed) setSavedNames(nextSavedNames); });
     } catch (e) {
-      failedDraftRef.current = JSON.stringify(config);
+      const fail = (message: string, retryable = false) => setFailure({ draft, message, retryable });
       if (e instanceof ProviderEntryError) {
-        setSaveError(t(PROVIDER_ENTRY_MESSAGES[e.problem], { provider: e.provider }));
-        if (quiet) return;
-        setFilter("");
-        // pi would not load the entry: show it, to be filled in or deleted.
-        setSelection({ type: "provider", name: e.provider });
-        openDetail();
-      } else if (e instanceof ContextWindowError) setSaveError(t("models.contextInvalid", { model: e.model }));
+        fail(t(PROVIDER_ENTRY_MESSAGES[e.problem], { provider: e.provider }));
+      } else if (e instanceof ContextWindowError) fail(t("models.contextInvalid", { model: e.model }));
       else if (e instanceof SamplingParamsError) {
-        setSaveError(t(e.field === "samplingParams" ? "models.samplingParamsInvalid" : "models.samplingByLevelInvalid", { model: e.model }));
-      } else setSaveError(e instanceof ImageMaxBytesError ? t("models.imageMaxBytesInvalid", { model: e.model }) : errorMessage(e));
+        fail(t(e.field === "samplingParams" ? "models.samplingParamsInvalid" : "models.samplingByLevelInvalid", { model: e.model }));
+      } else if (e instanceof ImageMaxBytesError) fail(t("models.imageMaxBytesInvalid", { model: e.model }));
+      else fail(errorMessage(e), true);
     } finally {
       setSaving(false);
     }
-  }, [applyProviderRename, config, enabledModels, loadError, openDetail, providerNameDraft, refreshAuthProviders, t]);
+  });
 
   const savedConfig = useMemo(() => savedConfigJson === null ? null : JSON.parse(savedConfigJson) as ModelsJson, [savedConfigJson]);
-  const dirty = savedConfig !== null && (!sameModelsConfigDraft(config, savedConfig)
-    || Boolean(providerNameDraft && providerNameDraft.name.trim() !== providerNameDraft.provider));
+  const pendingRename = Boolean(providerNameDraft && providerNameDraft.name.trim() !== providerNameDraft.provider);
+  const dirty = savedConfig !== null && (!sameModelsConfigDraft(config, savedConfig) || pendingRename);
   const showSaved = savedOk && !dirty;
+
+  useEffect(() => {
+    if (!savedOk) return;
+    const timer = setTimeout(() => setSavedOk(false), 2000);
+    return () => clearTimeout(timer);
+  }, [savedOk, savedConfigJson]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -763,12 +750,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   // Save shortly after the last edit. A pending provider id waits for Rename,
   // and a model without an id waits until one is typed.
   const incomplete = Object.values(config.providers ?? {}).some((entry) => entry.models?.some((model) => !model.id.trim()));
+  const readyToSave = dirty && !saving && !loadError && !pendingRename && !incomplete && !saveError;
   useEffect(() => {
-    if (!dirty || saving || loadError || providerNameDraft || incomplete) return;
-    if (failedDraftRef.current === JSON.stringify(config)) return;
-    const timer = setTimeout(() => void handleSave(true), 700);
+    if (!readyToSave) return;
+    const timer = setTimeout(() => void saveDraft(), 700);
     return () => clearTimeout(timer);
-  }, [config, dirty, handleSave, incomplete, loadError, providerNameDraft, saving]);
+  }, [config, readyToSave]);
   useEffect(() => () => {
     onDirtyChange?.(false);
   }, [onDirtyChange]);
@@ -783,7 +770,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       savedModelIdsRef.current = savedModelIds(normalized);
       renamesRef.current.clear();
       setProviderNameDraft(null);
-      setSaveError(null);
+      setEditError(null);
+      setFailure(null);
       setSavedOk(false);
       setModelSelection(null);
       selectionAnchorRef.current = null;
@@ -915,7 +903,11 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
           fallbackLabel={customProviderLabel(selection.name, {})}
           provider={provider}
           onChange={(p) => updateProvider(selection.name, p)}
-          onEditingNameChange={(n) => setProviderNameDraft(n === selection.name ? null : { provider: selection.name, name: n })}
+          saving={saving}
+          onEditingNameChange={(n) => {
+            setEditError(null);
+            setProviderNameDraft(n === selection.name ? null : { provider: selection.name, name: n });
+          }}
           onRename={(n) => renameProvider(selection.name, n)}
           onDelete={() => deleteProvider(selection.name)}
           onAddModel={() => addModel(selection.name)}
@@ -935,6 +927,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         onOpenProvider={() => setSelection({ type: "provider", name: selection.providerName })}
         provider={provider}
         model={model}
+        saving={saving}
         onChange={(m) => updateModel(selection.providerName, selection.index, m)}
         onDelete={() => removeModel(selection.providerName, selection.index)}
       />
@@ -1254,14 +1247,16 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         </ConfigSplitView>
 
         {/* Footer */}
-        {(!embedded || !navigation || navigation.detailOpen || dirty || showSaved || saving || saveError || loadError) && (
-          <ConfigFooter status={(loadError || saveError) ? (
+        {(!embedded || !navigation || navigation.detailOpen || dirty || showSaved || saving || saveError || editError || loadError) && (
+          <ConfigFooter status={(loadError || editError || saveError) ? (
             <span style={{ color: "var(--danger)" }}>
-              {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
+              {loadError ? t("models.configUnreadable", { error: loadError }) : editError ?? saveError?.message}
             </span>
-          ) : <span role="status">{t(saving || (dirty && !incomplete && !providerNameDraft) ? "i18n.saving" : dirty ? "config.unsavedChanges" : showSaved ? "i18n.saved" : "models.defaultInstant")} · {t("models.applyHelp")}</span>}>
-            {/* A draft that cannot be saved is the only one left to throw away. */}
-            {dirty && saveError && savedConfigJson !== null && (
+          ) : <span role="status">{t(saving || readyToSave ? "i18n.saving" : dirty ? "config.unsavedChanges" : showSaved ? "i18n.saved" : "models.defaultInstant")} · {t("models.applyHelp")}</span>}>
+            {saveError?.retryable && !pendingRename && (
+              <ConfigButton onClick={() => setFailure(null)} disabled={saving}>{t("overview.retry")}</ConfigButton>
+            )}
+            {dirty && (saveError || editError || pendingRename || incomplete) && (
               <ConfigButton onClick={discardChanges} disabled={saving}>{t("models.discardChanges")}</ConfigButton>
             )}
             {!embedded && <ConfigButton onClick={onClose}>{t("i18n.close")}</ConfigButton>}
@@ -1292,7 +1287,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         apiKeyProviders={apiKeyProviders}
         onSelectOAuth={(id) => { setSelection({ type: "oauth", providerId: id }); openDetail(); }}
         onSelectApiKey={(id) => { setSelection({ type: "apikey", providerId: id }); openDetail(); }}
-        onAddCustom={(connection) => setSetup(connection ? { kind: "new", provider: connection, fetch: true } : { kind: "new" })}
+        onAddCustom={(provider, fetch) => setSetup({ kind: "new", provider, fetch })}
         onClose={() => setPickerOpen(false)}
       />
     )}

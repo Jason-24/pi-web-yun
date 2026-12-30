@@ -69,9 +69,16 @@ export async function checkModelContext(page) {
     await settings.getByText("Fixture save unavailable", { exact: true }).waitFor();
     assert.equal(await input.inputValue(), "600000", "A failed save preserves the editable draft");
     assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 500000);
+    await settings.getByRole("button", { name: "Discard changes", exact: true }).click();
+    assert.equal(await input.inputValue(), "500000");
+    await save("600000");
+    await settings.getByText("Fixture save unavailable", { exact: true }).waitFor();
+    assert.equal(writes, 3, "Re-entering the same value after discard starts a fresh save");
     rejectSave = false;
-    await save("650000");
-    assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 650000);
+    const retry = page.waitForResponse((reply) => reply.url().endsWith("/api/models-config") && reply.request().method() === "PUT");
+    await settings.locator(".config-footer").getByRole("button", { name: "Retry", exact: true }).click();
+    await retry;
+    assert.equal(saved.providers["openai-codex"].modelOverrides["gpt-6-astra"].contextWindow, 600000);
 
     const bounds = await input.boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width,

@@ -21,7 +21,7 @@ import {
 } from "./model-setup";
 
 export type SetupStart =
-  | { kind: "new"; provider?: ProviderEntry; fetch?: boolean }
+  | { kind: "new"; provider: ProviderEntry; fetch: boolean }
   | { kind: "existing"; id: string; provider: ProviderEntry; fetch: boolean };
 
 export function DefaultStar({ active }: { active: boolean }) {
@@ -283,12 +283,13 @@ export function CustomProviderSetup({ start, taken, blocked, enabledModels, onSa
   const uid = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef<AbortController | null>(null);
+  const pendingFetch = useRef(start.fetch);
   const existing = start.kind === "existing";
   const title = existing ? t("models.addModel") + " · " + start.id : t("i18n.addProvider");
-  const [provider, setProvider] = useState<ProviderEntry>(start.provider ?? { api: API_OPTIONS[0] });
+  const [provider, setProvider] = useState<ProviderEntry>(start.provider);
   const existingIds = useMemo(() => new Set(provider.models?.map(m => m.id)), [provider]);
   const [idOverride, setIdOverride] = useState<string>();
-  const [details, setDetails] = useState(false);
+  const [details, setDetails] = useState(!existing && !start.fetch);
   const [showConnection, setShowConnection] = useState(!start.fetch);
   const [fetched, setFetched] = useState<ModelEntry[] | null>(null);
   const [edited, setEdited] = useState(new Map<string, ModelEntry>());
@@ -354,6 +355,7 @@ export function CustomProviderSetup({ start, taken, blocked, enabledModels, onSa
   useBackToClose(true, dismiss);
 
   function changeConnection(next: ProviderEntry) {
+    pendingFetch.current = false;
     setDirty(true);
     setProvider(next);
     setError("");
@@ -383,14 +385,17 @@ export function CustomProviderSetup({ start, taken, blocked, enabledModels, onSa
     return true;
   }
 
-  // Only an explicit Fetch click requests discovery. Cancel the scheduled
-  // call on unmount, including React's development-only remount.
+  // A fetch requested while models.json is loading or saving waits for it
+  // to finish. Later changes to the write state must not repeat discovery.
   const loadOnOpen = useEffectEvent(() => { void discover(); });
   useEffect(() => {
-    if (!start.fetch) return;
-    const timer = window.setTimeout(loadOnOpen, 0);
+    if (!pendingFetch.current || blocked) return;
+    const timer = window.setTimeout(() => {
+      pendingFetch.current = false;
+      loadOnOpen();
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [start]);
+  }, [blocked]);
 
   async function discover() {
     if (busy || blocked || !validConnection()) return;
