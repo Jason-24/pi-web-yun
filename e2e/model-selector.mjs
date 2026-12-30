@@ -15,6 +15,11 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
   const combined = page.locator(".composer-model-trigger");
   const trigger = page.locator(".composer-model-card .model-selector > button");
   const filter = page.getByRole("textbox", { name: "Filter models…", exact: true });
+  const openPicker = async () => {
+    await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
+    await combined.filter({ hasText: "Model 0" }).click();
+    await trigger.filter({ hasText: "Model 0" }).click();
+  };
   // A simulated keyboard: the visual viewport shrinks (and may pan) while the
   // layout viewport, and with it fixed coordinates, keeps its full height.
   const setViewport = (next, notify = true) => page.evaluate(({ next, notify }) => {
@@ -38,10 +43,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
   };
 
   try {
-    await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
-    await combined.filter({ hasText: "Model 0" }).waitFor();
-    await combined.click();
-    await trigger.click();
+    await openPicker();
     await filter.click();
     await filter.fill("Model 1");
     await filter.evaluate((input) => { window.__modelFilter = input; });
@@ -78,11 +80,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
       if (all) allRequests.push(route.request().url());
       route.fulfill({ json: all ? body([...models.slice(0, 2), { provider: "other", id: "x-1", name: "Other X" }]) : body(models.slice(0, 2), true) });
     });
-    await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
-    await combined.filter({ hasText: "Model 0" }).waitFor();
-    await combined.click();
-    await trigger.filter({ hasText: "Model 0" }).waitFor();
-    await trigger.click();
+    await openPicker();
     const scopeButton = (name) => page.getByRole("listbox").getByRole("button", { name, exact: true });
     const other = page.getByRole("option", { name: "Other X" });
     assert.equal(await scopeButton("scoped").getAttribute("aria-pressed"), "true");

@@ -338,6 +338,25 @@ try {
   await firstPage.arrayBuffer();
   browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined });
   const suite = createCheckRunner({ browser, base, artifacts });
+  const isOlderHistory = url => url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
+  const olderHistory = message => isOlderHistory(new URL(message.url()));
+
+  // Both scroll anchoring and branch cancellation need the same request in flight.
+  async function holdOlderHistory(page) {
+    const { promise, resolve } = Promise.withResolvers();
+    await page.route(isOlderHistory, async route => {
+      await promise;
+      await route.continue().catch(() => {});
+    });
+    return {
+      release: resolve,
+      async dispose() {
+        resolve();
+        await page.unroute(isOlderHistory);
+      },
+    };
+  }
+
   async function checkHistory(page, artifacts) {
     const viewport = page.viewportSize();
     const olderResponses = [];
@@ -345,8 +364,7 @@ try {
     const waitForMessage = text => page.locator(".transcript-rows")
       .getByText(text, { exact: true }).waitFor({ state: "attached" });
     page.on("response", (response) => {
-      const url = new URL(response.url());
-      if (url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before")) olderResponses.push(response);
+      if (olderHistory(response)) olderResponses.push(response);
     });
     const [stateReady] = await Promise.all([
       page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${LONG}/state`),
@@ -422,10 +440,7 @@ try {
       // Read in the same synchronous step as the scroll: a response that lands
       // before the next evaluate would otherwise have moved the top row already.
       const [response, before] = await Promise.all([
-        page.waitForResponse((response) => {
-          const url = new URL(response.url());
-          return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
-        }),
+        page.waitForResponse(olderHistory),
         sentinel.evaluate((element) => {
           element.scrollIntoView({ block: "start", behavior: "instant" });
           const container = document.querySelector(".transcript-rows").closest(".scrollbar-subtle");
@@ -463,20 +478,11 @@ try {
     // sampled check above never scrolls during the request, so it passes
     // without re-capturing the distance.
     {
-      let releaseHistory;
-      const historyGate = new Promise((resolve) => { releaseHistory = resolve; });
-      const contextRoute = `**/api/sessions/${LONG}/context?*`;
-      await page.route(contextRoute, async (route) => {
-        if (new URL(route.request().url()).searchParams.has("before")) await historyGate;
-        await route.continue().catch(() => {});
-      });
+      const history = await holdOlderHistory(page);
       try {
         const responsesBefore = olderResponses.length;
         await Promise.all([
-          page.waitForRequest((request) => {
-            const url = new URL(request.url());
-            return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
-          }),
+          page.waitForRequest(olderHistory),
           sentinel.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" })),
         ]);
         // Resolve on the scroll event itself: the re-capture runs in the same
@@ -500,11 +506,8 @@ try {
           container.scrollTop += 600;
         }));
         assert.ok(anchor.entryId, "A row must sit at the viewport top while the page is in flight");
-        const responsePromise = page.waitForResponse((response) => {
-          const url = new URL(response.url());
-          return url.pathname === `/api/sessions/${LONG}/context` && url.searchParams.has("before");
-        });
-        releaseHistory();
+        const responsePromise = page.waitForResponse(olderHistory);
+        history.release();
         const response = await responsePromise;
         const older = (await response.json()).context;
         const firstMessage = older.messages.find((message) => message.role === "user")?.content;
@@ -522,8 +525,7 @@ try {
         assert.equal(olderResponses.length, responsesBefore + 1,
           "The delayed page must not fetch the next one without a scroll");
       } finally {
-        releaseHistory();
-        await page.unroute(contextRoute);
+        await history.dispose();
       }
     }
     assert.deepEqual(await latestUser.evaluate((element) => ({
@@ -841,13 +843,7 @@ try {
       assert.ok(Math.abs(await readingOffset(answerHeading) - answerOffset) < 5, "Collapsing process details on remount must not displace the answer");
 
       // Hold pagination until a different branch has loaded, exercising effect cancellation.
-      let releaseHistory;
-      const historyGate = new Promise((resolve) => { releaseHistory = resolve; });
-      const contextRoute = `**/api/sessions/${LONG}/context?*`;
-      await page.route(contextRoute, async (route) => {
-        if (new URL(route.request().url()).searchParams.has("before")) await historyGate;
-        await route.continue().catch(() => {});
-      });
+      const history = await holdOlderHistory(page);
       // Context loading is real; avoid starting an agent just to persist the test branch.
       const agentRoute = `**/api/agent/${LONG}`;
       await page.route(agentRoute, (route) => route.fulfill({ json: {} }));
@@ -856,7 +852,7 @@ try {
         // it, as its expiry or eviction would, so the remount pages history again.
         await page.evaluate((id) => globalThis.__piSessionViewCache?.delete(id), LONG);
         await Promise.all([
-          page.waitForRequest((request) => request.url().includes(`/api/sessions/${LONG}/context?`) && new URL(request.url()).searchParams.has("before")),
+          page.waitForRequest(olderHistory),
           clickSessionRow(text(0)),
         ]);
         const [sources] = await Promise.all([
@@ -869,8 +865,7 @@ try {
         await page.locator("[data-entry-id='alternate']:not([data-message-role])").waitFor({ state: "visible" });
         await page.screenshot({ path: join(artifacts, "scroll-restore-branch.png") });
       } finally {
-        releaseHistory();
-        await page.unroute(contextRoute);
+        await history.dispose();
         await page.unroute(agentRoute);
       }
       console.log("PASS: session reading offsets, collapsed process details, and cancelled branch restoration");

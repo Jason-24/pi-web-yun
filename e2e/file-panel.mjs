@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { showRightPanel, showSidebarFiles } from "./sidebar.mjs";
+import { openSidebarFile, showRightPanel } from "./sidebar.mjs";
 
 // Loaded by the page by a relative URL, as a page opened from disk loads it.
 export const filePanelStylesheet = "body { background-color: rgb(1, 2, 3); }";
@@ -45,12 +45,7 @@ document.documentElement.dataset.largeStorage = JSON.stringify({
 </script><body><p>Large HTML preview ready</p><!--${"x".repeat(300 * 1024)}--></body></html>`;
 
 export async function checkFilePanel(page, filePath) {
-  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-  if (await showSidebar.isVisible()) await showSidebar.click();
-  await showSidebarFiles(page);
-  // The DOM title normalizes Windows paths to forward slashes
-  // (lib/file-paths.ts normalizeFilePathSlashes), so match in that form.
-  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+  await openSidebarFile(page, filePath);
   const panel = page.locator("#file-panel");
   const iframe = panel.locator("iframe:visible");
   await iframe.waitFor();
@@ -129,22 +124,22 @@ export async function checkFilePanel(page, filePath) {
   console.log(`PASS: file panel width and preview state at ${page.viewportSize().width}px`);
 }
 
+async function htmlPreviewFrame(panel) {
+  const iframe = panel.locator('iframe[src*="/api/html-preview/"]:visible');
+  return (await iframe.elementHandle()).contentFrame();
+}
+
 export async function checkLargeHtmlStorage(page, filePath) {
-  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-  if (await showSidebar.isVisible()) await showSidebar.click();
-  await showSidebarFiles(page);
   const [served] = await Promise.all([
     page.waitForResponse((response) => {
       const url = new URL(response.url());
       return url.pathname.startsWith("/api/html-preview/") && url.pathname.endsWith("/large-storage.html");
     }),
-    page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click(),
+    openSidebarFile(page, filePath),
   ]);
   assert.equal(served.status(), 200);
   const panel = page.locator("#file-panel");
-  const iframe = panel.locator('iframe[src*="/api/html-preview/"]:visible');
-  await iframe.waitFor();
-  const frame = await (await iframe.elementHandle()).contentFrame();
+  const frame = await htmlPreviewFrame(panel);
   await frame.getByText("Large HTML preview ready", { exact: true }).waitFor();
   assert.deepEqual(JSON.parse(await frame.locator("html").getAttribute("data-large-storage")), {
     value: "ready", session: "separate", mode: "CSS1Compat",
@@ -186,14 +181,9 @@ export const elementPickOtherFixture = `<!doctype html>
 `;
 
 export async function checkElementPick(page, filePath) {
-  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
-  if (await showSidebar.isVisible()) await showSidebar.click();
-  await showSidebarFiles(page);
-  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+  await openSidebarFile(page, filePath);
   const panel = page.locator("#file-panel");
-  const iframe = panel.locator('iframe[src*="/api/html-preview/"]:visible');
-  await iframe.waitFor();
-  const frame = await (await iframe.elementHandle()).contentFrame();
+  const frame = await htmlPreviewFrame(panel);
   await frame.locator("#first").waitFor();
   assert.equal(await frame.evaluate(() => window.sawLineAttributes), 0, "the page's scripts never see the line attributes");
   assert.equal(await frame.evaluate(() => document.querySelectorAll("[data-pi-l]").length), 0);

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { inContext } from "./check-runner.mjs";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { showSidebarFiles } from "./sidebar.mjs";
+import { openSidebarFile } from "./sidebar.mjs";
 
 export async function checkQuoteSelection({ browser, base, artifacts, session }) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
@@ -77,11 +77,8 @@ export async function checkQuoteSelection({ browser, base, artifacts, session })
 }
 
 export async function openPreview(page, filePath) {
-  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
   await page.locator(".chat-input-textarea").waitFor();
-  if (await showSidebar.isVisible()) await showSidebar.click();
-  await showSidebarFiles(page);
-  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+  await openSidebarFile(page, filePath);
   await page.locator("#file-panel .markdown-file-preview").waitFor();
 }
 

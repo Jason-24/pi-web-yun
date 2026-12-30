@@ -61,7 +61,6 @@ export async function checkBackButton({ browser, base, artifacts, a, b }) {
     assert.equal(await drawer.count(), 1, "the drawer stays under its sheet");
     await back(1);
     await drawer.waitFor({ state: "detached" });
-    assert.equal(await drawer.count(), 0, "the next Back closes the drawer");
 
     // Settings' own levels, then Settings, then the drawer it opened over.
     await openDrawer();
@@ -84,7 +83,6 @@ export async function checkBackButton({ browser, base, artifacts, a, b }) {
     if (await drawer.count() === 1) {
       await back(1);
       await drawer.waitFor({ state: "detached" });
-      assert.equal(await drawer.count(), 0, "Back reaches the drawer after Settings");
     }
 
     await depth(0);
@@ -105,7 +103,6 @@ export async function checkBackButton({ browser, base, artifacts, a, b }) {
     await viewer.waitFor();
     await back(1);
     await viewer.waitFor({ state: "detached" });
-    assert.equal(await viewer.count(), 0, "Back closes the diagram viewer");
     expectSession(b.id);
 
     await page.goBack();

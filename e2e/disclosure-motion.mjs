@@ -97,7 +97,6 @@ try {
     assert.equal(await disclosure.getAttribute("inert"), "");
     await disclosure.waitFor({ state: "hidden" });
     await disclosure.locator(".ui-disclosure-body").waitFor({ state: "detached" });
-    assert.equal(await disclosure.locator(".ui-disclosure-body").count(), 0);
     await toggle.click();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await disclosure.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
@@ -117,7 +116,6 @@ try {
     assert.equal(await customBody.getAttribute("inert"), "");
     await customBody.waitFor({ state: "hidden" });
     await detailsToggle.waitFor({ state: "detached" });
-    assert.equal(await detailsToggle.count(), 0, "custom footer unmounts after closing");
     await customToggle.click();
     await detailsToggle.waitFor();
     assert.equal(await detailsToggle.getAttribute("aria-expanded"), "true", "nested detail choice survives a fold");
@@ -127,21 +125,23 @@ try {
     await toolToggle.scrollIntoViewIfNeeded();
     const card = toolToggle.locator("../..");
     const toolBodies = card.locator(":scope > .ui-disclosure");
-    assert.equal(await card.locator("img").count(), 1, "result image remains visible while folded");
+    const resultImage = card.locator("img");
+    assert.equal(await resultImage.count(), 0, "a folded tool card omits its result image");
     await toolToggle.click();
     await card.getByText("Retain tool output while closing.", { exact: false }).waitFor();
+    await resultImage.waitFor({ state: "visible" });
+    assert.equal(await toolBodies.count(), 2, "arguments and output have separate disclosures");
     await toolBodies.evaluateAll(elements => Promise.all(elements.flatMap(el => el.getAnimations()).map(a => a.finished.catch(() => {}))));
     const closing = await toolToggle.evaluate(el => {
       el.click();
       return el.parentElement.parentElement.textContent;
     });
     assert.ok(closing.includes("Retain tool output"), "closing retains the actual result");
-    await toolBodies.first().waitFor({ state: "hidden" });
-    await toolBodies.last().waitFor({ state: "hidden" });
-    await toolBodies.first().locator(".ui-disclosure-body").waitFor({ state: "detached" });
-    await toolBodies.last().locator(".ui-disclosure-body").waitFor({ state: "detached" });
-    assert.equal(await card.locator("img").count(), 1, "closing never hides result images");
-    assert.equal(await toolBodies.locator(".ui-disclosure-body").count(), 0, "closed tool bodies are released");
+    for (const body of [toolBodies.first(), toolBodies.last()]) {
+      await body.waitFor({ state: "hidden" });
+      await body.locator(".ui-disclosure-body").waitFor({ state: "detached" });
+    }
+    await resultImage.waitFor({ state: "detached" });
     if (width === 1440) {
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await showSidebarFiles(page);

@@ -23,6 +23,14 @@ export async function showRightPanel(page) {
   await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished.catch(() => {}))));
 }
 
+export async function openSidebarFile(page, filePath) {
+  const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
+  if (await showSidebar.isVisible()) await showSidebar.click();
+  await showSidebarFiles(page);
+  // File titles normalize Windows separators to forward slashes.
+  await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+}
+
 export async function showSidebarFiles(page) {
   if (page.viewportSize().width >= 1200) {
     await showRightPanel(page);
