@@ -1279,9 +1279,10 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         onClose={() => setProviderMenu(null)} items={[
           { type: "item", id: "settings", label: t("common.settings"), icon: <ConfigIcon icon="config" />,
             onSelect: () => { exitModelSelection(); setSelection({ type: "provider", name }); openDetail(); } },
-          { type: "item", id: "sort", label: t("models.sortByName"), disabled: busy || count < 2,
+          // A filtered list hides part of the order, so sorting and selection wait for the full list.
+          { type: "item", id: "sort", label: t("models.sortByName"), disabled: busy || count < 2 || Boolean(query),
             onSelect: () => sortModels(name) },
-          { type: "item", id: "select", label: t("models.select"), disabled: busy || count === 0,
+          { type: "item", id: "select", label: t("models.select"), disabled: busy || count === 0 || Boolean(query),
             onSelect: () => startModelSelection(name) },
         ]} />;
     })()}
