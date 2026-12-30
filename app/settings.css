@@ -54,23 +54,6 @@
 }
 .model-defaults-control select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .model-defaults-empty { margin-top: 10px; font-size: var(--ui-caption); color: var(--text-muted); }
-.model-connect {
-  flex: none;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  margin: 0 2px 20px;
-  padding: 10px 14px 16px;
-}
-.model-connect-heading { display: flex; align-items: center; gap: 9px; min-height: 28px; margin-bottom: 10px; }
-.model-connect-heading h3 { margin: 0; font-size: var(--ui-body); font-weight: 600; color: var(--text); }
-.model-connect-heading .config-icon { width: 16px; height: 16px; }
-.model-connect-heading .config-button { margin-inline: auto -6px; gap: 4px; color: var(--text-muted); }
-.model-connect-heading button .config-icon { width: 13px; height: 13px; }
-.model-connect-fields { display: grid; align-items: end; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-.model-connect-fields label { display: block; margin-bottom: 7px; color: var(--text-muted); font-size: var(--ui-caption); }
-.model-connect-fields input, .model-connect-fields > .config-button { height: 36px; }
-.model-connect-fields > .config-button { padding-inline: 18px; }
-.model-connect p { font-size: var(--ui-caption); margin: 10px 0 0; }
 @media (prefers-reduced-motion: reduce) {
   .model-defaults-chevron { transition: none; }
 }
@@ -271,7 +254,6 @@
 .config-split-view[data-pane] .model-defaults-toggle { font-size: var(--ui-body); color: var(--text); font-weight: 600; }
 @container (min-width: 530px) {
   .model-defaults-fields { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
-  .model-connect-fields { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; }
 }
 @container (max-width: 480px) {
   .config-list-tools { align-items: stretch; flex-direction: column; }

@@ -1698,8 +1698,6 @@ export const ruLocale: LocalePlugin = {
     "setup.image": "Изображения",
     "setup.more": "Другие настройки",
     "setup.fetch": "Получить модели",
-    "setup.quick": "Быстрое подключение API",
-    "setup.address": "Адрес API",
     "setup.noNew": "Нет новых моделей для добавления.",
     "setup.refresh": "Обновить модели",
     "setup.manual": "Добавить вручную",

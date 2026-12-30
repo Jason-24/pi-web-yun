@@ -106,13 +106,13 @@ try {
       assert.equal(discoveries.length, 0);
       const form = page.locator("dialog.provider-setup");
       const click = label => button(form, label).click();
-      const quick = settings.locator(".model-connect");
-      await button(quick, "获取模型").click();
-      await quick.getByRole("alert").waitFor();
+      await add();
+      await click("获取模型");
+      await form.getByRole("alert").waitFor();
       assert.equal(discoveries.length, 0);
-      await quick.getByLabel("API 地址").fill("https://relay.example.com/v1");
-      await quick.getByLabel("API Key", { exact: true }).fill("layout-only-demo-key");
-      await button(quick, "获取模型").click();
+      await form.getByLabel("Base URL", { exact: true }).fill("https://relay.example.com/v1");
+      await form.getByLabel("API Key", { exact: true }).fill("layout-only-demo-key");
+      await click("获取模型");
       await form.getByLabel(catalog[0].id, { exact: true }).check();
       await form.getByLabel(catalog[1].id, { exact: true }).check();
       await page.mouse.move(1, 1);
@@ -354,8 +354,9 @@ try {
         ...initial, catalog[2], { id: "manual-second", ...extra }, { id: "manual-third", maxTokens: 8192 },
       ]);
       assert.equal(probes.length, before);
-      await quick.getByLabel("API 地址").fill("https://api-localhost/v1");
-      await quick.getByLabel("API Key", { exact: true }).press("Enter");
+      await add();
+      await form.getByLabel("Base URL", { exact: true }).fill("https://api-localhost/v1");
+      await form.getByLabel("API Key", { exact: true }).press("Enter");
       await form.getByLabel(catalog[3].id, { exact: true }).check();
       await click("手动添加");
       await nextRow.getByLabel("Model ID", { exact: true }).fill("extra-a");
@@ -366,7 +367,6 @@ try {
       await settings.locator('.models-quick-row[data-added]').getByText(catalog[3].name).waitFor();
       assert.equal(probes.length, before, "quick add never probes a model implicitly");
       assert.deepEqual(config.providers["custom-api-localhost"].models, [catalog[3], { id: "extra-a" }, { id: "extra-b" }]);
-      assert.equal(await quick.getByLabel("API Key", { exact: true }).inputValue(), "");
       if (fail) {
         const priorModels = config.providers["custom-relay-example-com"].models;
         const priorWrites = saves.length;

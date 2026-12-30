@@ -1695,8 +1695,6 @@ export const enMessages = {
   "setup.image": "Images",
   "setup.more": "More settings",
   "setup.fetch": "Fetch models",
-  "setup.quick": "Quick API setup",
-  "setup.address": "API base URL",
   "setup.noNew": "No new models to add.",
   "setup.refresh": "Refresh models",
   "setup.manual": "Add manually",

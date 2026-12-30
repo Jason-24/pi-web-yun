@@ -21,60 +21,8 @@ import {
 } from "./model-setup";
 
 export type SetupStart =
-  | { kind: "new"; provider?: ProviderEntry; fetch?: boolean; advanced?: boolean }
+  | { kind: "new" }
   | { kind: "existing"; id: string; provider: ProviderEntry; fetch: boolean };
-
-export function QuickConnect({ disabled, onOpen }: { disabled: boolean; onOpen: (start: SetupStart) => void }) {
-  const { t } = useI18n();
-  const uid = useId();
-  const [url, setUrl] = useState("");
-  const [key, setKey] = useState("");
-  const [invalid, setInvalid] = useState(false);
-
-  function open(fetch: boolean) {
-    if (disabled) return;
-    if (fetch && !validProviderAddress(url.trim())) {
-      setInvalid(true);
-      document.getElementById(uid + "-url")?.focus();
-      return;
-    }
-    const provider = { api: API_OPTIONS[0], baseUrl: url.trim(), apiKey: key.trim() || undefined };
-    onOpen({ kind: "new", provider, fetch, advanced: !fetch });
-    setUrl("");
-    setKey("");
-    setInvalid(false);
-  }
-
-  return (
-    <section className="model-connect" aria-labelledby={uid}>
-      <div className="model-connect-heading">
-        <ConfigIcon icon="plug" />
-        <h3 id={uid}>{t("setup.quick")}</h3>
-        <ConfigButton size="small" variant="ghost" disabled={disabled} onClick={() => open(false)}>
-          {t("setup.more")}<ConfigIcon icon="right" />
-        </ConfigButton>
-      </div>
-      <div className="model-connect-fields" onKeyDown={event => {
-        if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          open(true);
-        }
-      }}>
-        <div>
-          <label htmlFor={uid + "-url"}>{t("setup.address")}</label>
-          <TextInput id={uid + "-url"} value={url} placeholder="https://api.example.com/v1" inputMode="url"
-            onChange={value => { setUrl(value); setInvalid(false); }} />
-        </div>
-        <div>
-          <label htmlFor={uid + "-key"}>API Key</label>
-          <SecretTextInput id={uid + "-key"} value={key} placeholder="sk-••••••••" onChange={setKey} />
-        </div>
-        <ConfigButton variant="primary" disabled={disabled} onClick={() => open(true)}>{t("setup.fetch")}</ConfigButton>
-      </div>
-      {invalid && <p role="alert" className="setup-error">{t("setup.invalidUrl")}</p>}
-    </section>
-  );
-}
 
 export function DefaultStar({ active }: { active: boolean }) {
   return <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"
@@ -337,11 +285,11 @@ export function CustomProviderSetup({ start, taken, blocked, enabledModels, onSa
   const request = useRef<AbortController | null>(null);
   const existing = start.kind === "existing";
   const title = existing ? t("models.addModel") + " · " + start.id : t("i18n.addProvider");
-  const [provider, setProvider] = useState<ProviderEntry>(start.provider ?? { api: API_OPTIONS[0] });
+  const [provider, setProvider] = useState<ProviderEntry>(existing ? start.provider : { api: API_OPTIONS[0] });
   const existingIds = useMemo(() => new Set(provider.models?.map(m => m.id)), [provider]);
   const [idOverride, setIdOverride] = useState<string>();
-  const [details, setDetails] = useState(!existing && !!start.advanced);
-  const [showConnection, setShowConnection] = useState(!start.fetch);
+  const [details, setDetails] = useState(false);
+  const [showConnection, setShowConnection] = useState(!existing || !start.fetch);
   const [fetched, setFetched] = useState<ModelEntry[] | null>(null);
   const [edited, setEdited] = useState(new Map<string, ModelEntry>());
   const [selected, setSelected] = useState(new Set<string>());
@@ -439,7 +387,7 @@ export function CustomProviderSetup({ start, taken, blocked, enabledModels, onSa
   // call on unmount, including React's development-only remount.
   const loadOnOpen = useEffectEvent(() => { void discover(); });
   useEffect(() => {
-    if (!start.fetch) return;
+    if (start.kind !== "existing" || !start.fetch) return;
     const timer = window.setTimeout(loadOnOpen, 0);
     return () => window.clearTimeout(timer);
   }, [start]);

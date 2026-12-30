@@ -75,7 +75,7 @@ import { ModelDetail } from "./ModelDetail";
 import { OAuthDetail } from "./OAuthDetail";
 import { ApiKeyDetail } from "./ApiKeyDetail";
 import { AddProviderPicker } from "./AddProviderPicker";
-import { CustomProviderSetup, DefaultStar, ModelSpecs, ModelSymbol, QuickConnect, type SetupStart } from "./CustomProviderSetup";
+import { CustomProviderSetup, DefaultStar, ModelSpecs, ModelSymbol, type SetupStart } from "./CustomProviderSetup";
 import { setNewChatModel } from "./model-setup";
 
 async function writeModelsConfig(draft: ModelsJson) {
@@ -957,7 +957,6 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 <ConfigButton size="small" onClick={defaults.reload}>{t("i18n.refresh")}</ConfigButton>
               </div>
             )}
-            {!modelSelection && <QuickConnect disabled={loading || saving || !!loadError} onOpen={setSetup} />}
             {hasAnyProvider && !modelSelection && (
               <div className="config-list-tools">
                 <span>{t("i18n.provider")}</span>

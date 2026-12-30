@@ -2084,8 +2084,6 @@ export const arLocale: LocalePlugin = {
     "setup.image": "صور",
     "setup.more": "إعدادات إضافية",
     "setup.fetch": "جلب النماذج",
-    "setup.quick": "إعداد API سريع",
-    "setup.address": "عنوان API",
     "setup.noNew": "لا توجد نماذج جديدة لإضافتها.",
     "setup.refresh": "تحديث النماذج",
     "setup.manual": "إضافة يدوية",

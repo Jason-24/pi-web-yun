@@ -51,8 +51,6 @@ test("Save waits for a draft that differs from models.json", () => {
   const save = footer?.match(/<button[^>]*config-button-primary[^>]*>/g);
   assert.equal(save?.length, 1);
   assert.match(save[0], / disabled=""/);
-  const quick = html.match(/<section class="model-connect"[\s\S]*?<\/section>/)?.[0];
-  assert.match(quick, /<button[^>]*disabled=""[^>]*config-button-primary|<button[^>]*config-button-primary[^>]*disabled=""/);
 });
 
 test("Save refuses sampling params pi would refuse before writing models.json (#2007)", async () => {

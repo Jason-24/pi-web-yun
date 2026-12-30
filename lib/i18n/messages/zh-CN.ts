@@ -2061,8 +2061,6 @@ export const zhCNLocale: LocalePlugin = {
     "setup.image": "图片",
     "setup.more": "更多设置",
     "setup.fetch": "获取模型",
-    "setup.quick": "快速接入 API",
-    "setup.address": "API 地址",
     "setup.noNew": "没有可添加的新模型。",
     "setup.refresh": "重新获取模型",
     "setup.manual": "手动添加",

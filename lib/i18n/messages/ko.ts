@@ -1698,8 +1698,6 @@ export const koLocale: LocalePlugin = {
     "setup.image": "이미지",
     "setup.more": "추가 설정",
     "setup.fetch": "모델 가져오기",
-    "setup.quick": "빠른 API 연결",
-    "setup.address": "API 주소",
     "setup.noNew": "추가할 새 모델이 없습니다.",
     "setup.refresh": "모델 새로고침",
     "setup.manual": "직접 추가",
