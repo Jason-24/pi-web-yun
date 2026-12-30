@@ -248,11 +248,14 @@ export function EnabledModelsProviderSwitch({
   providerId,
   controller,
   noteId,
+  compact = false,
 }: {
   providerId: string;
   controller: EnabledModelsController;
   /** The id `EnabledModelsProviderSwitchNote` renders under the header. */
   noteId: string;
+  /** The list reports a failure once above all provider rows. */
+  compact?: boolean;
 }) {
   const { t } = useI18n();
   const { view, loading, pending, failure } = controller;
@@ -276,7 +279,7 @@ export function EnabledModelsProviderSwitch({
   const toggle = enabledModelsProviderToggle(view, provider);
   return (
     <>
-      {message && <span className="enabled-models-switch-error">{message}</span>}
+      {!compact && message && <span className="enabled-models-switch-error">{message}</span>}
       <ConfigSwitch
         checked={toggle.checked}
         loading={pending === `provider:${provider.id}`}

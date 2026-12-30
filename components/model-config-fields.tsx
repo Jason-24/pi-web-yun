@@ -1,23 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import { ConfigSectionTitle } from "./SettingsUi";
+import { ConfigButton, ConfigSectionTitle } from "./SettingsUi";
 import { EyeIcon, EyeOffIcon } from "./PasswordIcons";
 import { serializeHeaderRows, updateHeaderRow, type HeaderRow } from "./models-config-helpers";
 
 export const inputStyle = {
-  padding: "6px 9px",
+  padding: "8px 11px",
+  minWidth: 0,
   background: "var(--bg-panel)",
   border: "1px solid var(--border)",
-  borderRadius: 5,
+  borderRadius: 8,
   color: "var(--text)",
-  fontSize: 12,
-  outline: "none",
+  fontSize: 13,
   width: "100%",
   boxSizing: "border-box" as const,
 };
 
-export function TextInput({ value, onChange, placeholder, mono, inputMode }: { value: string; onChange: (v: string) => void; placeholder?: string; mono?: boolean; inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
-  return <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} inputMode={inputMode}
+export function TextInput({ value, onChange, mono, ...props }: {
+  value: string;
+  onChange: (v: string) => void;
+  mono?: boolean;
+} & Pick<React.InputHTMLAttributes<HTMLInputElement>, "id" | "placeholder" | "inputMode" | "onKeyDown">) {
+  return <input {...props} value={value} onChange={(e) => onChange(e.target.value)}
     style={{ ...inputStyle, fontFamily: mono ? "var(--font-mono)" : "inherit" }} />;
 }
 
@@ -26,6 +30,7 @@ export function TextInput({ value, onChange, placeholder, mono, inputMode }: { v
  * password managers take one in Settings for a login form and offer to save the key it holds.
  */
 export function SecretTextInput({
+  id,
   value,
   onChange,
   placeholder,
@@ -36,6 +41,7 @@ export function SecretTextInput({
   enterKeyHint,
   style,
 }: {
+  id?: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -56,6 +62,7 @@ export function SecretTextInput({
   return (
     <div style={{ position: "relative", width: "100%", ...style }}>
       <input
+        id={id}
         type="text"
         className={visible ? undefined : "config-secret-input"}
         value={value}
@@ -102,12 +109,12 @@ export function NumInput({ value, onChange, placeholder, invalid }: { value: str
     aria-invalid={invalid || undefined} style={invalid ? { ...inputStyle, borderColor: "var(--danger)" } : inputStyle} />;
 }
 
-export function Select({ value, onChange, options, required }: { value: string; onChange: (v: string) => void; options: readonly string[]; required?: boolean }) {
+export function Select({ id, value, onChange, options, required }: { id?: string; value: string; onChange: (v: string) => void; options: readonly string[]; required?: boolean }) {
   const { t } = useI18n();
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}
       style={{ ...inputStyle, color: value ? "var(--text)" : "var(--text-dim)" }}>
-       {!required && <option value="">— {t("i18n.default")} / none —</option>}
+       {!required && <option value="">{t("i18n.default")}</option>}
       {options.map((o) => <option key={o} value={o}>{o}</option>)}
     </select>
   );
@@ -170,13 +177,13 @@ export function HeaderListEditor({ headers, onChange }: {
           <button aria-label={t("models.removeHeader")} onClick={() => removeEntry(row.id)} style={rowBtnStyle}>✕</button>
         </div>
       ))}
-      <button onClick={() => setRows((current) => [
+      <ConfigButton size="small" onClick={() => setRows((current) => [
         ...current,
         { id: nextRowIdRef.current++, name: "", value: "" },
       ])}
-        style={{ padding: "5px 9px", background: "none", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text-muted)", cursor: "pointer", fontSize: 11, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, alignSelf: "flex-start" }}>
+        style={{ alignSelf: "flex-start" }}>
         + {t("models.addHeader")}
-      </button>
+      </ConfigButton>
     </div>
   );
 }

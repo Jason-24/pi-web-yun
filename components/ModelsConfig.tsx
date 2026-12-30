@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useContext, useId, useState, useEffect, useCallback, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { useI18n } from "@/hooks/useI18n";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
@@ -36,12 +36,14 @@ import {
 import {
   ConfigButton,
   ConfigDetail,
+  ConfigDetailNavigationContext,
   ConfigDetailStack,
   ConfigEmptyState,
   ConfigFooter,
   ConfigListAction,
   ConfigPanelShell,
   ConfigSidebar,
+  ConfigSidebarFilter,
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
@@ -50,11 +52,13 @@ import {
 } from "./SettingsUi";
 import {
   EnabledModelsBanner,
+  EnabledModelsProviderSwitch,
+  EnabledModelsProviderSwitchNote,
   useEnabledModels,
   type EnabledModelsController,
 } from "./EnabledModelsSection";
 import { providerBadgeLabel } from "./enabled-models-helpers";
-import { ProviderIcon } from "./ProviderIcon";
+import { ConfigIcon } from "./ConfigIcon";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 import {
@@ -157,7 +161,7 @@ function DefaultModelSetting({ cwd, revision, scope, onConfigure }: { cwd: strin
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   }
-  return <details className="model-defaults">
+  return <details className="model-defaults" open>
     <summary className="model-defaults-toggle">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
         <path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="3" fill="var(--bg-panel)" /><circle cx="15" cy="17" r="3" fill="var(--bg-panel)" />
@@ -207,6 +211,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
+  const navigation = useContext(ConfigDetailNavigationContext);
   const { openDetail, closeDetail } = useConfigDetailNavigation();
   // `enabledModels` lives in pi's settings, not models.json, so these switches
   // apply immediately instead of waiting for this panel's Save button.
@@ -237,6 +242,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const [authRefreshing, setAuthRefreshing] = useState(false);
   const authRequest = useRef<AbortController | null>(null);
   const [pickerOpen, setPickerOpen] = useState(initialTarget?.type === "add-provider");
+  const [filter, setFilter] = useState("");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const switchPrefix = useId();
   // A provider's pane asked for is the detail, on a phone too, as a row's click opens it.
   const openTargetDetailRef = useRef(initialTarget !== null && initialTarget.type !== "add-provider");
   useEffect(() => {
@@ -440,6 +448,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   }, [config, closeDetail]);
 
   const addModel = useCallback((providerName: string) => {
+    setFilter("");
     trackAddedModels(savedModelIdsRef.current, providerName, 1);
     setConfig((prev) => {
       const provider = prev.providers?.[providerName] ?? {};
@@ -454,6 +463,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   }, []);
 
   const addDiscoveredModels = useCallback((providerName: string, discovered: DiscoveredModel[]) => {
+    setFilter("");
     setConfig((prev) => {
       const known = new Set((prev.providers?.[providerName]?.models ?? []).map((model) => model.id));
       trackAddedModels(
@@ -668,9 +678,11 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       void refreshAuthProviders().then((refreshed) => { if (refreshed) setSavedNames(nextSavedNames); });
     } catch (e) {
       if (e instanceof ProviderEntryError) {
+        setFilter("");
         setSaveError(t(PROVIDER_ENTRY_MESSAGES[e.problem], { provider: e.provider }));
         // pi would not load the entry: show it, to be filled in or deleted.
         setSelection({ type: "provider", name: e.provider });
+        openDetail();
       } else if (e instanceof ContextWindowError) setSaveError(t("models.contextInvalid", { model: e.model }));
       else if (e instanceof SamplingParamsError) {
         setSaveError(t(e.field === "samplingParams" ? "models.samplingParamsInvalid" : "models.samplingByLevelInvalid", { model: e.model }));
@@ -678,7 +690,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     } finally {
       setSaving(false);
     }
-  }, [applyProviderRename, config, enabledModels, loadError, providerNameDraft, refreshAuthProviders, t]);
+  }, [applyProviderRename, config, enabledModels, loadError, openDetail, providerNameDraft, refreshAuthProviders, t]);
 
   const savedConfig = useMemo(() => savedConfigJson === null ? null : JSON.parse(savedConfigJson) as ModelsJson, [savedConfigJson]);
   const dirty = savedConfig !== null && (!sameModelsConfigDraft(config, savedConfig)
@@ -742,6 +754,24 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   // An unresolved stored key still owns its provider, so it is listed with the configured ones.
   const activeApiKey = apiKeyProviders.filter((p) => p.configured || p.unresolved);
   const hasAnyProvider = activeOAuth.length > 0 || activeApiKey.length > 0 || providers.length > 0;
+  const query = filter.trim().toLocaleLowerCase();
+  const matches = (id: string, label: string) => !query || id.toLocaleLowerCase().includes(query) || label.toLocaleLowerCase().includes(query);
+  const visibleOAuth = activeOAuth.filter((p) => matches(p.id, p.name));
+  const visibleApiKey = activeApiKey.filter((p) => matches(p.id, p.displayName));
+  // A matching provider includes all its children. Keep original slots for a matching model.
+  const visibleProviders = providers.flatMap(([name, entry]) => {
+    const label = customProviderLabel(name, entry);
+    const showAll = matches(name, label);
+    const models = entry.models ?? [];
+    const rows = models.flatMap((model, index) =>
+      showAll || matches(model.id, model.name ?? "") ? [{ model, index }] : []);
+    return showAll || rows.length ? [{ name, label, rows, entry }] : [];
+  });
+
+  const openPicker = () => {
+    setFilter("");
+    setPickerOpen(true);
+  };
 
   // Resolve current detail
   const detailContent = (() => {
@@ -771,6 +801,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
           onEditingNameChange={(n) => setProviderNameDraft(n === selection.name ? null : { provider: selection.name, name: n })}
           onRename={(n) => renameProvider(selection.name, n)}
           onDelete={() => deleteProvider(selection.name)}
+          onAddModel={() => addModel(selection.name)}
           onAddModels={(models) => addDiscoveredModels(selection.name, models)}
           enabledModels={enabledModels}
         />
@@ -783,6 +814,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       <ModelDetail
         key={`${selection.providerName}-${selection.index}`}
         providerName={selection.providerName}
+        providerLabel={customProviderLabel(selection.providerName, provider)}
+        onOpenProvider={() => setSelection({ type: "provider", name: selection.providerName })}
         provider={provider}
         model={model}
         onChange={(m) => updateModel(selection.providerName, selection.index, m)}
@@ -793,7 +826,14 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
 
   return (
     <>
-    <ConfigPanelShell embedded={embedded} title={t("common.models")} subtitle="~/.pi/agent/models.json" closeLabel={t("i18n.close")} onClose={onClose}>
+    <ConfigPanelShell
+      embedded={embedded} title={t("common.models")} subtitle="~/.pi/agent/models.json" closeLabel={t("i18n.close")} onClose={onClose}
+      action={
+        <ConfigListAction onClick={(event) => { event.preventDefault(); openPicker(); }}>
+          {t("i18n.addProvider")}
+        </ConfigListAction>
+      }
+    >
       <div
         style={{ display: "contents" }}
         onKeyDown={(event) => {
@@ -814,19 +854,38 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         {/* Body */}
         <ConfigSplitView>
 
-          {/* Left: tree */}
           <ConfigSidebar>
+            <DefaultModelSetting key={cwd ?? ""} cwd={cwd} revision={defaultModelRevision} scope={enabledModels.view} onConfigure={openPicker} />
+            {hasAnyProvider && !modelSelection && (
+              <div className="config-list-tools">
+                <span>{t("i18n.provider")}</span>
+                <ConfigSidebarFilter label={t("models.searchConfigured")} value={filter} onChange={setFilter} />
+              </div>
+            )}
+            {navigation && !navigation.detailOpen && enabledModels.failure && (
+              <div role="alert" className="config-sidebar-message is-error">
+                {enabledModels.failure.messageKey ? t(enabledModels.failure.messageKey) : enabledModels.failure.message}
+              </div>
+            )}
             <ConfigSidebarList>
+              {!loading && !hasAnyProvider && authListed && !query && (
+                <ConfigEmptyState>{t("models.noProvidersConfigured")}</ConfigEmptyState>
+              )}
+              {query && !loading && !visibleOAuth.length && !visibleApiKey.length && !visibleProviders.length && (
+                <div className="config-sidebar-message is-empty" role="status">{t("i18n.noResults")}</div>
+              )}
               {/* Active OAuth subscriptions */}
-              {activeOAuth.map((p) => {
+              {visibleOAuth.map((p) => {
                 const isSelected = selection?.type === "oauth" && selection.providerId === p.id;
                 return (
                   <ConfigSidebarItem
                     key={p.id}
                     active={isSelected}
+                    icon="chip"
+                    description="OAuth"
+                    aria-label={p.name}
                     onClick={() => setSelection({ type: "oauth", providerId: p.id })}
                   >
-                    <ProviderIcon id={p.id} size={16} />
                     <ConfigSidebarText className="is-grow">{p.name}</ConfigSidebarText>
                     {scopeBadge(p.id)}
                   </ConfigSidebarItem>
@@ -834,60 +893,82 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
               })}
 
               {/* Active API key providers */}
-              {activeApiKey.map((p) => {
+              {visibleApiKey.map((p) => {
                 const isSelected = selection?.type === "apikey" && selection.providerId === p.id;
                 return (
                   <ConfigSidebarItem
                     key={p.id}
                     active={isSelected}
+                    icon="chip"
+                    description="API Key"
+                    aria-label={p.displayName}
                     onClick={() => setSelection({ type: "apikey", providerId: p.id })}
                   >
-                    <ProviderIcon id={p.id} size={16} />
                     <ConfigSidebarText className="is-grow">{p.displayName}</ConfigSidebarText>
                     {p.unresolved && (
                       <span role="img" aria-label={t("models.storedKeyUnresolved")} title={t("models.storedKeyUnresolved")}
-                        style={{ width: 7, height: 7, borderRadius: "50%", background: "#f87171", flexShrink: 0 }} />
+                        style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--danger)", flexShrink: 0 }} />
                     )}
                     {scopeBadge(p.id)}
                   </ConfigSidebarItem>
                 );
               })}
 
-              {/* Divider before custom providers, only when there are active managed providers */}
-              {(activeOAuth.length > 0 || activeApiKey.length > 0) && providers.length > 0 && (
-                <div style={{ margin: "4px 8px", borderTop: "1px solid var(--border)" }} />
-              )}
-
               {/* Custom providers */}
               {loading ? (
                  <div style={{ padding: "10px 8px", fontSize: 12, color: "var(--text-muted)" }}>{t("i18n.loading")}</div>
-              ) : providers.map(([pName, pData]) => {
+              ) : visibleProviders.map(({ name: pName, label, rows, entry }, providerIndex) => {
                 const isProviderSelected = selection?.type === "provider" && selection.name === pName;
-                const models = pData.models ?? [];
                 const selecting = modelSelection?.providerName === pName;
                 const selectedCount = selecting ? modelSelection.indices.size : 0;
+                const expanded = selecting || Boolean(query) || !collapsed.has(pName);
+                const noteId = `${switchPrefix}-note-${providerIndex}`;
+                const modelCount = entry.models?.length ?? 0;
+                const count = modelCount === 1 ? t("models.modelCountOne") : t("models.modelCount", { count: modelCount });
                 return (
-                  <div key={pName} style={{ marginBottom: 2 }}>
+                  <div key={pName} className="models-sidebar-group">
                     {/* Provider row */}
                     <ConfigSidebarItem
-                      onClick={() => setSelection({ type: "provider", name: pName })}
+                      onClick={() => { exitModelSelection(); setSelection({ type: "provider", name: pName }); }}
                       active={isProviderSelected}
+                      aria-label={label}
+                      icon="chip"
+                      description={[count, entry.api].filter(Boolean).join(" · ")}
+                      actions={
+                        <>
+                          <EnabledModelsProviderSwitch controller={enabledModels} providerId={pName} noteId={noteId} compact />
+                          <span className="models-configure" aria-hidden="true">
+                            <ConfigIcon icon="config" />
+                            {t("common.settings")}
+                          </span>
+                        </>
+                      }
+                      disclosure={
+                        <button
+                          className="models-toggle"
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-label={`${t(expanded ? "i18n.collapse" : "i18n.expand")} · ${label}`}
+                          disabled={selecting || Boolean(query)}
+                          onClick={() => setCollapsed((current) => {
+                            const next = new Set(current);
+                            if (expanded) next.add(pName);
+                            else next.delete(pName);
+                            return next;
+                          })}
+                        >
+                          <ConfigIcon icon="right" />
+                        </button>
+                      }
                     >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }}>
-                        <rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />
-                        <line x1="9" y1="1" x2="9" y2="4" /><line x1="15" y1="1" x2="15" y2="4" />
-                        <line x1="9" y1="20" x2="9" y2="23" /><line x1="15" y1="20" x2="15" y2="23" />
-                        <line x1="20" y1="9" x2="23" y2="9" /><line x1="20" y1="14" x2="23" y2="14" />
-                        <line x1="1" y1="9" x2="4" y2="9" /><line x1="1" y1="14" x2="4" y2="14" />
-                      </svg>
                       <ConfigSidebarText className="is-grow">
-                        {customProviderLabel(pName, pData)}
+                        {label}
                       </ConfigSidebarText>
                       {scopeBadge(pName)}
                     </ConfigSidebarItem>
-
-                    {/* Model rows */}
-                    {models.map((m, i) => {
+                    {embedded && <EnabledModelsProviderSwitchNote controller={enabledModels} providerId={pName} id={noteId} />}
+                    {expanded && <div className="models-group-body">
+                    {rows.map(({ model: m, index: i }) => {
                       const isModelSelected = selection?.type === "model" && selection.providerName === pName && selection.index === i;
                       const isChecked = selecting && modelSelection.indices.has(i);
                       let modelKey = modelKeysRef.current.get(m);
@@ -903,7 +984,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                           aria-pressed={selecting ? isChecked : undefined}
                           className={`models-sidebar-indented-item${isChecked ? " is-model-selected" : ""}`}
                           style={drop ? { boxShadow: `inset 0 ${drop.after ? "-2px" : "2px"} 0 var(--accent)` } : undefined}
-                          aria-keyshortcuts={selecting ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
+                          aria-keyshortcuts={selecting || query ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
                           onClick={(event) => {
                             if (selecting) {
                               // Toggle the row instead of opening the model detail.
@@ -914,7 +995,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                             const openModel = selection?.type === "model" && selection.providerName === pName
                               ? selection.index
                               : null;
-                            if (openModel !== null && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+                            if (!query && openModel !== null && (event.shiftKey || event.ctrlKey || event.metaKey)) {
                               // A modified click on a second row starts selection mode from the open model.
                               event.preventDefault();
                               startModelSelection(pName, modifierClickSelection(openModel, i, event.shiftKey), i);
@@ -923,15 +1004,15 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                             setSelection({ type: "model", providerName: pName, index: i });
                           }}
                           onKeyDown={(event) => {
-                            if (modelSelection || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                            if (query || modelSelection || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                             const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
                             if (direction === null) return;
                             event.preventDefault();
                             moveModel(pName, i, i + direction);
                           }}
-                          {...modelDragProps(pName, i, m.id)}
+                          {...(query ? {} : modelDragProps(pName, i, m.id))}
                         >
-                          <ConfigSidebarText className="is-grow" style={{ color: m.id ? "var(--text-muted)" : "var(--text-dim)" }}>
+                          <ConfigSidebarText className="is-grow" title={m.id}>
                             {modelSidebarLabel(m) || t("i18n.newModel")}
                           </ConfigSidebarText>
                           {isChecked && (
@@ -939,15 +1020,14 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                               <polyline points="20 6 9 17 4 12" />
                             </svg>
                           )}
-                          {m.reasoning && (
-                            <span style={{ fontSize: 9, padding: "1px 4px", background: "rgba(99,102,241,0.12)", color: "rgba(99,102,241,0.8)", borderRadius: 3, flexShrink: 0 }}>T</span>
-                          )}
+                          {m.contextWindow && <span className="models-sidebar-badge" title={t("models.contextWindow")}>{m.contextWindow.toLocaleString()}</span>}
+                          {m.reasoning && <span className="models-thinking" title={t("models.reasoning")}>T</span>}
                         </ConfigSidebarItem>
                       );
                     })}
 
                     {/* Keyed apart, so the Select button unmounts instead of becoming Delete and keeping the focus. */}
-                    {selecting ? (
+                    {query ? null : selecting ? (
                       <div key="selecting" className="models-sidebar-model-footer models-sidebar-selection-footer">
                         <button
                           type="button"
@@ -986,52 +1066,41 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                           className="models-sidebar-indented-item models-sidebar-add-item"
                           onClick={(e) => { e.stopPropagation(); addModel(pName); }}
                         >
-                          <ConfigSidebarText>+ {t("i18n.model")}</ConfigSidebarText>
+                          <ConfigSidebarText>+ {t("models.addModel")}</ConfigSidebarText>
                         </ConfigSidebarItem>
                         <button
                           type="button"
                           className="models-sidebar-sort-button"
                           aria-label={t("models.sortByName")}
                           title={t("models.sortByName")}
-                          disabled={saving || loadError !== null || models.length < 2}
+                          disabled={saving || loadError !== null || rows.length < 2}
                           onClick={() => sortModels(pName)}
                         >
                           A–Z
                         </button>
-                        <button
+                        {rows.length > 0 && <button
                           type="button"
                           className="models-sidebar-select-button"
-                          disabled={saving || loadError !== null || models.length === 0}
+                          disabled={saving || loadError !== null}
                           onClick={() => startModelSelection(pName)}
                         >
                           {t("models.select")}
-                        </button>
+                        </button>}
                       </div>
                     )}
+                    </div>}
                   </div>
                 );
               })}
             </ConfigSidebarList>
-
-            <DefaultModelSetting key={cwd ?? ""} cwd={cwd} revision={defaultModelRevision} scope={enabledModels.view} onConfigure={() => setPickerOpen(true)} />
-
-            {/* Add provider */}
-            {/* The picker chooses first; its choice opens the detail on a phone. */}
-            <ConfigListAction onClick={(event) => { event.preventDefault(); setPickerOpen(true); }}>{t("i18n.addProvider")}</ConfigListAction>
           </ConfigSidebar>
 
-          {/* Right: detail */}
           <ConfigDetail motionKey={selection ? JSON.stringify(selection) : ""}>
             <ConfigDetailStack className="is-fill">
               {loading ? null : detailContent ?? (
                 !hasAnyProvider && authListed ? (
                   <ConfigEmptyState>
-                    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
-                      <span>{t("models.noProvidersConfigured")}</span>
-                      <ConfigButton variant="primary" onClick={() => setPickerOpen(true)}>
-                        {t("i18n.addProvider")}
-                      </ConfigButton>
-                    </div>
+                    {t("models.noProvidersConfigured")}
                   </ConfigEmptyState>
                 ) : (
                   <ConfigEmptyState>{t("i18n.selectProviderModel")}</ConfigEmptyState>

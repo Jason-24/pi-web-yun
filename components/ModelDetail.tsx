@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import { DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
@@ -102,18 +102,23 @@ function fillEmptyModelFields(
 
 export function ModelDetail({
   providerName,
+  providerLabel,
+  onOpenProvider,
   provider,
   model,
   onChange,
   onDelete,
 }: {
   providerName: string;
+  providerLabel: string;
+  onOpenProvider: () => void;
   provider: ProviderEntry;
   model: ModelEntry;
   onChange: (m: ModelEntry) => void;
   onDelete: () => void;
 }) {
   const [testState, setTestState] = useState<ModelTestState>({ phase: "idle" });
+  const fieldId = useId();
   const { t } = useI18n();
   const [catalogState, setCatalogState] = useState<ModelCatalogState>({ phase: "idle" });
   const [costEditing, setCostEditing] = useState(false);
@@ -345,7 +350,15 @@ export function ModelDetail({
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <ConfigDetailHeader>
         <ConfigDetailHeaderInfo>
-          <SectionTitle>{t("i18n.model")}</SectionTitle>
+          <div className="model-detail-identity">
+            <button type="button" className="model-provider-link" onClick={onOpenProvider}>
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="m12.5 4-6 6 6 6" />
+              </svg>
+              {providerLabel}
+            </button>
+            <h3>{model.name?.trim() || model.id || t("i18n.newModel")}</h3>
+          </div>
         </ConfigDetailHeaderInfo>
         <ConfigDetailActions>
           <ConfigButton
@@ -388,9 +401,9 @@ export function ModelDetail({
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        <ConfigField label="ID *"><TextInput value={model.id} onChange={(v) => set("id", v)} placeholder="model-id" mono /></ConfigField>
-        <ConfigField label="Name"><TextInput value={model.name ?? ""} onChange={(v) => set("name", v || undefined)} placeholder={t("models.displayNamePlaceholder")} /></ConfigField>
+      <div className="model-field-pair">
+        <ConfigField label="ID *" htmlFor={fieldId}><TextInput id={fieldId} value={model.id} onChange={(v) => set("id", v)} placeholder="model-id" mono /></ConfigField>
+        <ConfigField label={t("models.providerDisplayName")} htmlFor={fieldId + "-name"}><TextInput id={fieldId + "-name"} value={model.name ?? ""} onChange={(v) => set("name", v || undefined)} placeholder={t("models.displayNamePlaceholder")} /></ConfigField>
       </div>
 
       <div style={{ padding: "2px 0" }}>

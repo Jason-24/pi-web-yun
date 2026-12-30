@@ -5,6 +5,7 @@ import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 import {
   ConfigButton,
+  ConfigConfirmDialog,
   ConfigDetailActions,
   ConfigDetailHeader,
   ConfigDetailHeaderInfo,
@@ -16,16 +17,20 @@ import {
   type EnabledModelsController,
 } from "./EnabledModelsSection";
 import { setProviderDisplayName } from "./models-config-helpers";
-import { HeaderListEditor, SecretTextInput, Select, SectionTitle, TextInput, inputStyle } from "./model-config-fields";
+import { HeaderListEditor, SecretTextInput, Select, TextInput, inputStyle } from "./model-config-fields";
+import { ConfigIcon } from "./ConfigIcon";
 import { API_OPTIONS, type ModelDiscoveryState, type ProviderEntry } from "./model-config-types";
 
-export function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, onEditingNameChange, onRename, onDelete, onAddModels, enabledModels }: {
+export function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, onEditingNameChange, onRename, onDelete, onAddModel, onAddModels, enabledModels }: {
   name: string; editingName: string; fallbackLabel: string; provider: ProviderEntry;
   onChange: (p: ProviderEntry) => void; onEditingNameChange: (n: string) => void;
   onRename: (n: string) => void; onDelete: () => void;
+  onAddModel: () => void;
   onAddModels: (models: DiscoveredModel[]) => void; enabledModels: EnabledModelsController;
 }) {
   const { t } = useI18n();
+  const fieldId = useId();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [discoveryState, setDiscoveryState] = useState<ModelDiscoveryState>({ phase: "idle" });
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
@@ -39,7 +44,7 @@ export function ProviderDetail({ name, editingName, fallbackLabel, provider, onC
     setDiscoveryState({ phase: "idle" });
     setDiscoveryQuery("");
     setSelectedModelIds([]);
-  }, [name, provider.baseUrl, provider.api, provider.apiKey]);
+  }, [name, provider.baseUrl, provider.api, provider.apiKey, provider.headers]);
 
   const handleDiscoverModels = useCallback(async () => {
     if (discoveryState.phase === "loading") return;
@@ -107,159 +112,150 @@ export function ProviderDetail({ name, editingName, fallbackLabel, provider, onC
     setSelectedModelIds([]);
   };
 
+  const displayName = provider.name?.trim() || fallbackLabel;
+  const headerCount = Object.keys(provider.headers ?? {}).length;
+  const modelCount = provider.models?.length ?? 0;
+  const canRename = editingName.trim() && editingName.trim() !== name;
+  const importing = discoveryState.phase === "success";
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div className="config-detail-heading">
-        <ConfigDetailHeader>
-          <ConfigDetailHeaderInfo>
-            <SectionTitle>{t("i18n.provider")}</SectionTitle>
-          </ConfigDetailHeaderInfo>
-          <ConfigDetailActions>
-            <EnabledModelsProviderSwitch providerId={name} controller={enabledModels} noteId={switchNoteId} />
-            <ConfigButton variant="danger" size="small" onClick={onDelete}>{t("i18n.delete")}</ConfigButton>
-          </ConfigDetailActions>
-        </ConfigDetailHeader>
-        <EnabledModelsProviderSwitchNote providerId={name} controller={enabledModels} id={switchNoteId} />
+    <div className="provider-editor">
+      <ConfigDetailHeader>
+        <ConfigDetailHeaderInfo>
+          <ConfigIcon icon="chip" />
+          <h3>{displayName}</h3>
+        </ConfigDetailHeaderInfo>
+        <ConfigButton variant="danger" size="small" onClick={() => setConfirmDelete(true)}>{t("i18n.delete")}</ConfigButton>
+      </ConfigDetailHeader>
+
+      <div className="model-field-pair">
+        <ConfigField label={t("i18n.providerId")} htmlFor={fieldId}>
+          <div className="provider-id-control">
+            <TextInput id={fieldId} value={editingName} onChange={onEditingNameChange} placeholder="provider-id" mono
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Enter" && canRename) onRename(editingName.trim());
+                if (event.key === "Escape" && editingName !== name) {
+                  event.preventDefault();
+                  onEditingNameChange(name);
+                }
+              }} />
+            {canRename && (
+              <ConfigButton size="small" onClick={() => onRename(editingName.trim())}>{t("i18n.rename")}</ConfigButton>
+            )}
+          </div>
+        </ConfigField>
+        <ConfigField label={t("models.providerDisplayName")} htmlFor={fieldId + "-name"}>
+          <TextInput id={fieldId + "-name"} value={provider.name ?? ""} onChange={(v) => onChange(setProviderDisplayName(provider, v))}
+            placeholder={fallbackLabel} />
+        </ConfigField>
       </div>
 
-       <ConfigField label={t("i18n.providerId")}>
-        <TextInput value={editingName} onChange={onEditingNameChange} placeholder="provider-id" mono />
-        {editingName !== name && editingName.trim() && (
-          <button onClick={() => onRename(editingName.trim())}
-            style={{ marginTop: 4, padding: "3px 10px", background: "var(--accent)", border: "none", borderRadius: 4, color: "var(--accent-contrast)", cursor: "pointer", fontSize: 11, alignSelf: "flex-start" }}>
-             {t("i18n.rename")}
-          </button>
-        )}
-      </ConfigField>
+      <section className="provider-section">
+        <h4>{t("models.connectionSettings")}</h4>
+        <div className="model-field-pair provider-endpoint">
+          <ConfigField label="Base URL" htmlFor={fieldId + "-url"}>
+            <TextInput id={fieldId + "-url"} value={provider.baseUrl ?? ""} onChange={(v) => set("baseUrl", v || undefined)}
+              placeholder="https://api.example.com/v1" inputMode="url" mono />
+          </ConfigField>
+          <ConfigField label="API" htmlFor={fieldId + "-api"}>
+            <Select id={fieldId + "-api"} value={provider.api ?? ""} onChange={(v) => set("api", v || undefined)} options={API_OPTIONS} />
+          </ConfigField>
+        </div>
+        <ConfigField label="API Key" htmlFor={fieldId + "-key"}>
+          <SecretTextInput id={fieldId + "-key"} value={provider.apiKey ?? ""} onChange={(v) => set("apiKey", v || undefined)}
+            placeholder={t("models.apiKeyPlaceholder")} mono />
+        </ConfigField>
+        <details className="provider-headers">
+          <summary>{headerCount ? t("models.headersSummary", { count: headerCount }) : t("models.headers")}</summary>
+          <HeaderListEditor headers={provider.headers} onChange={(headers) => set("headers", headers)} />
+        </details>
+      </section>
 
-      {/* models.json `name`: the label the sidebar and the selector show (#1567). */}
-      <ConfigField label={t("models.providerDisplayName")}>
-        <TextInput value={provider.name ?? ""} onChange={(v) => onChange(setProviderDisplayName(provider, v))}
-          placeholder={fallbackLabel} />
-      </ConfigField>
-
-      <ConfigField label="Base URL">
-        <TextInput value={provider.baseUrl ?? ""} onChange={(v) => set("baseUrl", v || undefined)}
-          placeholder="https://api.example.com/v1" inputMode="url" mono />
-      </ConfigField>
-
-      <ConfigField label="API Key">
-        <SecretTextInput value={provider.apiKey ?? ""} onChange={(v) => set("apiKey", v || undefined)}
-          placeholder={t("models.apiKeyPlaceholder")} mono />
-      </ConfigField>
-
-      <ConfigField label="API">
-        <Select value={provider.api ?? ""} onChange={(v) => set("api", v || undefined)} options={API_OPTIONS} />
-      </ConfigField>
-
-      <ConfigField label="Headers">
-        <HeaderListEditor
-          headers={provider.headers}
-          onChange={(headers) => set("headers", headers)}
-        />
-      </ConfigField>
-
-      <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-        {discoveryState.phase !== "success" && (
-          <button
-            onClick={handleDiscoverModels}
-            disabled={discoveryState.phase === "loading"}
-            style={{
-              alignSelf: "flex-start", height: 30, padding: "0 12px", border: "1px solid var(--border)", borderRadius: 5,
-              background: "var(--bg-panel)", color: discoveryState.phase === "loading" ? "var(--text-dim)" : "var(--text-muted)",
-              cursor: discoveryState.phase === "loading" ? "not-allowed" : "pointer", fontSize: 11,
-            }}
-          >
-            {discoveryState.phase === "loading" ? t("models.discoveryFetching") : t("models.discoveryFetch")}
-          </button>
-        )}
-
-        {discoveryState.phase === "error" && (
-          <div style={{ padding: "7px 9px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 5, color: "var(--danger)", fontSize: 11, lineHeight: 1.4 }}>
-            {discoveryState.message}
-          </div>
-        )}
-
-        {discoveryState.phase === "success" && (
-          <>
+      <section className="provider-section">
+        <ConfigDetailHeader>
+          <h4>{modelCount === 1 ? t("models.modelCountOne") : t("models.modelCount", { count: modelCount })}</h4>
+          <ConfigDetailActions>
+            <ConfigButton onClick={onAddModel}>{t("models.addModel")}</ConfigButton>
+            <ConfigButton
+              aria-expanded={importing}
+              onClick={() => {
+                if (importing) {
+                  setDiscoveryState({ phase: "idle" });
+                  setDiscoveryQuery("");
+                } else void handleDiscoverModels();
+              }}
+              disabled={discoveryState.phase === "loading"}
+            >
+              {importing ? t("i18n.cancel") : discoveryState.phase === "loading" ? t("models.discoveryFetching") : t("models.discoveryFetch")}
+            </ConfigButton>
+          </ConfigDetailActions>
+        </ConfigDetailHeader>
+        {discoveryState.phase === "error" && <div className="config-add-source-error" role="alert">{discoveryState.message}</div>}
+        {importing && (
+          <div className="provider-discovery">
             <input
+              type="search"
               value={discoveryQuery}
               onChange={(event) => setDiscoveryQuery(event.target.value)}
               placeholder={t("models.discoveryFilterPlaceholder", { count: discoveryState.models.length })}
               aria-label={t("models.discoveryFilter")}
-              style={{ ...inputStyle, width: "100%", minWidth: 0 }}
+              style={inputStyle}
             />
-
-            <div style={{ maxHeight: 220, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, background: "var(--bg-panel)" }}>
-              <label
-                style={{
-                  minHeight: 32, padding: "5px 9px", display: "flex", alignItems: "center", gap: 8,
-                  position: "sticky", top: 0, zIndex: 1, borderBottom: "1px solid var(--border)",
-                  background: "var(--bg)", cursor: selectableShownIds.length ? "pointer" : "default",
-                  color: "var(--text-muted)", fontSize: 10, fontWeight: 600,
-                }}
-              >
-                <input
-                  ref={selectShownRef}
-                  type="checkbox"
-                  checked={allShownSelected}
-                  disabled={selectableShownIds.length === 0}
-                  onChange={toggleShownModels}
-                  style={{ width: 13, height: 13, accentColor: "var(--accent)", flexShrink: 0 }}
-                />
+            <div className="provider-discovery-list">
+              <label>
+                <input ref={selectShownRef} type="checkbox" checked={allShownSelected}
+                  disabled={selectableShownIds.length === 0} onChange={toggleShownModels} />
                 {t("models.discoverySelectShown")}
               </label>
               {shownDiscoveredModels.length === 0 ? (
-                <div style={{ padding: 12, color: "var(--text-dim)", fontSize: 11 }}>{t("models.discoveryNoMatches")}</div>
-              ) : shownDiscoveredModels.map((model, index) => {
+                <div className="config-sidebar-message">{t("models.discoveryNoMatches")}</div>
+              ) : shownDiscoveredModels.map((model) => {
                 const alreadyAdded = existingModelIds.has(model.id);
-                const checked = selectedModelIds.includes(model.id);
                 return (
-                  <label
-                    key={model.id}
-                    style={{
-                      minHeight: 36, padding: "6px 9px", display: "flex", alignItems: "center", gap: 8,
-                      borderTop: index === 0 ? "none" : "1px solid var(--border)", cursor: alreadyAdded ? "default" : "pointer",
-                      opacity: alreadyAdded ? 0.65 : 1,
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked || alreadyAdded}
-                      disabled={alreadyAdded}
-                      onChange={() => toggleDiscoveredModel(model.id)}
-                      style={{ width: 13, height: 13, accentColor: "var(--accent)", flexShrink: 0 }}
-                    />
-                    <span style={{ minWidth: 0, flex: 1 }}>
-                      <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)", fontSize: 11 }}>{model.name ?? model.id}</span>
-                      {model.name && <code style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: 10, fontFamily: "var(--font-mono)" }}>{model.id}</code>}
+                  <label key={model.id}>
+                    <input type="checkbox" checked={selectedModelIds.includes(model.id) || alreadyAdded}
+                      disabled={alreadyAdded} onChange={() => toggleDiscoveredModel(model.id)} />
+                    <span>
+                      {model.name ?? model.id}
+                      {model.name && <code>{model.id}</code>}
                     </span>
-                    {alreadyAdded && <span style={{ color: "var(--text-dim)", fontSize: 10 }}>{t("models.discoveryAdded")}</span>}
+                    {alreadyAdded && <small>{t("models.discoveryAdded")}</small>}
                   </label>
                 );
               })}
             </div>
-
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-              <span title={discoveryState.endpoint} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-dim)", fontSize: 10 }}>
+            <div className="provider-discovery-actions">
+              <span title={discoveryState.endpoint}>
                 {filteredDiscoveredModels.length > shownDiscoveredModels.length
                   ? t("models.discoveryShowing", { shown: shownDiscoveredModels.length, total: filteredDiscoveredModels.length })
                   : t("models.discoveryFetched", { count: discoveryState.models.length })}
               </span>
-              <button
-                onClick={addSelectedModels}
-                disabled={selectedCount === 0}
-                style={{ height: 28, padding: "0 11px", border: "none", borderRadius: 5, background: selectedCount ? "var(--accent)" : "var(--bg-panel)", color: selectedCount ? "var(--accent-contrast)" : "var(--text-dim)", cursor: selectedCount ? "pointer" : "not-allowed", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" }}
-              >
-                {selectedCount
-                  ? t("models.discoveryAddSelectedCount", { count: selectedCount })
-                  : t("models.discoveryAddSelected")}
-              </button>
+              <ConfigButton variant="primary" onClick={addSelectedModels} disabled={selectedCount === 0}>
+                {selectedCount ? t("models.discoveryAddSelectedCount", { count: selectedCount }) : t("models.discoveryAddSelected")}
+              </ConfigButton>
             </div>
-          </>
+          </div>
         )}
-      </div>
 
+        <div className="provider-switch-row">
+          <div>
+            {t("models.enableAll")}
+            <EnabledModelsProviderSwitchNote providerId={name} controller={enabledModels} id={switchNoteId} />
+          </div>
+          <EnabledModelsProviderSwitch providerId={name} controller={enabledModels} noteId={switchNoteId} />
+        </div>
+      </section>
+      {confirmDelete && (
+        <ConfigConfirmDialog
+          heading={t("models.deleteProviderTitle", { provider: displayName })}
+          body={t("models.deleteProviderBody")}
+          cancelLabel={t("i18n.cancel")}
+          confirmLabel={t("i18n.delete")}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={onDelete}
+        />
+      )}
     </div>
   );
 }
