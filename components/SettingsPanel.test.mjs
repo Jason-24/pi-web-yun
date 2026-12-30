@@ -31,7 +31,7 @@ test("SettingsPanel tracks dirty editors and confirms before discarding on close
   assert.match(panelSource, /<AgentsConfig[^>]*onDirtyChange=\{onAgentsDirtyChange\}/);
   assert.match(panelSource, /<McpConfig[^>]*onDirtyChange=\{onMcpDirtyChange\}/);
   assert.match(panelSource, /<PluginsConfig[^>]*onTrustProject=\{onOpenTrustDialog\}/);
-  assert.match(panelSource, /listenForPanelEscape\(document, requestClose\)/);
+  assert.match(panelSource, /listenForPanelEscape\(document, editingSection \? detailNavigation\.closeDetail : requestClose\)/);
   assert.match(panelSource, /\{confirmClose && \(\s*<ConfigConfirmDialog/);
   assert.match(uiSource, /export function ConfigConfirmDialog/);
   assert.match(uiSource, /listenForStackedDialogEscape\(document, \(\) => cancelRef\.current\(\)\)/);

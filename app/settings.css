@@ -6,7 +6,7 @@
 .skills-save-status { margin: -8px 0 0; color: var(--text-muted); font-size: 11px; }
 .model-defaults {
   flex-shrink: 1;
-  min-height: 46px;
+  min-height: 48px;
   max-height: min(440px, 60dvh);
   overflow-y: auto;
   border-top: 1px solid var(--border);
@@ -20,7 +20,7 @@
   list-style: none;
   cursor: pointer;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 .model-defaults-toggle::-webkit-details-marker { display: none; }
 .model-defaults-toggle:hover { color: var(--text); background: var(--bg-hover); }
@@ -68,6 +68,208 @@
   display: flex;
   width: 100%;
   height: 100%;
+  justify-content: center;
+}
+
+.config-page-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 25px 22px;
+}
+
+.config-icon { flex: none; width: 22px; height: 22px; color: var(--text-muted); }
+
+.config-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.config-back:hover { background: var(--bg-hover); }
+.config-back .config-icon { transform: rotate(180deg); }
+.config-back:dir(rtl) .config-icon { transform: none; }
+.config-card-arrow:dir(rtl) { transform: scaleX(-1); }
+.config-back + .config-list-action { display: none; }
+
+/* The list and the editor share one reading column. Keep the list mounted for Back. */
+.config-split-view[data-pane="list"] > .config-detail,
+.config-split-view[data-pane="detail"] > .config-sidebar {
+  display: none;
+}
+.config-split-view[data-pane] > .config-sidebar {
+  container-type: inline-size;
+  width: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  background: transparent;
+}
+.config-split-view[data-pane] .config-sidebar-list {
+  flex: none;
+  overflow: visible;
+  padding: 2px 2px 22px;
+}
+/* Search and status stay in place while long lists scroll within the remaining height. */
+.config-split-view[data-pane] .config-sidebar-list[data-scroll-list] {
+  flex: 1 1 0;
+  min-height: 88px;
+  overflow: hidden auto;
+  scroll-padding-block: 4px;
+  --card-height: 72px;
+  --card-gap: 10px;
+}
+.config-split-view[data-pane] .config-sidebar-group,
+.config-row-window,
+.config-row-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--card-gap, 10px);
+}
+.config-row-block:empty {
+  height: var(--measured-height, calc((var(--card-height) + 2px + var(--card-gap)) * var(--block-size) - var(--card-gap)));
+}
+.config-split-view[data-pane] .config-sidebar-group {
+  margin-bottom: 16px;
+}
+.config-split-view[data-pane] .config-sidebar-group-label {
+  padding: 0 2px;
+  min-height: 28px;
+  color: var(--text);
+  font-size: 14px;
+}
+.config-list-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 3px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.config-list-tools .config-sidebar-filter {
+  width: min(46%, 240px);
+  min-width: 0;
+  margin: 0;
+  font-weight: 400;
+}
+.config-list-tools .config-sidebar-filter:only-child { width: 100%; }
+.config-list-tools .skills-sidebarContext { min-width: 0; padding: 0; gap: 2px; }
+.config-list-tools .skills-sidebarContext > span { font-size: 13px; color: var(--text); }
+.config-list-tools .skills-sidebarContext code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.config-card, .config-split-view[data-pane] .models-sidebar-group {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--bg);
+}
+.config-card {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  gap: 16px;
+  padding-inline-end: 16px;
+}
+.config-card > button.config-sidebar-item {
+  flex: 1;
+  gap: 13px;
+  min-height: var(--card-height, 72px);
+  height: auto;
+  padding: 13px 0;
+  padding-inline: 16px 0;
+  border-radius: inherit;
+  text-align: start;
+  color: var(--text);
+}
+.config-card > .config-sidebar-item::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.config-card > .config-sidebar-item:not(:disabled):is(:hover, :focus-visible, [aria-current]),
+.config-card > .config-sidebar-item[aria-current="page"]:hover { background: transparent; font-weight: inherit; }
+.config-card:has(> .config-sidebar-item:not(:disabled):is(:hover, :focus-visible)) { background: var(--bg-hover); }
+.config-card > .config-sidebar-item:not(:disabled):active { transform: none; }
+.config-card-copy { min-width: 0; flex: 1; }
+.config-card-name { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+.config-card-name .config-sidebar-text { flex: initial; color: var(--text); }
+.config-card-description {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A status dot in a card marks the corner of the row icon instead of reading as a bullet before the name. */
+.config-card-name > .config-status-dot {
+  position: absolute;
+  top: calc(50% + 3px);
+  inset-inline-start: 33px;
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 2px var(--bg);
+  pointer-events: none;
+}
+.config-card-name > .config-status-dot.is-active { background: var(--success); }
+.config-card:has(> .config-sidebar-item:not(:disabled):is(:hover, :focus-visible)) .config-card-name > .config-status-dot { box-shadow: 0 0 0 2px var(--bg-hover); }
+.config-card-arrow { display: flex; pointer-events: none; }
+.config-card-arrow .config-icon { width: 17px; height: 17px; }
+.config-card > .config-switch { z-index: 1; }
+.config-card:has(> .config-switch:disabled[aria-describedby]) .config-card-description {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.models-configure {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: 8px;
+  font-size: 13px;
+  color: var(--text);
+  pointer-events: none;
+}
+.models-configure .config-icon { width: 17px; height: 17px; }
+.config-split-view[data-pane] .model-defaults {
+  flex: none;
+  max-height: none;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  margin: 3px 2px 20px;
+}
+.config-split-view[data-pane] .model-defaults-toggle { font-size: 14px; color: var(--text); font-weight: 600; }
+.config-split-view[data-pane] .model-defaults-field > label,
+.config-split-view[data-pane] .model-defaults-meta { font-size: 12px; }
+.config-split-view[data-pane] .model-defaults-control { flex-direction: row; }
+.config-split-view[data-pane] .model-defaults-control .config-button { flex: none; align-self: stretch; font-size: 12px; }
+@container (min-width: 600px) {
+  .model-defaults-fields { grid-template-columns: 1.2fr 1fr; }
+  .model-defaults-meta { flex-direction: row; flex-wrap: wrap; gap: 12px; }
+}
+@container (max-width: 480px) {
+  .config-list-tools { align-items: stretch; flex-direction: column; }
+  .config-list-tools .config-sidebar-filter { width: 100%; }
+  .config-card { gap: 10px; padding-inline-end: 10px; }
+  .config-card > button.config-sidebar-item { gap: 10px; padding-inline-start: 12px; }
+  .models-configure { display: none; }
+  .config-card .config-icon { width: 19px; height: 19px; }
+  .config-card-arrow .config-icon { width: 15px; height: 15px; }
+  .config-card-name > .config-status-dot { inset-inline-start: 26px; }
 }
 
 .config-panel-root.is-modal {
@@ -173,9 +375,37 @@
 .config-sidebar-list {
   flex: 1;
   min-height: 0;
-  padding: 8px 6px;
+  padding: 8px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
 }
+
+.config-sidebar-filter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 12px 2px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.config-sidebar-filter:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.config-sidebar-filter svg { width: 16px; height: 16px; flex: none; color: var(--text-dim); }
+.config-sidebar-filter input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.config-sidebar-filter input::placeholder { color: var(--text-dim); }
 
 .config-sidebar-group {
   margin-bottom: 6px;
@@ -185,14 +415,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px 3px;
-  color: var(--text-dim);
+  padding: 10px 9px 6px;
+  color: var(--text-muted);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: 0;
-  text-transform: uppercase;
 }
 
 .config-sidebar-group-label-text {
@@ -210,6 +439,8 @@
   align-items: center;
   gap: 6px;
 }
+/* Only the embedded list has an individual switch on each row. */
+.config-split-view[data-pane] .config-sidebar-group-switch[data-single] { display: none; }
 
 .config-sidebar-group-count {
   font-family: var(--font-mono);
@@ -244,18 +475,18 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  height: 30px;
-  padding: 0 8px;
+  height: 38px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 8px;
   outline: none;
   background: transparent;
   color: var(--text);
   cursor: pointer;
   font-family: inherit;
-  font-size: 12px;
-  font-weight: 400;
-  text-align: left;
+  font-size: 14px;
+  font-weight: inherit;
+  text-align: start;
 }
 
 .config-sidebar-item:not(:disabled):hover,
@@ -268,7 +499,8 @@
   outline-offset: -2px;
 }
 
-.config-sidebar-item[aria-current="page"] {
+.config-sidebar-item[aria-current="page"],
+.config-sidebar-item[aria-current="page"]:hover {
   background: var(--bg-selected);
   font-weight: 600;
 }
@@ -278,12 +510,60 @@
   opacity: 0.5;
 }
 
+.config-sidebar-list > :is(.config-card, .models-sidebar-group) + :is(.config-card, .models-sidebar-group) { margin-top: 12px; }
+.models-sidebar-group > .config-card { border: 0; padding-inline-end: 10px; gap: 10px; }
+.models-sidebar-group > .config-detail-heading-note {
+  margin: -3px 16px 12px;
+  font-size: 12px;
+  text-align: start;
+}
+.models-toggle {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border-radius: 8px;
+  border: none;
+  cursor: pointer;
+}
+.models-toggle:disabled { opacity: .5; cursor: default; }
+.models-toggle:enabled:hover { background: var(--bg-hover); }
+.models-toggle .config-icon { width: 17px; height: 17px; }
+.models-toggle[aria-expanded="true"] .config-icon { transform: rotate(90deg); }
+.models-toggle[aria-expanded="false"]:dir(rtl) .config-icon { transform: scaleX(-1); }
+.config-split-view[data-pane] .models-group-body {
+  margin-inline: 12px;
+  border-top: 1px solid var(--border);
+  padding-block: 6px;
+}
+.config-split-view[data-pane] .models-sidebar-indented-item { padding-inline-start: 12px; color: var(--text); }
+.config-split-view[data-pane] .models-sidebar-indented-item::before { display: none; }
+.config-split-view[data-pane] .models-sidebar-model-footer { margin-top: 4px; gap: 4px; }
+.config-split-view[data-pane] .models-sidebar-add-item { color: var(--text-muted); }
+.models-thinking { padding: 2px 5px; border-radius: 4px; background: var(--bg-selected); color: var(--text-muted); font-size: 11px; }
+
 .models-sidebar-indented-item {
-  padding-left: 26px;
+  padding-inline-start: 34px;
+  font-size: 13px;
+  color: var(--text-muted);
+  position: relative;
+}
+
+.models-sidebar-indented-item[aria-current="page"] { color: var(--text); }
+.models-sidebar-indented-item::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 17px;
+  inset-block: 0;
+  border-inline-start: 1px solid var(--border);
 }
 
 .models-sidebar-model-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
 }
 
@@ -305,7 +585,7 @@
   color: var(--text-dim);
   cursor: pointer;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .models-sidebar-sort-button:not(:disabled):hover,
@@ -334,7 +614,7 @@
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .models-sidebar-select-button:not(:disabled):hover,
@@ -366,7 +646,7 @@
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -407,7 +687,13 @@
 }
 
 .models-sidebar-add-item {
-  color: var(--text-dim);
+  color: var(--text-muted);
+}
+.models-sidebar-add-item::before {
+  inset-block-end: 50%;
+}
+.models-sidebar-model-footer > .models-sidebar-add-item {
+  flex-basis: 92px;
 }
 
 .models-sidebar-add-item:not(:disabled):hover,
@@ -419,7 +705,131 @@
   flex-shrink: 0;
   color: var(--text-dim);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 12px;
+}
+
+/* Model and provider edits share the detail pane's available width. */
+.provider-editor,
+.provider-section,
+.provider-discovery {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 18px;
+}
+.provider-editor { gap: 22px; }
+.provider-editor h3,
+.model-detail-identity h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.provider-editor .config-detail-header-info { gap: 12px; }
+.provider-section {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 20px;
+  gap: 15px;
+}
+.provider-section h4 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.model-field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.provider-endpoint { grid-template-columns: minmax(0, 1.6fr) minmax(200px, 1fr); }
+.provider-id-control { display: flex; gap: 8px; align-items: center; }
+.provider-editor :is(input:not([type="checkbox"]), select),
+.model-field-pair input { height: 38px; }
+.config-detail :is(input, select, textarea):focus-visible,
+.model-provider-link:focus-visible,
+.provider-headers summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.provider-headers { min-width: 0; }
+.provider-headers summary {
+  width: fit-content;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  padding-block: 4px;
+}
+.provider-headers[open] summary { margin-bottom: 8px; }
+.provider-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  overflow-wrap: anywhere;
+}
+.provider-switch-row .config-detail-heading-note { margin-top: 4px; text-align: start; font-size: 12px; }
+.provider-discovery { gap: 10px; }
+.provider-discovery-list {
+  max-height: min(32dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  scroll-padding-top: 44px;
+}
+.provider-discovery-list label,
+.provider-discovery-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.provider-discovery-list label {
+  padding: 8px 12px;
+  min-height: 40px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.provider-discovery-list label:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-panel);
+  font-weight: 500;
+}
+.provider-discovery-list label + label { border-top: 1px solid var(--border); }
+.provider-discovery-list label:has(:disabled) { cursor: default; color: var(--text-dim); }
+.provider-discovery-list label:has(:enabled):hover { background: var(--bg-hover); }
+.provider-discovery-list input { width: 16px; height: 16px; accent-color: var(--accent); flex: none; }
+.provider-discovery-list span { flex: 1; min-width: 0; }
+.provider-discovery-list code { display: block; font: 12px/1.6 var(--font-mono); color: var(--text-muted); }
+.provider-discovery-actions { justify-content: space-between; flex-wrap: wrap; color: var(--text-muted); }
+.model-detail-identity { min-width: 0; }
+.model-provider-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.model-provider-link svg { flex: none; }
+.model-provider-link:dir(rtl) svg { transform: rotate(180deg); }
+.model-provider-link:hover, .provider-headers summary:hover { color: var(--text); }
+@container (max-width: 500px) {
+  .model-field-pair { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .provider-editor .config-detail-actions { margin: 0; justify-content: start; }
+  .provider-editor .config-button { white-space: normal; height: auto; min-height: 36px; padding-block: 6px; }
+  .provider-editor .config-detail-header-info { flex-basis: 100px; }
 }
 
 .oauth-paste-panel {
@@ -676,7 +1086,7 @@
   min-width: 0;
   overflow: hidden;
   font-family: inherit;
-  font-size: 12px;
+  font-size: inherit;
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -771,13 +1181,14 @@
 }
 
 .config-detail {
+  container-type: inline-size;
   flex: 1;
   min-width: 0;
   min-height: 0;
   padding: 20px;
   overflow-y: auto;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -831,24 +1242,24 @@
 
 .config-detail-title {
   color: var(--text);
-  font-size: 14px;
+  font-size: 20px;
+  overflow-wrap: anywhere;
   font-weight: 600;
   line-height: 1.35;
 }
 
 .config-section-title {
-  color: var(--text-dim);
-  font-size: 11px;
+  color: var(--text);
+  font-size: 15px;
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: 0;
-  text-transform: uppercase;
 }
 
 .config-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -859,7 +1270,6 @@
 
 /* Profile browsing is read-only; forms appear only for Edit or Create. */
 .agents-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.agents-panel .config-detail { padding: 28px 32px; container-type: inline-size; }
 .agents-profile-content { width: 100%; max-width: 900px; margin-inline: auto; gap: 22px; }
 .agents-profile-content > .config-detail-header { align-items: flex-start; gap: 20px; }
 .agents-profile-content .config-detail-header-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -945,8 +1355,7 @@
 
 .config-field-label {
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 13px;
   line-height: 1.35;
 }
 
@@ -1085,8 +1494,8 @@
 .config-detail-grid {
   display: grid;
   grid-template-columns: minmax(96px, 130px) minmax(0, 1fr);
-  gap: 9px 14px;
-  font-size: 12px;
+  gap: 14px 16px;
+  font-size: 13px;
   line-height: 1.45;
 }
 
@@ -1376,6 +1785,8 @@
   line-height: 1;
 }
 
+.config-footer:has(> .config-footer-status:empty):has(> .config-footer-actions:empty) { display: none; }
+
 .config-footer {
   display: flex;
   flex-shrink: 0;
@@ -1391,7 +1802,8 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .config-footer-status-summary.is-warning {
@@ -1437,7 +1849,7 @@
   gap: 6px;
   border-width: 1px;
   border-style: solid;
-  border-radius: 5px;
+  border-radius: 8px;
   cursor: pointer;
   font-family: inherit;
   letter-spacing: 0;
@@ -1446,15 +1858,15 @@
 }
 
 .config-button-default {
-  height: 32px;
+  height: 36px;
   padding: 0 14px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .config-button-small {
-  height: 28px;
+  height: 31px;
   padding: 0 10px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .config-button-primary {
@@ -1604,33 +2016,34 @@
 }
 
 .config-list-action {
-  flex-shrink: 0;
-  padding: 8px 6px;
-  border-top: 1px solid var(--border);
+  min-width: 0;
+  margin-inline-start: auto;
 }
 
 .config-list-action-button {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 6px;
   width: 100%;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 6px 14px;
   border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-dim);
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-contrast);
   cursor: pointer;
-  font-size: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
-.config-list-action-button:not(:disabled):hover,
-.config-list-action-button:not(:disabled):focus-visible {
-  background: var(--bg-hover);
-  color: var(--text-muted);
-  outline: none;
+.config-list-action-button svg { width: 16px; height: 16px; flex: none; }
+.config-list-action-button:not(:disabled):hover { opacity: .86; }
+.config-list-action-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .config-list-action-button[aria-current="page"] {
@@ -1865,10 +2278,18 @@
       grid-area: 1 / 2;
     }
 
-    .settings-dialog-main .config-sidebar {
-      width: clamp(200px, 29cqi, 260px);
-      background: var(--bg);
-    }
+  }
+
+  .config-panel-root.is-embedded > .config-panel-surface {
+    max-width: 840px;
+    padding-inline: clamp(20px, 5cqi, 48px);
+  }
+  .config-panel-root.is-embedded .config-detail { padding: 4px 6px 32px 4px; }
+  .config-panel-root.is-embedded .config-footer { padding: 14px 0; gap: 16px; }
+  .config-panel-root.is-embedded :is(.agents-feature-setting, .enabled-models-banner, .config-notice, .models-load-notice) {
+    margin-bottom: 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
   }
 }
 
@@ -2790,14 +3211,28 @@
   }
 
   .agents-feature-setting {
-    align-items: flex-start;
+    flex-direction: column;
+    align-items: stretch;
     gap: 10px;
-    padding: 10px 14px;
+    margin: 12px 14px 0;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
   }
 
   .agents-feature-actions {
     flex-wrap: wrap;
-    justify-content: flex-end;
+    justify-content: space-between;
+  }
+
+  .agents-concurrency-control {
+    white-space: normal;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .agents-concurrency-control input {
+    flex: none;
   }
 
   .config-detail {
@@ -2836,16 +3271,16 @@
   .config-split-view[data-pane] > .config-sidebar {
     flex: 1 1 auto;
     height: auto;
-    border-bottom: 0;
+    padding: 12px;
   }
-
-  .config-split-view[data-pane="list"] > .config-detail,
-  .config-split-view[data-pane="detail"] > .config-sidebar {
-    display: none;
+  .config-split-view[data-pane] .config-sidebar-list[data-scroll-list] { --card-height: 68px; }
+  .config-split-view[data-pane] .config-card > .config-sidebar-item {
+    height: auto;
+    min-height: var(--card-height, 68px);
   }
 
   .config-split-view[data-pane] .config-sidebar-item,
-  .config-split-view[data-pane] .config-list-action-button {
+  .config-page-heading .config-list-action-button {
     height: 44px;
     min-height: 44px;
     font-size: 14px;
@@ -2869,9 +3304,17 @@
 
   /* A section's settings above its list (Models' enabledModels, Sub-agents'
      switch) belong to the list level, not to each row's detail. */
-  .settings-section-host[data-phone-level="detail"] :is(.enabled-models-banner, .agents-feature-setting) {
+  .config-page-heading .settings-page-title,
+  .settings-section-host[data-phone-level="detail"] :is(.enabled-models-banner, .agents-feature-setting, .config-page-heading) {
     display: none;
   }
+  .config-page-heading { padding: 8px 14px 0; }
+  .config-page-heading .config-list-action { width: 100%; }
+  .config-sidebar-filter input { padding-block: 11px; }
+  .config-footer { flex-wrap: wrap; }
+  .config-footer-status { flex-basis: 140px; }
+  .config-footer-actions { margin-inline-start: auto; flex-wrap: wrap; max-width: 100%; }
+  .config-footer-actions .config-button-default { min-width: 76px; }
 }
 
 @keyframes saved-pop {
@@ -2917,6 +3360,8 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+/* Line up with the group label above the cards. */
+.config-split-view[data-pane] .mcp-sidebar-group-empty { padding: 0 2px; color: var(--text-muted); font-size: 13px; }
 
 /*
  * Settings › MCP can show up to six notices above its list (MCP off, another
@@ -3491,17 +3936,11 @@ select.mcp-add-input {
 
 /* Skills: scoped detail, sidebar and result notice layout. */
 .skills-panel { width: 100%; height: 100%; min-height: 0; min-width: 0; }
-.skills-panel .config-detail { padding: 28px 32px 40px; container-type: inline-size; }
-.skills-panel .config-sidebar { width: 260px; }
-.skills-panel .config-sidebar-list { padding: 8px 12px; }
-.skills-panel .config-sidebar-item { border-radius: 7px; min-height: 36px; }
-.skills-panel .config-sidebar-group-label { padding-top: 12px; }
-.skills-panel .config-footer { min-height: 52px; }
 .skills-detail, .skills-addPanel { max-width: 960px; margin: 0 auto; gap: 24px; }
 .skills-hero { padding: 0 0 2px; }
 .skills-heroTitle { display: flex; align-items: center; gap: 14px; }
-.skills-skillIcon { display: grid; place-items: center; flex-shrink: 0; width: 48px; height: 48px; border: 1px solid var(--border); border-radius: 12px; color: var(--accent); background: var(--bg-panel); }
-.skills-skillIcon svg { width: 27px; height: 27px; }
+.skills-skillIcon { display: grid; place-items: center; flex: none; }
+.skills-skillIcon .config-icon { width: 28px; height: 28px; }
 .skills-heroIdentity { min-width: 0; }
 .skills-eyebrow { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
 .skills-hero h2 { margin: 0; color: var(--text); font-size: 23px; font-weight: 600; line-height: 1.3; letter-spacing: -.4px; overflow-wrap: anywhere; }
@@ -3532,11 +3971,6 @@ select.mcp-add-input {
 .skills-sidebarContext { display: flex; flex-direction: column; gap: 6px; padding: 18px 16px 14px; }
 .skills-sidebarContext > span { font-size: 10px; color: var(--text-dim); }
 .skills-sidebarContext code { color: var(--text-muted); font: 11px/1.6 var(--font-mono); overflow-wrap: anywhere; }
-.skills-filter { display: flex; align-items: center; gap: 8px; margin: 0 12px 6px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); }
-.skills-filter:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.skills-filter svg { width: 15px; height: 15px; flex: 0 0 auto; color: var(--text-dim); }
-.skills-filter input { border: 0; background: transparent; outline: none; color: var(--text); padding: 9px 0; min-width: 0; width: 100%; font: inherit; font-size: 12px; }
-.skills-filter input::placeholder { color: var(--text-dim); }
 .skills-notice { display: flex; flex: 0 0 auto; gap: 10px; align-items: flex-start; padding: 12px 16px; margin: 14px 20px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); color: var(--text); font-size: 12px; line-height: 1.6; }
 .skills-noticeSuccess { border-color: color-mix(in srgb, var(--accent) 24%, var(--border)); }
 .skills-noticeWarning { border-color: color-mix(in srgb, #d97706 35%, var(--border)); }
@@ -3563,7 +3997,6 @@ select.mcp-add-input {
   .skills-notice { margin: 10px 12px 0; padding: 10px; }
   .skills-notice pre { max-height: 100px; }
   .skills-sidebarContext { padding: 16px; }
-  .skills-filter input { padding: 12px 0; }
   .skills-dismiss { width: 32px; height: 32px; }
 }
 

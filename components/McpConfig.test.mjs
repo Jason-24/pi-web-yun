@@ -442,8 +442,9 @@ test("the Code mode pane offers Automatic and Always on, and says once when its 
     { label: "Automatic", pressed: true, disabled: false, describedBy: undefined },
     { label: "Always on", pressed: false, disabled: false, describedBy: undefined },
   ]);
+  assert.match(text(automatic), /Add MCP Code mode Automatic/);
   assert.match(text(automatic),
-    /Add MCP Code mode The model calls tools from a short script; MCP tools use it by default\. Changes apply to sessions started afterwards\. Mode Automatic Always on Turns on when an MCP server that uses code mode connects\. Sandbox Available\./);
+    /Code mode The model calls tools from a short script; MCP tools use it by default\. Changes apply to sessions started afterwards\. Mode Automatic Always on Turns on when an MCP server that uses code mode connects\. Sandbox Available\./);
   // Said once, in the intro, not under every row.
   assert.equal(text(codemodeView({
     sandbox: { state: "available" },

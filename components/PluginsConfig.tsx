@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { sendAgentCommand } from "@/lib/agent-client";
 import type {
   PluginPackageInfo,
@@ -26,6 +26,7 @@ import {
   ConfigDetailGridRow,
   ConfigDetailHeader,
   ConfigDetailHeaderInfo,
+  ConfigDetailNavigationContext,
   ConfigDetailStack,
   ConfigDetailTitle,
   ConfigEmptyState,
@@ -36,6 +37,7 @@ import {
   ConfigSaveTarget,
   ConfigScopeTag,
   ConfigSidebar,
+  ConfigSidebarFilter,
   ConfigSidebarGroupLabel,
   ConfigSidebarGroupStatus,
   ConfigSidebarGroupSwitch,
@@ -44,7 +46,6 @@ import {
   ConfigSidebarText,
   ConfigSectionTitle,
   ConfigSplitView,
-  ConfigStatusDot,
   ConfigSwitch,
   ConfigTrustNotice,
 } from "./SettingsUi";
@@ -955,9 +956,28 @@ export function PluginsConfig({
   ).length;
   const hasCheckablePackages = packages.some((pkg) => pkg.canCheckForUpdates);
   const footerBusy = loading || busyKey !== null || checkingUpdates.size > 0 || updatingAll;
+  const navigation = useContext(ConfigDetailNavigationContext);
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLocaleLowerCase();
+  const visibleExtensions = standaloneExtensions.filter((item) => item.name.toLocaleLowerCase().includes(query));
+  const matches = (pkg: PluginPackageInfo) => !query || [pkg.source, pkg.description].some((value) => value?.toLocaleLowerCase().includes(query));
 
   return (
-    <ConfigPanelShell embedded={embedded} title={t("common.plugins")} subtitle={shortenPath(cwd)} closeLabel={t("i18n.close")} onClose={onClose}>
+    <ConfigPanelShell
+      embedded={embedded} title={t("common.plugins")} subtitle={shortenPath(cwd)} closeLabel={t("i18n.close")} onClose={onClose}
+      action={
+        <ConfigListAction
+          active={addMode}
+          onClick={() => {
+            setAddMode(true);
+            setActionError(null);
+            setActionMessage(null);
+          }}
+        >
+          {t("i18n.addPlugin")}
+        </ConfigListAction>
+      }
+    >
 
         {!projectResourcesLoaded && (
           <ConfigTrustNotice
@@ -969,6 +989,12 @@ export function PluginsConfig({
 
         <ConfigSplitView>
           <ConfigSidebar>
+            <div className="config-list-tools">
+              <span>{t("i18n.installed")} · {packages.length + standaloneExtensions.length}</span>
+              <ConfigSidebarFilter label={t("i18n.search")} value={filter} onChange={setFilter} />
+            </div>
+            {navigation && !navigation.detailOpen && actionError && <div role="alert" className="config-sidebar-message is-error">{actionError}</div>}
+            {navigation && !navigation.detailOpen && actionMessage && <div role="status" className="config-sidebar-message">{actionMessage}</div>}
             <ConfigSidebarList>
               {loading ? (
                 <div className="config-sidebar-message">
@@ -978,22 +1004,34 @@ export function PluginsConfig({
                 <div className="config-sidebar-message is-error">
                   {error}
                 </div>
-              ) : packages.length === 0 && standaloneExtensions.length === 0 ? (
+              ) : !packages.some(matches) && !visibleExtensions.length ? (
                 <div className="config-sidebar-message is-empty">
-                  {t("i18n.noPlugins")}
+                  {t(query ? "i18n.noResults" : "i18n.noPlugins")}
                 </div>
               ) : (
                 <>
-                  {standaloneExtensions.length > 0 && (
+                  {visibleExtensions.length > 0 && (
                     <div className="config-sidebar-group">
                       <ConfigSidebarGroupLabel>{t("i18n.extensions")}</ConfigSidebarGroupLabel>
-                      {standaloneExtensions.map((extension) => {
+                      {visibleExtensions.map((extension) => {
                         const key = extensionKey(extension);
                         return (
                           <ConfigSidebarItem
                             key={key}
                             active={!addMode && selected === key}
                             title={extension.path}
+                            icon="plug"
+                            iconName={extension.name}
+                            aria-label={extension.name}
+                            description={shortenPath(extension.path)}
+                            actions={
+                              <ConfigSwitch
+                                checked={extension.enabled}
+                                disabled={footerBusy}
+                                label={`${extension.name} · ${t(extension.enabled ? "i18n.disableExtension" : "i18n.enableExtension")}`}
+                                onChange={() => void toggleExtension(extension)}
+                              />
+                            }
                             onClick={() => {
                               setSelected(key);
                               setAddMode(false);
@@ -1001,7 +1039,6 @@ export function PluginsConfig({
                               setActionMessage(null);
                             }}
                           >
-                            <ConfigStatusDot active={extension.enabled} />
                             <ConfigSidebarText className={`is-grow${extension.enabled ? "" : " is-muted"}`}>
                               {extension.name}
                             </ConfigSidebarText>
@@ -1011,6 +1048,8 @@ export function PluginsConfig({
                     </div>
                   )}
                   {groupedPackages.map((group) => {
+                    const visiblePackages = group.packages.filter(matches);
+                    if (visiblePackages.length === 0) return null;
                     const enabledCount = group.packages.filter((pkg) => !pkg.disabled).length;
                     const allEnabled = enabledCount === group.packages.length;
                     return (
@@ -1020,7 +1059,7 @@ export function PluginsConfig({
                             <ConfigSidebarGroupSwitch
                               enabled={enabledCount}
                               total={group.packages.length}
-                              disabled={footerBusy}
+                              disabled={footerBusy || Boolean(query)}
                               loading={busyKey === `bulk:${group.scope}`}
                               label={t(allEnabled ? "plugins.groupSwitchOn" : "plugins.groupSwitchOff", { group: scopeLabel(group.scope, t) })}
                               onChange={(enabled) => void setGroupPackages(group.scope, group.packages, enabled)}
@@ -1032,7 +1071,7 @@ export function PluginsConfig({
                         {groupStatus?.scope === group.scope && (
                           <ConfigSidebarGroupStatus error={groupStatus.error} note={groupStatus.note} />
                         )}
-                        {group.packages.map((pkg) => {
+                        {visiblePackages.map((pkg) => {
                           const key = packageKey(pkg);
                           const isSelected = !addMode && selected === key;
                           return (
@@ -1040,6 +1079,19 @@ export function PluginsConfig({
                               key={key}
                               active={isSelected}
                               title={pkg.description ?? pkg.source}
+                              icon="plug"
+                              iconName={pkg.source}
+                              aria-label={pkg.source}
+                              description={pkg.description || resourceSummary(pkg, t)}
+                              actions={
+                                <ConfigSwitch
+                                  checked={!pkg.disabled}
+                                  disabled={footerBusy}
+                                  loading={busyKey === `${pkg.disabled ? "enable" : "disable"}:${key}`}
+                                  label={`${pkg.source} · ${t(pkg.disabled ? "i18n.enablePackage" : "i18n.disablePackage")}`}
+                                  onChange={(enabled) => void runAction(enabled ? "enable" : "disable", pkg)}
+                                />
+                              }
                               onClick={() => {
                                 setSelected(key);
                                 setAddMode(false);
@@ -1047,7 +1099,9 @@ export function PluginsConfig({
                                 setActionMessage(null);
                               }}
                             >
-                              <ConfigStatusDot active={!pkg.disabled} color={statusColor(pkg.status)} />
+                              {pkg.status !== "loaded" && pkg.status !== "disabled" && (
+                                <span style={{ color: statusColor(pkg.status) }}>{statusLabel(pkg.status, t)}</span>
+                              )}
                               <ConfigSidebarText className={`is-grow${pkg.disabled ? " is-muted" : ""}`}>
                                 {pkg.source}
                               </ConfigSidebarText>
@@ -1065,16 +1119,6 @@ export function PluginsConfig({
                 </>
               )}
             </ConfigSidebarList>
-            <ConfigListAction
-                active={addMode}
-                onClick={() => {
-                  setAddMode(true);
-                  setActionError(null);
-                  setActionMessage(null);
-                }}
-              >
-                 {t("i18n.addPlugin")}
-            </ConfigListAction>
           </ConfigSidebar>
 
           <ConfigDetail motionKey={addMode ? "add" : selected ?? ""}>

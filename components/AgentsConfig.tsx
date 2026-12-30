@@ -32,13 +32,14 @@ import {
   ConfigSaveTarget,
   ConfigScopeTag,
   ConfigSidebar,
+  ConfigSidebarFilter,
   ConfigSidebarGroupLabel,
   ConfigSidebarItem,
   ConfigSidebarList,
   ConfigSidebarText,
   ConfigSplitView,
-  ConfigStatusDot,
   ConfigSwitch,
+  useConfigDetailNavigation,
 } from "./SettingsUi";
 import { ModelSelector } from "./ModelSelector";
 import { projectTrustReloadKey } from "./settings-ui-helpers";
@@ -174,7 +175,11 @@ export function AgentsConfig({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
+  const { detailOpen, openDetail } = useConfigDetailNavigation();
   const [profiles, setProfiles] = useState<SubagentProfile[]>([]);
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLocaleLowerCase();
+  const visibleProfiles = profiles.filter((profile) => !query || [profile.displayName, profile.name, profile.description].some((value) => value?.toLocaleLowerCase().includes(query)));
   const [modelOptions, setModelOptions] = useState<ModelsData["modelList"]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelsError, setModelsError] = useState<string | null>(null);
@@ -453,25 +458,25 @@ export function AgentsConfig({
   // As `buildSubagentPromptPlan()` decides: no tools, skills or extensions.
   const chatOnlyDraft = draft.tools.length === 0 && !draft.loadSkills && !draft.loadExtensions;
 
-  const toggleEnabled = async (enabled: boolean) => {
-    if (editing) {
+  const toggleEnabled = async (enabled: boolean, target = selected) => {
+    if (editing && target === selected) {
       update("enabled", enabled);
       return;
     }
-    if (!selected || !isTogglableScope(selected.scope)) return;
+    if (!target || !isTogglableScope(target.scope)) return;
     setToggling(true);
     setError(null);
     try {
       const response = await fetch("/api/subagents/profiles", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cwd, scope: selected.scope, name: selected.name, enabled }),
+        body: JSON.stringify({ cwd, scope: target.scope, name: target.name, enabled }),
       });
       const data = await readJsonOrThrow<{ profile?: SubagentProfile }>(response);
       if (!data.profile) throw new Error(`HTTP ${response.status}`);
       const saved = data.profile;
       setProfiles((current) => current.map((profile) => profileKey(profile) === profileKey(saved) ? saved : profile));
-      setDraft((current) => ({ ...current, enabled: saved.enabled }));
+      if (target === selected) setDraft((current) => ({ ...current, enabled: saved.enabled }));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -550,7 +555,18 @@ export function AgentsConfig({
   };
 
   return (
-    <ConfigPanelShell embedded={embedded} title={t("common.agents")} subtitle={shortenPath(cwd)} closeLabel={t("agents.close")} onClose={onClose}>
+    <ConfigPanelShell
+      embedded={embedded} title={t("common.agents")} subtitle={shortenPath(cwd)} closeLabel={t("agents.close")} onClose={onClose}
+      action={
+        <ConfigListAction
+          active={creating}
+          onClick={() => { if (!creating) requestNavigation(beginCreate); }}
+          disabled={saving || toggling}
+        >
+          {t("agents.new")}
+        </ConfigListAction>
+      }
+    >
       <div
         className="agents-panel"
         onKeyDown={(event) => {
@@ -608,11 +624,16 @@ export function AgentsConfig({
       </div>
       <ConfigSplitView>
         <ConfigSidebar>
+          <div className="config-list-tools">
+            <ConfigSidebarFilter label={t("agentSwitcher.search")} value={filter} onChange={setFilter} />
+          </div>
           <ConfigSidebarList>
               {loading ? (
                 <div style={{ padding: 10, color: "var(--text-dim)", fontSize: 12 }}>{t("agents.loading")}</div>
+              ) : query && !visibleProfiles.length ? (
+                <div className="config-sidebar-message is-empty">{t("agentSwitcher.noMatches")}</div>
               ) : (["project", "global", "workspace", "builtin"] as const).map((scope) => {
-                const scopedProfiles = profiles.filter((profile) => profile.scope === scope);
+                const scopedProfiles = visibleProfiles.filter((profile) => profile.scope === scope);
                 if (scopedProfiles.length === 0) return null;
                 return (
                   <div key={scope} className="config-sidebar-group">
@@ -622,11 +643,22 @@ export function AgentsConfig({
                       return (
                         <ConfigSidebarItem
                           key={profileKey(profile)}
+                          icon="agent"
+                          iconName={profile.name}
+                          aria-label={profile.displayName}
+                          description={profile.description || profile.name}
+                          actions={
+                            <ConfigSwitch
+                              checked={profile.enabled}
+                              disabled={!isTogglableScope(profile.scope) || saving || toggling || (editing && profile === selected)}
+                              label={`${profile.displayName} · ${t(profile.enabled ? "agents.disable" : "agents.enable")}`}
+                              onChange={(enabled) => void toggleEnabled(enabled, profile)}
+                            />
+                          }
                           active={selectedKey === profileKey(profile) && !creating}
                           disabled={saving || toggling}
                           onClick={() => { if (selectedKey !== profileKey(profile) || creating) requestNavigation(() => selectProfile(profile)); }}
                         >
-                          <ConfigStatusDot active={profile.enabled} />
                           <ConfigSidebarText className={`is-grow${profile.enabled ? "" : " is-muted"}`}>{profile.displayName}</ConfigSidebarText>
                           {overridden && <span className="agents-overridden-label">{t("agents.overridden")}</span>}
                         </ConfigSidebarItem>
@@ -636,16 +668,9 @@ export function AgentsConfig({
                 );
               })}
           </ConfigSidebarList>
-          <ConfigListAction
-                active={creating}
-                onClick={() => { if (!creating) requestNavigation(beginCreate); }}
-                disabled={saving || toggling}
-              >
-                {t("agents.new")}
-          </ConfigListAction>
         </ConfigSidebar>
 
-        <ConfigDetail motionKey={JSON.stringify([selectedKey, mode])} resetScrollOnChange>
+        <ConfigDetail motionKey={JSON.stringify([selectedKey, mode])}>
           <ConfigDetailStack className="is-fill">
               {!selected && !creating ? (
                 <ConfigEmptyState>{t("agents.empty")}</ConfigEmptyState>
@@ -827,7 +852,9 @@ export function AgentsConfig({
         </ConfigDetail>
       </ConfigSplitView>
       <ConfigFooter status={(settingsError || error) ? <span role="alert" style={{ color: "var(--danger)" }}>{settingsError || error}</span> : <span role="status">{editing && !validDraft ? t("agents.invalidDraft") : dirty ? t("agents.unsaved") : savedOk ? t("i18n.saved") : editing ? t("agents.saveHint") : t("agents.viewHint")}</span>}>
-        {editing && (
+        {editing && embedded && !detailOpen ? (
+          <ConfigButton onClick={openDetail}>{t("settings.keepEditing")}</ConfigButton>
+        ) : editing && (
           <>
           <ConfigButton onClick={() => requestNavigation(cancelEditing)} disabled={saving || toggling}>{t("i18n.cancel")}</ConfigButton>
           <ConfigButton

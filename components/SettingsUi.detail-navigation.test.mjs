@@ -9,7 +9,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { ConfigDetailNavigationContext, ConfigSplitView } = await jiti.import("./SettingsUi.tsx");
+const { ConfigDetailNavigationContext, ConfigSidebarItem, ConfigSwitch, ConfigSplitView } = await jiti.import("./SettingsUi.tsx");
 
 const h = React.createElement;
 const noop = () => {};
@@ -21,6 +21,24 @@ const splitView = (navigation) => renderToStaticMarkup(navigation
   ? h(ConfigDetailNavigationContext.Provider, { value: navigation }, h(ConfigSplitView, null, "rows"))
   : h(ConfigSplitView, null, "rows"));
 const navigation = (detailOpen) => ({ detailOpen, openDetail: noop, closeDetail: noop, reportDetailTitle: noop });
+
+test("a settings row uses a monochrome topic icon and an independent switch", () => {
+  const render = (name) => renderToStaticMarkup(h(ConfigDetailNavigationContext.Provider, { value: navigation(false) },
+    h(ConfigSidebarItem, {
+      icon: "spark", iconName: name, description: "Installed",
+      actions: h(ConfigSwitch, { checked: true, label: "Enabled", onChange: noop }),
+    }, name),
+  ));
+  const rows = ["ui-review", "release-notes", "codebase-design", "writing"].map(render);
+  const icons = rows.map((html) => html.match(/<svg[^>]*>.*?<\/svg>/)?.[0]);
+  assert.equal(new Set(icons).size, rows.length);
+  for (const [i, html] of rows.entries()) {
+    assert.match(icons[i], /fill="none" stroke="currentColor"/);
+    assert.match(html, /<\/button><button[^>]+role="switch"/);
+    assert.equal(html.match(/role="switch"/g).length, 1);
+    assert.match(html, /aria-describedby="([^"]+)".*id="\1">Installed/);
+  }
+});
 
 test("inside Settings a split view says which pane a phone shows; elsewhere it stacks as before", () => {
   assert.equal(splitView(null), '<div class="config-split-view">rows</div>');

@@ -4,6 +4,7 @@ import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect,
 import type { ButtonHTMLAttributes, ClipboardEvent, CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
 import { useSurfaceTransition } from "@/hooks/useSurfaceTransition";
 import { listenForStackedDialogEscape } from "@/lib/stacked-dialog";
+import { ConfigIcon, type ConfigIconName } from "./ConfigIcon";
 
 type ConfigButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 type ConfigButtonSize = "small" | "default";
@@ -11,6 +12,7 @@ type ConfigButtonSize = "small" | "default";
 interface ConfigPanelShellProps {
   embedded: boolean;
   title: string;
+  action?: ReactNode;
   subtitle?: string;
   closeLabel?: string;
   onClose: () => void;
@@ -22,6 +24,7 @@ interface ConfigPanelShellProps {
 export function ConfigPanelShell({
   embedded,
   title,
+  action,
   subtitle,
   closeLabel = "Close",
   onClose,
@@ -29,6 +32,22 @@ export function ConfigPanelShell({
   width = 900,
   height = "78vh",
 }: ConfigPanelShellProps) {
+  const { detailOpen, closeDetail, backLabel } = useConfigDetailNavigation();
+  const heading = useRef<HTMLDivElement>(null);
+  const previousDetail = useRef(detailOpen);
+  useLayoutEffect(() => {
+    const changed = previousDetail.current !== detailOpen;
+    previousDetail.current = detailOpen;
+    const root = heading.current?.parentElement;
+    if (!changed || !root || root.closest("[hidden]")) return;
+    // Respect a form that focused its own input on mount.
+    if (detailOpen && root.querySelector(".config-detail :focus")) return;
+    const target = detailOpen
+      ? root.querySelector<HTMLElement>(".config-back")
+      : root.querySelector<HTMLElement>('.config-sidebar-item[aria-current="page"]') ??
+        root.querySelector<HTMLElement>(".config-list-action-button");
+    target?.focus();
+  }, [detailOpen]);
   const panelStyle = embedded
     ? undefined
     : ({
@@ -47,7 +66,17 @@ export function ConfigPanelShell({
       }}
     >
       <div className={embedded ? "config-panel-surface" : "config-panel-surface motion-open-dialog"} style={panelStyle}>
-        {!embedded && (
+        {embedded ? (
+          <div className="config-page-heading" ref={heading}>
+            {detailOpen && backLabel ? (
+              <button type="button" className="config-back" aria-label={backLabel} onClick={closeDetail}>
+                <ConfigIcon icon="right" />
+                {title}
+              </button>
+            ) : <h2 className="settings-page-title">{title}</h2>}
+            {action}
+          </div>
+        ) : (
           <div className="config-panel-header">
             <strong className="config-panel-title">{title}</strong>
             {subtitle && (
@@ -55,6 +84,7 @@ export function ConfigPanelShell({
                 {subtitle}
               </code>
             )}
+            {action}
             <button
               type="button"
               className="config-close-button"
@@ -73,12 +103,12 @@ export function ConfigPanelShell({
 }
 
 /**
- * A phone shows a split view one pane at a time: the list, then the detail a
- * row opens (SettingsPanel keeps the level and a Back button). Without a
- * provider, as outside Settings, both panes stack as before.
+ * Settings shows one pane at a time. On a phone, history and the mobile
+ * header handle Back. Standalone panels still show both panes.
  */
 export interface ConfigDetailNavigation {
   detailOpen: boolean;
+  backLabel?: string;
   openDetail: () => void;
   closeDetail: () => void;
   /** The active row's label, the phone's title over its detail. */
@@ -87,7 +117,7 @@ export interface ConfigDetailNavigation {
 
 export const ConfigDetailNavigationContext = createContext<ConfigDetailNavigation | null>(null);
 
-/** Opens or closes the detail pane on a phone; no-ops elsewhere. */
+/** Outside Settings the list and its detail share a view. */
 export function useConfigDetailNavigation(): ConfigDetailNavigation {
   return useContext(ConfigDetailNavigationContext) ?? NO_DETAIL_NAVIGATION;
 }
@@ -137,8 +167,63 @@ export function ConfigSidebar({ children }: { children: ReactNode }) {
   return <aside className="config-sidebar">{children}</aside>;
 }
 
-export function ConfigSidebarList({ children }: { children: ReactNode }) {
-  return <div className="config-sidebar-list">{children}</div>;
+export function ConfigSidebarList({ children, query }: { children: ReactNode; query?: string }) {
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (list.current && query !== undefined) list.current.scrollTop = 0;
+  }, [query]);
+  return (
+    <div
+      ref={list}
+      data-scroll-list={query !== undefined || undefined}
+      className="config-sidebar-list"
+      onKeyDown={(event) => {
+        // Browsing only moves focus. Activating a row can discard a draft or open a phone detail.
+        if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".config-sidebar-item:enabled"));
+        const index = rows.findIndex((row) => row === event.target);
+        if (index === -1) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1
+          : index + (event.key === "ArrowDown" ? 1 : -1);
+        rows[next]?.focus();
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function ConfigSidebarFilter({ label, value, onChange }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="config-sidebar-filter">
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" />
+      </svg>
+      <input
+        type="search"
+        value={value}
+        aria-label={label}
+        placeholder={label}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "Escape" && value) {
+            event.preventDefault();
+            onChange("");
+          } else if (event.key === "ArrowDown") {
+            event.preventDefault();
+            event.currentTarget.closest(".config-sidebar")?.querySelector<HTMLButtonElement>(".config-sidebar-item:enabled")?.focus();
+          }
+        }}
+      />
+    </label>
+  );
 }
 
 /** A sidebar group heading; `aside` sits at its right edge. */
@@ -181,7 +266,7 @@ export function ConfigSidebarGroupSwitch({
   onChange: (enabled: boolean) => void;
 }) {
   return (
-    <span className="config-sidebar-group-switch">
+    <span className="config-sidebar-group-switch" data-single={total === 1 || undefined}>
       <span className="config-sidebar-group-count">{enabled}/{total}</span>
       <ConfigSwitch
         checked={checked ?? (total > 0 && enabled === total)}
@@ -206,21 +291,40 @@ export function ConfigSidebarGroupStatus({ error, note }: { error?: string | nul
   );
 }
 
-/** A sidebar row; `ref` reaches its button (a prop since React 19), so a panel can move focus to it. */
-/** A row's click opens its detail on a phone, unless the handler called `preventDefault()`. */
+/** Keep row activation, switches and disclosure buttons separate for keyboard and touch users. */
 export function ConfigSidebarItem({
   active = false,
+  icon,
+  iconName,
+  description,
+  descriptionId,
+  actions,
+  disclosure,
   className,
   children,
   onClick,
   ref,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean; ref?: Ref<HTMLButtonElement> }) {
-  const { openDetail } = useConfigDetailNavigation();
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  active?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+  icon?: ConfigIconName;
+  iconName?: string;
+  description?: string;
+  descriptionId?: string;
+  actions?: ReactNode;
+  disclosure?: ReactNode;
+}) {
+  const navigation = useContext(ConfigDetailNavigationContext);
+  const { openDetail } = navigation ?? NO_DETAIL_NAVIGATION;
   const buttonRef = useReportDetailTitle(active, ref);
-  return (
+  const generatedId = useId();
+  const copyId = descriptionId ?? generatedId;
+  const card = navigation && icon;
+  const button = (
     <button
       type="button"
+      aria-describedby={card && description ? copyId : undefined}
       {...props}
       ref={buttonRef}
       onClick={(event) => {
@@ -230,8 +334,24 @@ export function ConfigSidebarItem({
       aria-current={active ? "page" : undefined}
       className={["config-sidebar-item", className].filter(Boolean).join(" ")}
     >
-      {children}
+      {card ? (
+        <>
+          <ConfigIcon icon={card} name={iconName} />
+          <span className="config-card-copy">
+            <span className="config-card-name">{children}</span>
+            {description && <span className="config-card-description" id={copyId}>{description}</span>}
+          </span>
+        </>
+      ) : children}
     </button>
+  );
+  if (!card) return button;
+  return (
+    <div className="config-card">
+      {button}
+      {actions}
+      {disclosure ?? <span className="config-card-arrow"><ConfigIcon icon="right" /></span>}
+    </div>
   );
 }
 
@@ -288,10 +408,10 @@ export function ConfigSectionTitle({ children }: { children: ReactNode }) {
   return <div className="config-section-title">{children}</div>;
 }
 
-export function ConfigField({ label, children, style, ref }: { label: ReactNode; children: ReactNode; style?: CSSProperties; ref?: Ref<HTMLDivElement> }) {
+export function ConfigField({ label, htmlFor, children, style, ref }: { label: ReactNode; htmlFor?: string; children: ReactNode; style?: CSSProperties; ref?: Ref<HTMLDivElement> }) {
   return (
     <div ref={ref} className="config-field" style={style}>
-      <span className="config-field-label">{label}</span>
+      {htmlFor ? <label className="config-field-label" htmlFor={htmlFor}>{label}</label> : <span className="config-field-label">{label}</span>}
       {children}
     </div>
   );
@@ -738,13 +858,13 @@ export function ConfigEmptyState({ children }: { children: ReactNode }) {
   return <div className="config-empty-state">{children}</div>;
 }
 
-export function ConfigDetail({ children, style, motionKey, resetScrollOnChange = false }: { children: ReactNode; style?: CSSProperties; motionKey?: string; resetScrollOnChange?: boolean }) {
+export function ConfigDetail({ children, style, motionKey }: { children: ReactNode; style?: CSSProperties; motionKey?: string }) {
   const detailRef = useRef<HTMLDivElement>(null);
   const previousKey = useRef(motionKey);
   useLayoutEffect(() => {
-    if (resetScrollOnChange && previousKey.current !== motionKey && detailRef.current) detailRef.current.scrollTop = 0;
+    if (previousKey.current !== motionKey && detailRef.current) detailRef.current.scrollTop = 0;
     previousKey.current = motionKey;
-  }, [motionKey, resetScrollOnChange]);
+  }, [motionKey]);
   useSurfaceTransition(detailRef, motionKey ?? null, { desktopOnly: true });
   return (
     <div ref={detailRef} className="config-detail" style={style}>
@@ -851,7 +971,7 @@ export function ConfigSwitch({
   );
 }
 
-/** The list's add button; like a row, its click opens the detail on a phone unless prevented. */
+/** Add opens the detail unless its handler opens a separate picker. */
 export function ConfigListAction({ active = false, children, className, onClick, ref, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean; ref?: Ref<HTMLButtonElement> }) {
   const { openDetail } = useConfigDetailNavigation();
   const buttonRef = useReportDetailTitle(active, ref);

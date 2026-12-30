@@ -822,7 +822,7 @@ export function SettingsPanel({
     () => new Set([section]),
   );
   // Which sections need a project is decided once, in lib/settings-navigation.ts.
-  const sections: { id: SettingsSection; label: string; requiresProject: boolean }[] = ([
+  const sections: { id: SettingsSection; label: string; requiresProject: boolean }[] = useMemo(() => ([
     { id: "general", label: t("settings.general") },
     { id: "typography", label: t("settings.typography") },
     { id: "notifications", label: t("settings.noticesAndNotifications") },
@@ -832,7 +832,7 @@ export function SettingsPanel({
     { id: "agents", label: t("common.agents") },
     { id: "plugins", label: t("common.plugins") },
     { id: "mcp", label: t("settings.mcp") },
-  ] as const).map((item) => ({ ...item, requiresProject: settingsSectionRequiresProject(item.id) }));
+  ] as const).map((item) => ({ ...item, requiresProject: settingsSectionRequiresProject(item.id) })), [t]);
   const sectionRequiresProject = settingsSectionRequiresProject(section);
   const isPhone = useIsMobile();
   const phone = usePhoneSettingsLevel(isPhone, openAtHome);
@@ -902,18 +902,45 @@ export function SettingsPanel({
   const sectionLabel = sections.find((item) => item.id === section)?.label ?? t("settings.title");
   // Named by the detail's active row (ConfigSidebarItem); none until one reports.
   const [detailTitle, setDetailTitle] = useState<string | null>(null);
-  const detailNavigation = useMemo<ConfigDetailNavigation>(() => ({
-    detailOpen: phone.level === "detail",
-    openDetail: () => {
-      if (phoneLevelRef.current !== "section") return;
-      setDetailTitle(null);
-      enterPhoneLevel("detail");
-    },
-    closeDetail: () => {
-      if (phoneLevelRef.current === "detail") goUpPhoneLevel();
-    },
-    reportDetailTitle: setDetailTitle,
-  }), [enterPhoneLevel, goUpPhoneLevel, phone.level, phoneLevelRef]);
+  // Each visited section keeps its own editor and draft across tab changes.
+  const [desktopDetails, setDesktopDetails] = useState<Partial<Record<SettingsSection, boolean>>>({});
+  // Project-scoped sections remount when cwd changes, so clear their desktop detail state.
+  useEffect(() => {
+    setDesktopDetails((current) => (
+      current.skills || current.agents || current.plugins || current.mcp
+        ? { ...current, skills: false, agents: false, plugins: false, mcp: false }
+        : current
+    ));
+  }, [cwd]);
+  const editingSection = !isPhone && desktopDetails[section] === true;
+  const sectionDetailNavigations = useMemo(() => {
+    const map = {} as Record<SettingsSection, ConfigDetailNavigation>;
+    for (const item of sections) {
+      const open = isPhone
+        ? section === item.id && phone.level === "detail"
+        : desktopDetails[item.id] === true;
+      map[item.id] = {
+        detailOpen: open,
+        backLabel: isPhone ? undefined : t("settings.backTo", { name: item.label }),
+        openDetail: () => {
+          if (!isPhone) {
+            setDesktopDetails((current) => (current[item.id] ? current : { ...current, [item.id]: true }));
+            return;
+          }
+          if (section !== item.id || phoneLevelRef.current !== "section") return;
+          setDetailTitle(null);
+          enterPhoneLevel("detail");
+        },
+        closeDetail: () => {
+          if (!isPhone) setDesktopDetails((current) => (current[item.id] ? { ...current, [item.id]: false } : current));
+          else if (section === item.id && phoneLevelRef.current === "detail") goUpPhoneLevel();
+        },
+        reportDetailTitle: isPhone && section === item.id ? setDetailTitle : () => {},
+      };
+    }
+    return map;
+  }, [desktopDetails, enterPhoneLevel, goUpPhoneLevel, isPhone, phone.level, phoneLevelRef, section, sections, t]);
+  const detailNavigation = sectionDetailNavigations[section];
 
   // Only remember a section that actually opened, even if a pending switch was interrupted.
   useEffect(() => setLastSettingsSection(section), [section]);
@@ -921,7 +948,8 @@ export function SettingsPanel({
   // Bubble phase, unless something nearer handled the key. The trust dialog,
   // which opens above Settings, takes Escape in the capture phase and stops it,
   // so one Escape closes that dialog and leaves Settings open.
-  useEffect(() => listenForPanelEscape(document, requestClose), [requestClose]);
+  useEffect(() => listenForPanelEscape(document, editingSection ? detailNavigation.closeDetail : requestClose),
+    [detailNavigation, editingSection, requestClose]);
 
   // Focus moves into Settings as it opens and back to what had it once it closes. Left
   // on the chat composer (a bare /mcp opens Settings from there), Escape would reach the
@@ -939,6 +967,7 @@ export function SettingsPanel({
   }, [cwd, sectionRequiresProject]);
 
   const activateSection = (nextSection: SettingsSection) => {
+    if (nextSection === section && editingSection) detailNavigation.closeDetail();
     setMountedSections((current) => current.has(nextSection) ? current : new Set(current).add(nextSection));
     setSection(nextSection);
   };
@@ -957,7 +986,9 @@ export function SettingsPanel({
       data-phone-level={isPhone ? phone.level : undefined}
       className="settings-section-host"
     >
-      {content}
+      <ConfigDetailNavigationContext.Provider value={sectionDetailNavigations[id]}>
+        {content}
+      </ConfigDetailNavigationContext.Provider>
     </div>
   ) : null;
 
@@ -1069,7 +1100,6 @@ export function SettingsPanel({
               })}
             </nav>
           )}
-          <ConfigDetailNavigationContext.Provider value={detailNavigation}>
           {sectionHost("general", <GeneralSettings quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange}
             archivedCount={archivedCount} onOpenArchive={requestArchive} />)}
           {sectionHost("typography", <TypographySettings />)}
@@ -1083,7 +1113,6 @@ export function SettingsPanel({
           {cwd && sectionHost("plugins", <PluginsConfig embedded key={cwd} cwd={cwd} sessionId={sessionId} trust={projectTrust} onTrustProject={onOpenTrustDialog} onClose={requestClose} onReloaded={onSessionReloaded} />)}
           {/* No project needed: the global mcp.json is listed alone, and a project adds its group. */}
           {sectionHost("mcp", <McpConfig embedded key={cwd ?? ""} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onProjectTrustChanged={onProjectTrustChanged} onDirtyChange={onMcpDirtyChange} onClose={requestClose} />)}
-          </ConfigDetailNavigationContext.Provider>
         </main>
       </div>
       {confirmClose && (

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { ConfigListRows } from "./ConfigListRows";
 import type { McpExposure } from "@earendil-works/pi-coding-agent";
 import type {
   CodemodeMode,
@@ -55,7 +56,9 @@ import {
   ConfigPanelShell,
   ConfigScopeSwitch,
   ConfigScopeTag,
+  ConfigDetailNavigationContext,
   ConfigSidebar,
+  ConfigSidebarFilter,
   ConfigSidebarGroupLabel,
   ConfigSidebarGroupStatus,
   ConfigSidebarGroupSwitch,
@@ -366,8 +369,11 @@ export function McpConfig({
   // servers and notices follow while the selection stays.
   const trustKey = projectTrustReloadKey(trust);
   useEffect(() => {
-    void refresh();
+    // Let cleanup cancel a superseded mount before it starts a disk scan.
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) void refresh(); });
     return () => {
+      cancelled = true;
       requestRef.current += 1;
       controllerRef.current?.abort();
     };
@@ -917,7 +923,10 @@ export function McpConfigView({
   onDirtyChange?: (dirty: boolean) => void;
   onClose: () => void;
 }) {
+  const navigation = useContext(ConfigDetailNavigationContext);
   const { t } = useI18n();
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLocaleLowerCase();
   const [editDirty, setEditDirty] = useState(false);
   const [pendingEditNav, setPendingEditNav] = useState<(() => void) | null>(null);
   useEffect(() => {
@@ -944,10 +953,16 @@ export function McpConfigView({
   const unavailableNoticeId = useId();
   const trustNoticeId = useId();
   // The panel's own test results count as each server's status while they are the newest.
-  const data = load.state === "loaded" ? mcpWithTestResults(load.data, tests) : undefined;
-  const groups = data ? mcpServerGroups(data, Boolean(cwd)) : [];
-  const context = data ? mcpRowContext(data) : undefined;
-  const servers = groups.flatMap((group) => group.servers);
+  const data = useMemo(() => load.state === "loaded" ? mcpWithTestResults(load.data, tests) : undefined, [load, tests]);
+  const groups = useMemo(() => data ? mcpServerGroups(data, Boolean(cwd)) : [], [data, cwd]);
+  const context = useMemo(() => data ? mcpRowContext(data) : undefined, [data]);
+  const servers = useMemo(() => groups.flatMap((group) => group.servers), [groups]);
+  const matchingGroups = useMemo(() => groups.flatMap((group) => {
+    const visible = query ? group.servers.filter((server) =>
+      server.name.toLocaleLowerCase().includes(query) || server.description?.toLocaleLowerCase().includes(query)
+    ) : group.servers;
+    return query && !visible.length ? [] : [{ group, visible }];
+  }), [groups, query]);
   const selectedServer = servers.find((server) => mcpServerKey(server) === selected);
   const addedServer = added ? servers.find((server) => mcpServerKey(server) === added.key) : undefined;
   const unavailable = data ? mcpUnavailableNotice(data.mcp) : undefined;
@@ -1031,6 +1046,11 @@ export function McpConfigView({
       subtitle={cwd ? shortenPath(cwd) : undefined}
       closeLabel={t("i18n.close")}
       onClose={onClose}
+      action={data && (
+        <ConfigListAction ref={addActionRef} active={adding} onClick={guardedAddOpen}>
+          {t("mcp.add.action")}
+        </ConfigListAction>
+      )}
     >
       {/* Up to six at once: they scroll in their own box, so the list and the pane keep most of the height. */}
       <div className="mcp-config-notices">
@@ -1081,7 +1101,13 @@ export function McpConfigView({
 
       <ConfigSplitView>
         <ConfigSidebar>
-          <ConfigSidebarList>
+          {data && <div className="config-list-tools">
+            <ConfigSidebarFilter label={t("i18n.search")} value={filter} onChange={setFilter} />
+          </div>}
+          {navigation && !navigation.detailOpen && actionError && <p role="alert" className="mcp-config-line is-error">
+            {t("mcp.actionFailed")} {actionFailureText(actionError.failure, t)}
+          </p>}
+          <ConfigSidebarList query={query}>
             {load.state === "loading" ? (
               <div className="config-sidebar-message">{t("i18n.loading")}</div>
             ) : load.state === "failed" ? (
@@ -1090,28 +1116,31 @@ export function McpConfigView({
               </div>
             ) : data && context ? (
               <>
-                {/* First, so the 190px phone sidebar always shows it, however many servers follow. */}
-                <div className="config-sidebar-group">
+                {!query && <div className="config-sidebar-group">
                   <McpCodemodeRow
                     codemode={data.codemode}
                     active={!adding && selected === MCP_CODEMODE_SELECTION}
                     rowRef={selectedRowRef}
                     onSelect={guardedSelect}
                   />
-                </div>
-                {groups.map((group) => {
+                </div>}
+                {query && !matchingGroups.length && <div className="config-sidebar-message">{t("i18n.noResults")}</div>}
+                {matchingGroups.map(({ group, visible }) => {
                   const block = writeBlock(group.scope);
                   return (
                     <McpServerGroupList
                       key={group.scope}
                       group={group}
                       context={context}
+                      visible={visible}
+                      filtering={Boolean(query)}
+                      onSwitch={onServerSwitch}
                       selected={adding ? null : selected}
                       selectedRowRef={selectedRowRef}
                       block={block}
                       blockNoticeId={blockNoticeId(block)}
                       busy={busy}
-                      controlsBusy={controlsBusy}
+                      controlsBusy={controlsBusy || editDirty}
                       status={groupStatus?.scope === group.scope ? groupStatus : null}
                       onSelect={guardedSelect}
                       onGroupSwitch={onGroupSwitch}
@@ -1121,11 +1150,6 @@ export function McpConfigView({
               </>
             ) : null}
           </ConfigSidebarList>
-          {data && (
-            <ConfigListAction ref={addActionRef} active={adding} onClick={guardedAddOpen}>
-              {t("mcp.add.action")}
-            </ConfigListAction>
-          )}
         </ConfigSidebar>
 
         <ConfigDetail motionKey={adding ? "add" : selected ?? ""}>
@@ -1321,6 +1345,7 @@ function McpCodemodeRow({
   return (
     <ConfigSidebarItem
       ref={active ? rowRef : undefined}
+      icon="terminal"
       active={active}
       aria-label={t("mcp.codemode.rowLabel", { state: stateText })}
       onClick={() => onSelect(MCP_CODEMODE_SELECTION)}
@@ -1346,8 +1371,18 @@ function groupStatusText(status: McpGroupStatus, t: Translate): { note?: string;
   return { ...(note ? { note } : {}), ...(error ? { error } : {}) };
 }
 
+/** A malformed entry cannot store an enabled flag. A password reference can only be turned off. */
+function serverSwitchBlock(server: McpServerInfo) {
+  if (server.notAnObject) return "entry-not-object";
+  if (!server.enabled && server.webPasswordField !== undefined) return "web-password";
+  return undefined;
+}
+
 function McpServerGroupList({
   group,
+  visible,
+  filtering,
+  onSwitch,
   context,
   selected,
   selectedRowRef,
@@ -1360,6 +1395,9 @@ function McpServerGroupList({
   onGroupSwitch,
 }: {
   group: McpServerGroup;
+  visible: McpServerInfo[];
+  filtering: boolean;
+  onSwitch: (server: McpServerInfo, enabled: boolean) => void;
   context: McpRowContext;
   selected: string | null;
   /** Set to the selected row's button, when it is in this group. */
@@ -1375,6 +1413,7 @@ function McpServerGroupList({
   onGroupSwitch: (scope: McpScope, servers: McpServerInfo[], enabled: boolean) => void;
 }) {
   const { t } = useI18n();
+  const id = useId();
   const { enabled, total } = mcpGroupCounts(group.servers);
   // On only while every server it can turn on is: a partial group reads as off beside its count, and one
   // click completes it; an entry it never turns on (PI_WEB_PASSWORD, not an object) cannot hold it off.
@@ -1389,7 +1428,7 @@ function McpServerGroupList({
             enabled={enabled}
             total={total}
             checked={checked}
-            disabled={controlsBusy || block !== undefined}
+            disabled={filtering || controlsBusy || block !== undefined}
             loading={busy === `group:${group.scope}`}
             describedBy={block ? blockNoticeId : undefined}
             label={t(checked ? "mcp.groupSwitchOn" : "mcp.groupSwitchOff", { group: scopeLabel(group.scope, t) })}
@@ -1401,27 +1440,46 @@ function McpServerGroupList({
       </ConfigSidebarGroupLabel>
       {statusText && <ConfigSidebarGroupStatus note={statusText.note} error={statusText.error} />}
       {emptyKey && <div className="mcp-sidebar-group-empty">{t(emptyKey)}</div>}
-      {group.servers.map((server) => {
-        const key = mcpServerKey(server);
-        const state = mcpServerRowState(server, context);
-        const tone = mcpRowStateTone(state);
-        const badgeKey = MCP_ROW_STATE_BADGE_KEYS[state];
-        const name = revealHiddenCharacters(server.name);
-        return (
-          <ConfigSidebarItem
-            key={key}
-            ref={selected === key ? selectedRowRef : undefined}
-            active={selected === key}
-            // The dot is aria-hidden, so the state is part of the row's name.
-            aria-label={t("mcp.rowLabel", { name, state: t(mcpRowStateLabelKey(state, server.status)) })}
-            onClick={() => onSelect(key)}
-          >
-            <ConfigStatusDot {...mcpStatusDot(tone)} />
-            <ConfigSidebarText className={`is-grow${tone === "on" ? "" : " is-muted"}`}>{name}</ConfigSidebarText>
-            {badgeKey && <span className={`mcp-sidebar-badge is-${tone}`}>{t(badgeKey)}</span>}
-          </ConfigSidebarItem>
-        );
-      })}
+      <ConfigListRows items={visible} selectedIndex={selected ? visible.findIndex((server) => mcpServerKey(server) === selected) : -1}>
+        {(server, index) => {
+          const key = mcpServerKey(server);
+          const state = mcpServerRowState(server, context);
+          const tone = mcpRowStateTone(state);
+          const badgeKey = MCP_ROW_STATE_BADGE_KEYS[state];
+          const name = revealHiddenCharacters(server.name);
+          const restriction = block ?? serverSwitchBlock(server);
+          const reason = restriction && !blockNoticeId ? t(`mcp.reason.${restriction}`) : undefined;
+          const descriptionId = `${id}-description-${index}`;
+          return (
+            <ConfigSidebarItem
+              key={key}
+              icon="server"
+              iconName={name}
+              description={reason ?? (server.description ? revealHiddenCharacters(server.description) : server.transport && t(`mcp.transport.${server.transport}`))}
+              descriptionId={descriptionId}
+              actions={
+                <ConfigSwitch
+                  checked={server.enabled}
+                  disabled={controlsBusy || Boolean(restriction)}
+                  loading={busy === `switch:${key}`}
+                  describedBy={reason ? descriptionId : blockNoticeId}
+                  label={t(server.enabled ? "mcp.server.switchOff" : "mcp.server.switchOn", { name })}
+                  onChange={(enabled) => onSwitch(server, enabled)}
+                />
+              }
+              ref={selected === key ? selectedRowRef : undefined}
+              active={selected === key}
+              // The dot is aria-hidden, so the state is part of the row's name.
+              aria-label={t("mcp.rowLabel", { name, state: t(mcpRowStateLabelKey(state, server.status)) })}
+              onClick={() => onSelect(key)}
+            >
+              <ConfigStatusDot {...mcpStatusDot(tone)} />
+              <ConfigSidebarText className={`is-grow${tone === "on" ? "" : " is-muted"}`}>{name}</ConfigSidebarText>
+              {badgeKey && <span className={`mcp-sidebar-badge is-${tone}`}>{t(badgeKey)}</span>}
+            </ConfigSidebarItem>
+          );
+        }}
+      </ConfigListRows>
     </div>
   );
 }
@@ -1550,22 +1608,18 @@ function McpServerDetail({
   const inProjectNoteId = useId();
   const key = mcpServerKey(server);
   const name = revealHiddenCharacters(server.name);
-  // The route never turns on an entry that references PI_WEB_PASSWORD; turning one off still works.
-  const passwordKeepsOff = !server.enabled && server.webPasswordField !== undefined;
-  // An entry that is not an object has no `enabled` to write; Remove still works.
-  const switchless = server.notAnObject === true;
+  const restriction = serverSwitchBlock(server);
+  const passwordKeepsOff = restriction === "web-password";
   // The note under the controls: why they cannot be used, or, under -builtin:mcp, that a change is
   // written but no session connects its servers. Nothing when they simply work.
   // A block the notice above the list already states is not repeated here; the controls point at that notice.
   const note = block
     ? (blockNoticeId ? undefined : t(`mcp.reason.${block}`))
-    : switchless
-      ? t("mcp.reason.entry-not-object")
-      : passwordKeepsOff
-        ? t("mcp.reason.web-password")
-        : savedWhileOff
-          ? t("mcp.write.savedWhileOff")
-          : undefined;
+    : restriction
+      ? t(`mcp.reason.${restriction}`)
+      : savedWhileOff
+        ? t("mcp.write.savedWhileOff")
+        : undefined;
   const whyId = note ? noteId : block ? blockNoticeId : undefined;
   // A test, sign-in or sign-out block that is the write block is said by that notice too.
   const saidAbove = (reason: McpTestBlock | undefined) => reason !== undefined && reason === block && blockNoticeId !== undefined;
@@ -1615,7 +1669,7 @@ function McpServerDetail({
             </ConfigButton>
             <ConfigSwitch
               checked={server.enabled}
-              disabled={controlsBusy || block !== undefined || switchless || passwordKeepsOff}
+              disabled={controlsBusy || block !== undefined || Boolean(restriction)}
               loading={busy === `switch:${key}`}
               describedBy={whyId}
               label={t(server.enabled ? "mcp.server.switchOff" : "mcp.server.switchOn", { name })}

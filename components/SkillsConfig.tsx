@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useCallback, useContext, useLayoutEffect, useMemo, useRef } from "react";
+import { ConfigIcon } from "./ConfigIcon";
+import { ConfigListRows } from "./ConfigListRows";
 import { useI18n } from "@/hooks/useI18n";
 import type {
   SkillContentResponse,
@@ -25,6 +27,7 @@ import {
   ConfigDetail,
   ConfigDetailHeader,
   ConfigDetailHeaderInfo,
+  ConfigDetailNavigationContext,
   ConfigDetailStack,
   ConfigEmptyState,
   ConfigField,
@@ -35,6 +38,7 @@ import {
   ConfigSaveTarget,
   ConfigScopeTag,
   ConfigSidebar,
+  ConfigSidebarFilter,
   ConfigSidebarGroupLabel,
   ConfigSidebarGroupStatus,
   ConfigSidebarGroupSwitch,
@@ -42,7 +46,6 @@ import {
   ConfigSidebarList,
   ConfigSidebarText,
   ConfigSplitView,
-  ConfigStatusDot,
   ConfigSwitch,
   ConfigTrustNotice,
 } from "./SettingsUi";
@@ -52,6 +55,34 @@ import { SkillScopeTransfer, type SkillTransferResult } from "./SkillScopeTransf
 import type { Translate } from "@/lib/i18n/types";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
+
+async function readSkillListing(response: Response, onPreview: (skills: Skill[]) => void): Promise<Partial<SkillsResponse>> {
+  if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("application/x-ndjson")) {
+    return readJsonOrThrow(response);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const pending: string[] = [];
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("Incomplete skill listing");
+      // Search only the new chunk. A large final catalog can span many reads.
+      const lines = decoder.decode(value, { stream: true }).split("\n");
+      pending.push(lines[0]);
+      for (let i = 1; i < lines.length; i++) {
+        const message = JSON.parse(pending.join("")) as Partial<SkillsResponse> & { preview?: Skill[]; error?: string };
+        pending.length = 0;
+        pending.push(lines[i]);
+        if (message.error) throw new Error(message.error);
+        if (message.skills) return message;
+        if (message.preview) onPreview(message.preview);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 type SkillScope = "global" | "project" | "path";
 function sourceLabel(skill: Skill): SkillScope {
@@ -254,7 +285,7 @@ function SkillDetail({
       }
     };
 
-    void load();
+    queueMicrotask(() => { if (!controller.signal.aborted) void load(); });
     return () => controller.abort();
   }, [cwd, skill.filePath, skill.name, documentPath, rootDocument]);
 
@@ -262,7 +293,7 @@ function SkillDetail({
     <ConfigDetailStack className="skills-detail">
       <header className="skills-hero">
         <div className="skills-heroTitle">
-          <span className="skills-skillIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></svg></span>
+          <span className="skills-skillIcon"><ConfigIcon icon="spark" name={skill.name} /></span>
           <div className="skills-heroIdentity">
             <div className="skills-eyebrow">{t("common.skills")} <ConfigScopeTag scope={label}>{scopeLabel(label, t)}</ConfigScopeTag>{skill.loaded === false && <span className="skills-shadowBadge">{t("skills.transfer.shadowed")}</span>}</div>
             <h2>{skill.name}</h2>
@@ -693,12 +724,17 @@ export function SkillsConfig({
   /** Hands the page `cwd`'s fresh trust when project skills appear or are installed. */
   onProjectTrustChanged?: (cwd: string, status: ProjectTrustStatus) => void;
 }) {
+  const navigation = useContext(ConfigDetailNavigationContext);
   const { t } = useI18n();
   const [skills, setSkills] = useState<Skill[]>([]);
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [preview, setPreview] = useState<Skill[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(() => getLastSettingsSelection("skills", cwd));
+  // A remembered selection highlights a card. Only opening it needs the
+  // document, whose permission check performs another full skill discovery.
+  const [inspectSkill, setInspectSkill] = useState(!embedded);
   const [toggling, setToggling] = useState<Set<string>>(new Set());
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedSkillPath, setSavedSkillPath] = useState<string | null>(null);
@@ -738,12 +774,24 @@ export function SkillsConfig({
     onProjectTrustChanged?.(cwd, next);
   }, [cwd, onProjectTrustChanged]);
 
-  const loadSkills = useCallback(async () => {
+  const listingRef = useRef<AbortController | null>(null);
+  const loadSkills = useCallback(async (initial = false) => {
+    listingRef.current?.abort();
+    const controller = new AbortController();
+    listingRef.current = controller;
     setLoading(true);
+    setPreview(null);
     setError(null);
     try {
-      const res = await fetch(`/api/skills?cwd=${encodeURIComponent(cwd)}&management=1`, { cache: "no-store" });
-      const d = await readJsonOrThrow<Partial<SkillsResponse>>(res);
+      const res = await fetch(`/api/skills?cwd=${encodeURIComponent(cwd)}&management=1`, {
+        cache: "no-store",
+        signal: controller.signal,
+        headers: initial ? { Accept: "application/x-ndjson" } : undefined,
+      });
+      const d = await readSkillListing(res, (rows) => {
+        if (!controller.signal.aborted) setPreview(rows);
+      });
+      if (controller.signal.aborted) return [];
       const list = d.skills ?? [];
       setSkills(list);
       setDiagnostics(d.diagnostics ?? []);
@@ -756,10 +804,13 @@ export function SkillsConfig({
       });
       return list;
     } catch (e) {
-      setError(String(e));
+      if (!controller.signal.aborted) setError(String(e));
       return [];
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setPreview(null);
+      }
     }
   }, [cwd, syncProjectTrust]);
 
@@ -767,7 +818,12 @@ export function SkillsConfig({
     setUpdateStatuses({});
     setUpdateError(null);
     setObservedTrust(null);
-    void loadSkills();
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) void loadSkills(true); });
+    return () => {
+      cancelled = true;
+      listingRef.current?.abort();
+    };
   }, [cwd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Whether the project's skills load follows its trust, which can change while
@@ -1016,11 +1072,31 @@ export function SkillsConfig({
   };
 
   const bulkBusy = loading || toggling.size > 0 || updatingSkill !== null || removing || transferBusy;
+  const query = filter.trim().toLocaleLowerCase();
+  const displayedSkills = preview ?? skills;
+  const groups = useMemo(() => {
+    const byScope: Record<SkillScope, Skill[]> = { project: [], global: [], path: [] };
+    for (const skill of displayedSkills) byScope[sourceLabel(skill)].push(skill);
+    return (["project", "global", "path"] as const).map((scope) => {
+      const all = byScope[scope];
+      const ordered = orderSkillsByDormancy(all);
+      const visible = all.filter((skill) => !skill.disableModelInvocation).length;
+      const search = ordered.map((skill) => `${skill.name}\n${skill.description ?? ""}`.toLocaleLowerCase());
+      return { scope, all, ordered, visible, search };
+    });
+  }, [displayedSkills]);
+  const matchingGroups = useMemo(() => groups.flatMap(({ scope, all, ordered, visible, search }) => {
+    const rows = query ? ordered.filter((_, index) => search[index].includes(query)) : ordered;
+    return rows.length ? [{ scope, all, rows, visible }] : [];
+  }), [groups, query]);
   const effectiveTrust = observedTrust ?? trust;
 
   return (
     <div className="skills-panel">
-    <ConfigPanelShell embedded={embedded} title={t("common.skills")} subtitle={shortenPath(cwd)} closeLabel={t("i18n.close")} onClose={onClose}>
+    <ConfigPanelShell
+      embedded={embedded} title={t("common.skills")} subtitle={shortenPath(cwd)} closeLabel={t("i18n.close")} onClose={onClose}
+      action={<ConfigListAction disabled={loading} onClick={() => setAddMode(true)} active={addMode}>{t("i18n.addSkill")}</ConfigListAction>}
+    >
 
         {!projectResourcesLoaded && <ConfigTrustNotice
           message={t("trust.skillsNotLoaded")}
@@ -1040,18 +1116,17 @@ export function SkillsConfig({
 
         {/* Body */}
         <ConfigSplitView>
-          {/* Left: skill list */}
           <ConfigSidebar>
-            <div className="skills-sidebarContext">
-              <span>{t("skills.currentProject")}</span>
-              <code>{shortenPath(cwd)}</code>
+            <div className="config-list-tools">
+              <div className="skills-sidebarContext">
+                <span>{t("skills.currentProject")}</span>
+                <code title={cwd}>{shortenPath(cwd)}</code>
+              </div>
+              <ConfigSidebarFilter label={t("skills.filterInstalled")} value={filter} onChange={setFilter} />
             </div>
-            <div className="skills-filter">
-              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="8.5" cy="8.5" r="5.5" /><path d="m13 13 4 4" /></svg>
-              <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={t("skills.filterInstalled")} aria-label={t("skills.filterInstalled")} />
-            </div>
-            <ConfigSidebarList>
-              {loading ? (
+            {navigation && !navigation.detailOpen && saveError && <p role="alert" className="skills-error">{saveError}</p>}
+            <ConfigSidebarList query={query}>
+              {loading && (!preview || !matchingGroups.length) ? (
                 <div className="config-sidebar-message">
                    {t("i18n.loading")}
                 </div>
@@ -1059,28 +1134,12 @@ export function SkillsConfig({
                 <div className="config-sidebar-message is-error">
                   {error}
                 </div>
-              ) : skills.length === 0 || !skills.some((skill) => skill.name.toLowerCase().includes(filter.trim().toLowerCase())) ? (
+              ) : !matchingGroups.length ? (
                 <div className="config-sidebar-message is-empty">
                    {t(filter.trim() ? "skills.noMatch" : "i18n.noSkills")}
                 </div>
               ) : (
                 (() => {
-                  const groups: { label: string; skills: typeof skills }[] = [];
-                  const scopeLabels = {
-                    project: t("skills.scope.project"),
-                    global: t("skills.scope.global"),
-                    path: t("skills.scope.path"),
-                  };
-                  const groupDefinitions = [
-                    { label: scopeLabels.project, matches: (skill: Skill) => sourceLabel(skill) === "project" },
-                    { label: scopeLabels.global, matches: (skill: Skill) => sourceLabel(skill) === "global" },
-                    { label: scopeLabels.path, matches: (skill: Skill) => sourceLabel(skill) === "path" },
-                  ];
-                  for (const { label, matches } of groupDefinitions) {
-                    const grpSkills = skills.filter(matches);
-                    if (grpSkills.some((skill) => skill.name.toLowerCase().includes(filter.trim().toLowerCase())))
-                      groups.push({ label, skills: grpSkills });
-                  }
                   const renderSkillRow = (skill: Skill) => {
                     const isSelected =
                       !addMode && selected === skill.filePath;
@@ -1089,12 +1148,25 @@ export function SkillsConfig({
                       <ConfigSidebarItem
                         key={skill.filePath}
                         active={isSelected}
+                        icon="spark"
+                        iconName={skill.name}
+                        description={skill.description}
+                        aria-label={skill.name}
+                        actions={
+                          <ConfigSwitch
+                            checked={!disabled}
+                            disabled={bulkBusy}
+                            loading={toggling.has(skill.filePath)}
+                            label={`${skill.name} · ${t(disabled ? "i18n.hiddenFromPrompt" : "i18n.visibleInPrompt")}`}
+                            onChange={() => void toggle(skill)}
+                          />
+                        }
                         onClick={() => {
                           setSelected(skill.filePath);
+                          setInspectSkill(true);
                           setAddMode(false);
                         }}
                       >
-                        <ConfigStatusDot active={!disabled && skill.loaded !== false} />
                         <ConfigSidebarText className={`is-grow${disabled ? " is-muted" : ""}`}>
                           {skill.name}
                         </ConfigSidebarText>
@@ -1112,14 +1184,15 @@ export function SkillsConfig({
                       </ConfigSidebarItem>
                     );
                   };
-                  return groups.map(
-                    ({ label: grpLabel, skills: grpSkills }) => {
-                      const visible = grpSkills.filter((skill) => !skill.disableModelInvocation).length;
+                  return matchingGroups.map(
+                    ({ scope, all: grpSkills, rows, visible }) => {
+                      const grpLabel = scopeLabel(scope, t);
                       const allVisible = visible === grpSkills.length;
                       return (
-                        <div key={grpLabel} className="config-sidebar-group">
+                        <div key={scope} className="config-sidebar-group">
                           <ConfigSidebarGroupLabel
                             aside={
+                              loading ? <span role="status">{t("i18n.loading")}</span> :
                               <ConfigSidebarGroupSwitch
                                 enabled={visible}
                                 total={grpSkills.length}
@@ -1133,7 +1206,9 @@ export function SkillsConfig({
                             {grpLabel}
                           </ConfigSidebarGroupLabel>
                           {groupStatus?.group === grpLabel && <ConfigSidebarGroupStatus error={groupStatus.error} />}
-                          {orderSkillsByDormancy(grpSkills).filter((skill) => skill.name.toLowerCase().includes(filter.trim().toLowerCase())).map(renderSkillRow)}
+                          <ConfigListRows items={rows} selectedIndex={rows.findIndex((skill) => skill.filePath === selected)}>
+                            {renderSkillRow}
+                          </ConfigListRows>
                         </div>
                       );
                     },
@@ -1141,13 +1216,6 @@ export function SkillsConfig({
                 })()
               )}
             </ConfigSidebarList>
-            {/* Add skill button */}
-            <ConfigListAction
-                onClick={() => setAddMode(true)}
-                active={addMode}
-              >
-                 {t("i18n.addSkill")}
-            </ConfigListAction>
           </ConfigSidebar>
 
           {/* Right: detail or add panel */}
@@ -1174,7 +1242,7 @@ export function SkillsConfig({
                   void loadSkills();
                 }}
               />
-            ) : loading ? null : selectedSkill ? (
+              ) : loading ? <ConfigEmptyState>{t("i18n.loading")}</ConfigEmptyState> : !inspectSkill ? null : selectedSkill ? (
               <SkillDetail
                 key={selectedSkill.filePath}
                 skill={selectedSkill}
