@@ -65,14 +65,16 @@ try {
       await page.waitForLoadState("networkidle");
       const panel = await openSettings(page, "Sub-agents");
       const agents = panel.locator(".agents-panel");
-      const row = name => agents.locator(".config-sidebar-item").filter({ hasText: name });
+      const row = name => agents.getByRole("button", { name, exact: true });
+      await row("Explore").waitFor();
+      await page.screenshot({ path: resolve(artifacts, `list-${theme}-${width}.png`) });
       await row("Explore").click();
       await agents.locator(".agents-prompt-preview").waitFor();
       assert.equal(await agents.locator(".agents-profile-form").count(), 0, "viewing a built-in is not a disabled form");
       assert.equal(await agents.getByRole("button", { name: "Edit template", exact: true }).count(), 0);
       await agents.getByText("This built-in template is read-only.", { exact: false }).waitFor();
       await page.screenshot({ path: resolve(artifacts, `overview-${theme}-${width}.png`) });
-      const backToList = async () => { if (width <= 640) await panel.locator(".settings-phone-back").click(); };
+      const backToList = () => panel.locator(width <= 640 ? ".settings-phone-back" : ".config-back").click();
       await agents.getByRole("button", { name: "Duplicate", exact: true }).click();
       const form = agents.locator(".agents-profile-form");
       await form.waitFor();
@@ -88,7 +90,7 @@ try {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       assert.equal(await form.getByLabel("System instructions", { exact: true }).inputValue(), "Do not lose this unsaved instruction.");
-      // On phones the intercepted row click has already opened the original detail.
+      // The intercepted row click has already opened the original detail.
       await backToList();
       await row("Plan").click();
       await dialog.getByRole("button", { name: "Discard changes", exact: true }).click();
@@ -123,6 +125,7 @@ try {
       assert.equal(await agents.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
       await form.getByLabel("Display name", { exact: true }).fill("Temporary name");
       await agents.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.getByRole("button", { name: "Discard changes", exact: true }).click();
       await agents.locator(".agents-profile-title").filter({ hasText: "Project reviewer" }).waitFor();
       await agents.getByRole("button", { name: "Delete", exact: true }).click();
       const deleteDialog = page.getByRole("dialog", { name: "Delete Project reviewer?", exact: true });

@@ -131,9 +131,30 @@ try {
         assert.equal(await project.getAttribute("aria-pressed"), "true");
         assert.equal(await openTrust.count(), 0);
         console.log("PASS skills trust: cancel, confirm, scope selection and editable search");
+        await settings.locator(".config-back").click();
       }
-      await settings.getByRole("button", { name: "find-skills", exact: true }).click();
+      const filter = settings.locator(".config-sidebar-filter input");
+      await filter.fill("ui-review");
+      const review = settings.locator(".config-card").filter({ hasText: "ui-review" });
+      await review.waitFor();
+      assert.equal(await review.locator(".config-icon").first().getAttribute("stroke"), "currentColor");
+      assert.equal(await settings.locator(".config-card").count(), 1);
+      assert.equal(await settings.locator(".config-sidebar").getByRole("switch").count(), 1, "a one-item group needs only its row switch");
+      await filter.press("Escape");
+      await settings.getByRole("button", { name: "find-skills", exact: true }).waitFor();
+      await page.screenshot({ path: resolve(artifacts, `list-${chinese ? "zh-" : ""}${width}.png`) });
+      const quickSwitch = review.getByRole("switch");
+      await quickSwitch.click();
+      await review.locator('[role="switch"][aria-checked="false"]:enabled').waitFor();
+      assert.equal(await settings.locator(".config-detail").isVisible(), false);
+      await quickSwitch.click();
+      await review.locator('[role="switch"][aria-checked="true"]:enabled').waitFor();
+      const find = settings.getByRole("button", { name: "find-skills", exact: true });
+      const listIcon = await find.locator("svg.config-icon").innerHTML();
+      assert.notEqual(listIcon, await review.locator(".config-sidebar-item svg.config-icon").innerHTML());
+      await find.click();
       await settings.getByRole("heading", { name: "find-skills", exact: true }).waitFor();
+      assert.equal(await settings.locator(".skills-hero svg.config-icon").innerHTML(), listIcon, "the selected skill keeps its list icon in the editor");
       await settings.getByText("When to use this skill", { exact: true }).waitFor();
       if (width === 1440) {
         const visibility = settings.locator(".skills-visibility").getByRole("switch");

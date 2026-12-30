@@ -103,8 +103,10 @@ try {
         await page.getByRole("button", { name: "Keep editing", exact: true }).click();
         const tabs = settings.locator(".settings-section-tabs");
         await tabs.getByRole("button", { name: "General", exact: true }).click();
+        await tabs.locator('[aria-current="page"]').filter({ hasText: /^General$/ }).waitFor();
         await tabs.getByRole("button", { name: "MCP", exact: true }).click();
         const active = tabs.locator('.settings-section-tab[aria-current="page"]');
+        await active.filter({ hasText: /^MCP$/ }).waitFor();
         assert.equal(await active.innerText(), "MCP");
         assert.equal(await tabs.evaluate(el => getComputedStyle(el).flexDirection), "column");
         await page.setViewportSize({ width: 780, height: 960 });
@@ -133,7 +135,7 @@ try {
       const patch = JSON.parse(updates[1].body).patch;
       assert.deepEqual(JSON.parse(patch.fields.args), ["a b", "server.js"]);
       assert.deepEqual(patch.values, [{ name: "API_TOKEN", action: "literal", value: "replacement-secret" }]);
-      if (width <= 640) await settings.locator(".settings-phone-back").click();
+      await settings.locator(width <= 640 ? ".settings-phone-back" : ".config-back").click();
       await settings.getByRole("button", { name: /http-docs/ }).click();
       await settings.getByRole("button", { name: "Edit", exact: true }).click();
       await editor.getByLabel("Replace the hidden value (otherwise keep it)").waitFor();

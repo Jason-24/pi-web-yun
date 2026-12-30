@@ -30,7 +30,7 @@ export async function checkModelDiscovery(page) {
     const modelRows = settings.locator(".models-sidebar-indented-item");
     await modelRows.filter({ hasText: /^claude-existing$/ }).waitFor(); // a model without a name is listed by its id
     assert.equal(await modelRows.filter({ hasText: /^Relay Existing$/ }).count(), 1, "A model is listed by its models.json name");
-    await settings.locator(".config-sidebar-item").filter({ hasText: /^Anthropic$/ }).click();
+    await settings.getByRole("button", { name: /^anthropic$/i }).click();
     const api = settings.locator(".config-field-label").filter({ hasText: /^API$/ }).locator("..").locator("select");
     assert.equal(await api.inputValue(), "", "A missing protocol stays unspecified in the editor");
     const discover = async () => {
@@ -43,7 +43,8 @@ export async function checkModelDiscovery(page) {
     assert.equal(discoveries[0].provider.api, undefined, "Discovery must reach the catalog protocol fallback");
     assert.equal(discoveries[0].provider.baseUrl, undefined);
 
-    await settings.locator(".config-sidebar-item").filter({ hasText: /^relay$/ }).click();
+    await settings.getByRole("button", { name: "Back to Models", exact: true }).click();
+    await settings.getByRole("button", { name: "relay", exact: true }).click();
     assert.equal(await api.inputValue(), "openai-responses");
     await discover();
     assert.equal(discoveries[1].provider.api, "openai-responses", "Explicit protocols must stay authoritative");

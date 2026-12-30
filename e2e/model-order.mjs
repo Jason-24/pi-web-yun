@@ -41,22 +41,38 @@ export async function checkModelOrder(page) {
     const box = await row(target).boundingBox();
     await row(label).dragTo(row(target), { targetPosition: { x: 20, y: after ? box.height - 4 : 4 } });
   };
-  const labels = () => modelRows.allTextContents();
+  const labels = () => modelRows.locator(".config-sidebar-text").allTextContents();
   const field = (label) => settings.locator(".config-field-label").filter({ hasText: label }).locator("..").locator("input");
-  const phone = page.viewportSize().width <= 640;
   const backToList = async () => {
-    if (!phone) return;
     await settings.getByRole("button", { name: "Back to Models", exact: true }).click();
     await settings.locator(".config-split-view[data-pane='list']").waitFor({ state: "visible" });
   };
   const checkSelectedModel = async () => {
-    if (phone) await row("Model 10").click();
+    assert.equal(await row("Model 10").getAttribute("aria-current"), "page");
+    await row("Model 10").click();
     assert.equal(await field(/^ID \*$/).inputValue(), "ten-id");
     await backToList();
   };
   try {
     await openSettings(page, "Models");
     await modelRows.first().waitFor();
+    const filter = settings.locator(".config-sidebar-filter input");
+    await filter.fill("TEN-id");
+    assert.deepEqual(await labels(), ["Model 10"]);
+    assert.equal(await settings.locator(".models-sidebar-sort-button, .models-sidebar-select-button").count(), 0);
+    await filter.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await row("Model 10").evaluate((el) => el === document.activeElement), true);
+    await page.keyboard.press("Enter");
+    assert.equal(await field(/^ID \*$/).inputValue(), "ten-id", "a filtered row opens its original slot");
+    await backToList();
+    assert.equal(await filter.inputValue(), "TEN-id");
+    await filter.press("Escape");
+    assert.equal(await filter.inputValue(), "");
+    const expand = settings.locator(".models-toggle").first();
+    await expand.click();
+    assert.deepEqual(await labels(), ["keep-last"]);
+    await expand.click();
     assert.deepEqual(await labels(), ["Zulu", "alpha", "Model 10", "Model 2", "keep-last"]);
     assert.equal(await settings.getByRole("button", { name: "Sort models by shown name (A–Z)", exact: true }).last().isDisabled(), true);
     await drag("alpha", "Zulu", false);
@@ -77,7 +93,7 @@ export async function checkModelOrder(page) {
     assert.deepEqual(await labels(), ["alpha", "Model 10", "Model 2", "Zulu", "keep-last"]);
     await page.keyboard.press("Alt+ArrowUp");
     assert.deepEqual(await labels(), ["alpha", "Model 10", "Zulu", "Model 2", "keep-last"]);
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Zulu");
+    assert.equal(await zulu.evaluate((node) => document.activeElement === node), true);
     assert.equal(writes, 0);
 
     await settings.getByRole("button", { name: "Sort models by shown name (A–Z)", exact: true }).first().click();
@@ -92,7 +108,7 @@ export async function checkModelOrder(page) {
     await backToList();
     await settings.locator(".models-sidebar-add-item").first().click();
     await field(/^ID \*$/).fill("new-id");
-    await field(/^Name$/).fill("Aardvark");
+    await field(/^Display name$/).fill("Aardvark");
     assert.deepEqual(await labels(), ["alpha", "Model 2", "Model 10", "Zulu", "Aardvark", "keep-last"]);
 
     const saveResponse = page.waitForResponse((response) => response.url().endsWith("/api/models-config") && response.request().method() === "PUT");

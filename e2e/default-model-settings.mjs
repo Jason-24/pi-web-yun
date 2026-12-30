@@ -36,8 +36,10 @@ try {
   const settings = await openSettings(page, "Models");
   const defaults = settings.locator(".model-defaults");
   const toggle = defaults.locator(".model-defaults-toggle");
-  assert.equal(await defaults.evaluate(el => el.open), false, "Defaults start collapsed");
-  assert.equal(await settings.locator(".config-sidebar > .model-defaults").count(), 1, "Defaults belong to the sidebar");
+  assert.equal(await defaults.evaluate(el => el.open), true, "Defaults start expanded");
+  assert.equal(await settings.locator(".config-sidebar > .model-defaults:first-child").count(), 1, "Defaults come before the provider list");
+  await toggle.click();
+  assert.equal(await defaults.evaluate(el => el.open), false);
   await mkdir("test-results/default-model-settings", { recursive: true });
   await page.screenshot({ path: "test-results/default-model-settings/collapsed.png" });
   await toggle.click();
