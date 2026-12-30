@@ -567,6 +567,7 @@ async function addServer(
 }
 
 // POST /api/mcp body: { action, cwd?, ... }
+//   read-env: { scope, name, configKey } → configured environment for one stdio server
 //   enable | disable | remove | sign-out: { scope, name }
 //   set-enabled: { enabled, servers: [{ scope, name }] } → per-server `results`
 //   set-exposure: { scope, name, exposure }
@@ -599,6 +600,7 @@ export async function POST(req: Request) {
 
   try {
     switch (body.action) {
+      case "read-env":
       case "read-edit":
       case "update": {
         const scope = readMcpScope(body.scope);
@@ -607,6 +609,18 @@ export async function POST(req: Request) {
         const target = writeTarget(scope, project, agentDir);
         if (target instanceof Refusal) return target.response();
         try {
+          if (body.action === "read-env") {
+            if (typeof body.configKey !== "string" || !body.configKey) return mcpRefusalResponse(400, "invalid-request", "Expected a configuration key");
+            // Read the effective entry so a project override shows the global server's environment.
+            const entry = readMcpServerConfig({ agentDir, project: scope === "project" ? project : undefined, internals, scope, name });
+            if (typeof entry === "string" || "url" in entry.config) return mcpRefusalResponse(409, "server-invalid", "Expected a valid stdio server");
+            if (entry.configKey !== body.configKey) return mcpRefusalResponse(409, "config-changed", "Refresh the server list before reading its environment");
+            // Only the open detail receives stored literals, including credentials. Never resolve references or run commands.
+            const values = Object.fromEntries(Object.entries(entry.config.env ?? {}).filter(
+              ([, value]) => typeof value === "string" && !internals.isCommandConfigValue(value)
+            ));
+            return NextResponse.json({ values }, { headers: { "Cache-Control": "no-store" } });
+          }
           if (body.action === "read-edit") {
             const found = readMcpServerEntry({ agentDir, project, scope, name });
             if (!found.ok) return mcpRefusalResponse(found.reason === "unreadable" ? 500 : 409, found.reason === "unreadable" ? "internal" : found.reason, "The server configuration cannot be read");

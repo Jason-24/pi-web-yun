@@ -18,11 +18,15 @@ import type {
   McpSessionStatus,
   ProjectTrustStatus,
 } from "@/lib/api-types";
+import { copyText } from "@/lib/clipboard";
+import { ConfigIcon } from "./ConfigIcon";
+import { CheckIcon, ClockIcon, CopyIcon, FileIcon, MoreIcon, PencilIcon, TerminalIcon, TrashIcon } from "./SidebarIcons";
 import { McpServerEditor } from "./McpServerEditor";
 import { useI18n } from "@/hooks/useI18n";
 import { displayPathWithin, shortenPath } from "@/lib/display-path";
 import {
   displayMcpPath,
+  formatMcpCommandLine,
   mcpFieldLabel,
   mcpFileProblemDetail,
   mcpOverrideNotice,
@@ -57,6 +61,7 @@ import {
   ConfigScopeSwitch,
   ConfigScopeTag,
   ConfigDetailNavigationContext,
+  useConfigDetailNavigation,
   ConfigSidebar,
   ConfigSidebarFilter,
   ConfigSidebarGroupLabel,
@@ -84,6 +89,7 @@ import {
   MCP_TEST_REFUSAL_KEYS,
   MCP_TEST_SERIAL_KEY,
   isBlockingFileProblem,
+  loadMcpEnv,
   loadMcpOverview,
   mcpCodemodeAlwaysUnavailableNotice,
   mcpCodemodeAutomaticNotice,
@@ -1500,12 +1506,144 @@ function McpFieldChips({ fields }: { fields: readonly McpConfigFieldRef[] }) {
   );
 }
 
-/** Env or header names: the values stay in the file and never reach the browser. */
+/** The overview provides names even when a separate value read is unavailable. */
 function McpNameList({ names }: { names: readonly string[] }) {
   return (
     <span className="mcp-config-chips">
       {names.map((name) => <code key={name} className="mcp-config-chip">{revealHiddenCharacters(name)}</code>)}
     </span>
+  );
+}
+
+function McpCopyButton({ text, label, all = false }: { text: string; label: string; all?: boolean }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const action = copied ? t("i18n.copied") : all ? t("mcp.detail.copyAll") : t("session.copy", { value: label });
+  return (
+    <button type="button" className="mcp-detail-copy" data-copied={copied} title={all ? undefined : action} aria-label={action}
+      onClick={() => void copyText(text).then(() => setCopied(true), () => setCopied(false))}>
+      {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+      {all && action}
+    </button>
+  );
+}
+
+function McpServerMark({ name }: { name: string }) {
+  return (
+    <span className="mcp-detail-mark" aria-hidden="true">
+      {/(?:^|[-_.])kibana(?:[-_.]|$)/i.test(name) ? (
+        <svg viewBox="0 0 36 36">
+          <path d="M5 4h26A27 27 0 0 1 5 30Z" fill="#ef6697" />
+          <path d="M5 15c12 0 23 6 26 17H5Z" fill="#52d6c3" />
+          <path d="M5 15c6.5 0 12 1.5 17 4.7A27 27 0 0 1 5 30Z" fill="#5265ab" />
+        </svg>
+      ) : <ConfigIcon icon="server" name={name} />}
+    </span>
+  );
+}
+
+function McpServerActions({ disabled, describedBy, removing, onRemove }: {
+  disabled: boolean; describedBy?: string; removing: boolean; onRemove: () => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const menuOpen = open && !disabled;
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!menuOpen) return;
+    const outside = (event: Event) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, [menuOpen]);
+
+  return (
+    <div className="mcp-detail-more" ref={root} onKeyDown={(event) => {
+      if (event.key !== "Escape" || !menuOpen) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus();
+    }}>
+      <ConfigButton ref={trigger} variant="ghost" aria-expanded={menuOpen} aria-controls={id}
+        title={t("sidebar.moreActions")} aria-label={t("sidebar.moreActions")}
+        disabled={disabled} aria-describedby={describedBy} aria-busy={removing || undefined}
+        onClick={() => { trigger.current?.focus(); setOpen(!menuOpen); }}>
+        <MoreIcon size={19} />
+      </ConfigButton>
+      <ConfigButton id={id} hidden={!menuOpen} variant="danger" disabled={disabled} aria-describedby={describedBy}
+        onClick={() => {
+          setOpen(false);
+          trigger.current?.focus();
+          onRemove();
+        }}>
+        <TrashIcon size={15} />{removing ? t("i18n.removing") : t("i18n.remove")}
+      </ConfigButton>
+    </div>
+  );
+}
+
+function McpEnvSection({ server, cwd, readable }: { server: McpServerInfo; cwd: string | null; readable: boolean }) {
+  const { t } = useI18n();
+  const [values, setValues] = useState<Map<string, string> | null>();
+  const { scope, name, configKey } = server;
+  useEffect(() => {
+    if (!readable) return;
+    const controller = new AbortController();
+    void loadMcpEnv({ scope, name, configKey }, cwd, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setValues(result);
+    });
+    return () => controller.abort();
+  }, [scope, name, configKey, cwd, readable]);
+
+  const commands = new Set(server.commandFields.filter(field => field.kind === "env").map(field => field.name));
+  const rows = server.envNames.map(name => {
+    const value = values?.get(name);
+    return { name, key: revealHiddenCharacters(name), value: value === undefined ? undefined : revealHiddenCharacters(value) };
+  });
+  // A command or a hidden value must not silently become an empty assignment.
+  const complete = readable && values && rows.every(row => row.value !== undefined);
+  return (
+    <section className="mcp-env-detail">
+      <div className="mcp-detail-label">
+        <h3>{t("mcp.detail.env")}</h3>
+        <span>{rows.length}</span>
+        {complete && <McpCopyButton all label={t("mcp.detail.env")} text={rows.map(row => `${row.key}=${row.value}`).join("\n")} />}
+      </div>
+      {!readable || !values ? (
+        <div aria-busy={readable && values === undefined}>
+          <McpNameList names={server.envNames} />
+          {readable && values === null && <p className="mcp-config-line is-error" role="status">{t("mcp.detail.envUnavailable")}</p>}
+        </div>
+      ) : (
+        <dl className="mcp-env-list">
+          {rows.map(({ name, key, value }) => (
+            <div key={name}>
+              <dt><code dir="ltr">{key}</code></dt>
+              <dd>{value === undefined
+                ? t(commands.has(name) ? "mcp.detail.shellCommands" : "mcp.edit.hiddenValue")
+                : <>
+                  <code dir="ltr" translate="no">{value === "" ? '""' : value}</code>
+                  <McpCopyButton label={key} text={value} />
+                </>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
   );
 }
 
@@ -1590,6 +1728,7 @@ function McpServerDetail({
   onSignInCancel: (server: McpServerInfo, flowId: string) => void;
 }) {
   const { t } = useI18n();
+  const { detailVisible } = useConfigDetailNavigation();
   const [editing, setEditing] = useState(false);
   const [editSaved, setEditSaved] = useState(false);
   const noteId = useId();
@@ -1603,6 +1742,9 @@ function McpServerDetail({
   const connects = server.invalidError === undefined;
   const http = server.transport === "http" || (server.transport === undefined && server.url !== undefined);
   const stdio = !http && (server.transport === "stdio" || server.command !== undefined);
+  const targetLabel = t(http ? "mcp.detail.url" : "mcp.edit.field.command");
+  const executable = stdio && server.command ? formatMcpCommandLine(server.command) : "";
+  const readable = detailVisible && !block && connects && server.validated && Boolean(server.configKey);
   const reachNotice = server.exposure ? mcpExposureReachNotice(server.exposure, { codemode, toolSearchDisabled }, autoEnable) : undefined;
   const exposureId = useId();
   const inProjectNoteId = useId();
@@ -1642,15 +1784,25 @@ function McpServerDetail({
   }
 
   return (
-    <ConfigDetailStack>
+    <ConfigDetailStack className="mcp-server-detail">
       <div className="config-detail-heading">
         <ConfigDetailHeader>
           <ConfigDetailHeaderInfo>
-            <ConfigScopeTag scope={server.scope}>{scopeLabel(server.scope, t)}</ConfigScopeTag>
-            <ConfigDetailTitle>{name}</ConfigDetailTitle>
+            <McpServerMark name={name} />
+            <div className="mcp-detail-identity">
+              <div>
+                <ConfigDetailTitle>{name}</ConfigDetailTitle>
+                <ConfigScopeTag scope={server.scope}>{scopeLabel(server.scope, t)}</ConfigScopeTag>
+              </div>
+              {server.description && <p>{revealHiddenCharacters(server.description)}</p>}
+            </div>
           </ConfigDetailHeaderInfo>
           <ConfigDetailActions>
-            {!server.override && !server.notAnObject && <ConfigButton size="small" disabled={controlsBusy || block !== undefined} aria-describedby={block ? whyId : undefined} onClick={() => setEditing(true)}>{t("mcp.edit.action")}</ConfigButton>}
+            {!server.override && !server.notAnObject && (
+              <ConfigButton disabled={controlsBusy || block !== undefined} aria-describedby={block ? whyId : undefined} onClick={() => setEditing(true)}>
+                <PencilIcon size={15} />{t("mcp.edit.action")}
+              </ConfigButton>
+            )}
             <McpTestButton
               server={server}
               test={test}
@@ -1658,25 +1810,35 @@ function McpServerDetail({
               describedBy={saidAbove(testBlock) ? blockNoticeId! : testBlockId}
               onTest={onTest}
             />
-            <ConfigButton
-              variant="danger"
-              size="small"
+            {detailVisible && <McpServerActions
               disabled={controlsBusy || block !== undefined}
-              aria-describedby={block ? whyId : undefined}
-              onClick={() => onRemove(server)}
-            >
-              {busy === `remove:${key}` ? t("i18n.removing") : t("i18n.remove")}
-            </ConfigButton>
-            <ConfigSwitch
-              checked={server.enabled}
-              disabled={controlsBusy || block !== undefined || Boolean(restriction)}
-              loading={busy === `switch:${key}`}
-              describedBy={whyId}
-              label={t(server.enabled ? "mcp.server.switchOff" : "mcp.server.switchOn", { name })}
-              onChange={(enabled) => onSwitch(server, enabled)}
-            />
+              describedBy={block ? whyId : undefined}
+              removing={busy === `remove:${key}`}
+              onRemove={() => onRemove(server)}
+            />}
           </ConfigDetailActions>
         </ConfigDetailHeader>
+        <div className="mcp-detail-meta">
+          <ConfigSwitch
+            checked={server.enabled}
+            disabled={controlsBusy || block !== undefined || Boolean(restriction)}
+            loading={busy === `switch:${key}`}
+            describedBy={whyId}
+            label={t(server.enabled ? "mcp.server.switchOff" : "mcp.server.switchOn", { name })}
+            onChange={(enabled) => onSwitch(server, enabled)}
+          />
+          {server.transport && (
+            <span className="mcp-detail-transport"><ConfigIcon icon="server" />{t(`mcp.transport.${server.transport}`)}</span>
+          )}
+          <McpStatusRow
+            server={server}
+            state={state}
+            test={test}
+            testBlock={testBlock}
+            testBlockSaid={saidAbove(testBlock)}
+            testBlockId={testBlockId}
+          />
+        </div>
         {note && <div id={noteId} className="config-detail-heading-note">{note}</div>}
       </div>
       {editSaved && <p role="status" className="mcp-config-line">{t("mcp.edit.saved")}</p>}
@@ -1686,39 +1848,25 @@ function McpServerDetail({
         </p>
       )}
 
+      {target !== undefined && (
+        <section className="mcp-detail-target">
+          <h3>{targetLabel}</h3>
+          <div className="mcp-config-code">
+            {http ? <ConfigIcon icon="globe" /> : <TerminalIcon size={17} />}
+            <code dir="ltr" translate="no">{executable && <span>{executable}</span>}{target.slice(executable.length)}</code>
+            <McpCopyButton text={target} label={targetLabel} />
+          </div>
+        </section>
+      )}
+      {stdio && server.cwd !== undefined && (
+        <div className="mcp-detail-path">
+          <span>{t("mcp.detail.cwd")}</span><code dir="ltr">{revealHiddenCharacters(server.cwd)}</code>
+        </div>
+      )}
+      {stdio && server.envNames.length > 0 && (
+        <McpEnvSection key={`${server.configKey}:${readable}`} server={server} cwd={editCwd} readable={readable} />
+      )}
       <ConfigDetailGrid>
-        <McpStatusRow
-          server={server}
-          state={state}
-          test={test}
-          testBlock={testBlock}
-          testBlockSaid={saidAbove(testBlock)}
-          testBlockId={testBlockId}
-        />
-        {server.description !== undefined && (
-          <ConfigDetailGridRow label={t("mcp.detail.description")} tone="plain">
-            {revealHiddenCharacters(server.description)}
-          </ConfigDetailGridRow>
-        )}
-        {/* The URL or Command label says the transport; it has a row of its own only without either. */}
-        {target !== undefined ? (
-          <ConfigDetailGridRow label={http ? t("mcp.detail.url") : t("mcp.detail.command")} tone="plain" mono className="mcp-config-code">
-            {target}
-          </ConfigDetailGridRow>
-        ) : server.transport && (
-          <ConfigDetailGridRow label={t("mcp.detail.transport")}>
-            {t(`mcp.transport.${server.transport}`)}
-          </ConfigDetailGridRow>
-        )}
-        {/* Left out when not set: the server then runs in the session's folder, with no env or headers of its own. */}
-        {stdio && server.cwd !== undefined && (
-          <ConfigDetailGridRow label={t("mcp.detail.cwd")} mono className="mcp-config-code">{revealHiddenCharacters(server.cwd)}</ConfigDetailGridRow>
-        )}
-        {stdio && server.envNames.length > 0 && (
-          <ConfigDetailGridRow label={t("mcp.detail.env")}>
-            <McpNameList names={server.envNames} />
-          </ConfigDetailGridRow>
-        )}
         {http && server.headerNames.length > 0 && (
           <ConfigDetailGridRow label={t("mcp.detail.headers")}>
             <McpNameList names={server.headerNames} />
@@ -1765,80 +1913,87 @@ function McpServerDetail({
             onCancel={onSignInCancel}
           />
         )}
-        {(server.exposure || listed) && (
-          <ConfigDetailGridRow label={t("mcp.detail.exposure")} tone="plain">
-            <span className="mcp-config-lines">
-              {server.exposure && (
-                <>
-                  <span className="mcp-exposure-choice">
-                    <select
-                      className="mcp-add-input mcp-exposure-select"
-                      aria-label={t("mcp.exposure.label", { name })}
-                      aria-describedby={[exposureId, block ? whyId : null].filter(Boolean).join(" ")}
-                      value={server.exposure}
-                      disabled={controlsBusy || block !== undefined}
-                      onChange={(event) => {
-                        const exposure = event.target.value as McpExposure;
-                        if (exposure !== server.exposure) onExposureChange(server, exposure);
-                      }}
-                    >
-                      {MCP_EXPOSURE_OPTIONS.map((exposure) => (
-                        <option key={exposure} value={exposure}>
-                          {exposure === "codemode"
-                            ? t("mcp.exposure.optionDefault", { label: t(MCP_EXPOSURE_SHORT_KEYS[exposure]) })
-                            : t(MCP_EXPOSURE_SHORT_KEYS[exposure])}
-                        </option>
-                      ))}
-                    </select>
-                    {busy === `exposure:${key}` && <span role="status" className="mcp-config-line is-dim">{t("i18n.saving")}</span>}
-                  </span>
-                  <span id={exposureId} className="mcp-config-line">{t(MCP_EXPOSURE_KEYS[server.exposure])}</span>
-                  {server.toolExposureCount !== undefined && (
-                    <span className="mcp-config-line is-dim">{t("mcp.exposure.toolOverrides", { count: server.toolExposureCount })}</span>
-                  )}
-                  {reachNotice && <span className="mcp-config-line is-warning">{noticeText(reachNotice, t)}</span>}
-                </>
-              )}
-              {listed && <McpTestToolList status={listed} serverExposure={server.exposure} />}
-            </span>
-          </ConfigDetailGridRow>
-        )}
-        {inProject && (
-          <ConfigDetailGridRow label={t("mcp.detail.inProject")} tone="plain">
-            <span className="mcp-config-lines">
+      </ConfigDetailGrid>
+
+      {(server.exposure || listed || inProject) && (
+        <section className="mcp-detail-settings">
+          <h3>{t("mcp.detail.settings")}</h3>
+          {(server.exposure || listed) && (
+            <ConfigDetailGridRow label={t("mcp.detail.exposure")} tone="plain">
+              <span className="mcp-config-lines">
+                {server.exposure && (
+                  <>
+                    <span className="mcp-exposure-choice">
+                      <select
+                        className="mcp-add-input mcp-exposure-select"
+                        aria-label={t("mcp.exposure.label", { name })}
+                        aria-describedby={[exposureId, block ? whyId : null].filter(Boolean).join(" ")}
+                        value={server.exposure}
+                        disabled={controlsBusy || block !== undefined}
+                        onChange={(event) => {
+                          const exposure = event.target.value as McpExposure;
+                          if (exposure !== server.exposure) onExposureChange(server, exposure);
+                        }}
+                      >
+                        {MCP_EXPOSURE_OPTIONS.map((exposure) => (
+                          <option key={exposure} value={exposure}>
+                            {exposure === "codemode"
+                              ? t("mcp.exposure.optionDefault", { label: t(MCP_EXPOSURE_SHORT_KEYS[exposure]) })
+                              : t(MCP_EXPOSURE_SHORT_KEYS[exposure])}
+                          </option>
+                        ))}
+                      </select>
+                      {busy === `exposure:${key}` && <span role="status" className="mcp-config-line is-dim">{t("i18n.saving")}</span>}
+                    </span>
+                    <span id={exposureId} className="mcp-config-line">{t(MCP_EXPOSURE_KEYS[server.exposure])}</span>
+                    {server.toolExposureCount !== undefined && (
+                      <span className="mcp-config-line is-dim">{t("mcp.exposure.toolOverrides", { count: server.toolExposureCount })}</span>
+                    )}
+                    {reachNotice && <span className="mcp-config-line is-warning">{noticeText(reachNotice, t)}</span>}
+                  </>
+                )}
+                {listed && <McpTestToolList status={listed} serverExposure={server.exposure} />}
+              </span>
+            </ConfigDetailGridRow>
+          )}
+          {inProject && (
+            <div className="mcp-detail-project">
               {inProject.kind === "override" ? (
                 <>
-                  <span className="mcp-config-line">
-                    {inProject.applies ? t("mcp.inProject.overridden", { keys: inProject.keys.join(", ") }) : t("mcp.inProject.refused")}
-                  </span>
-                  <span>
-                    <ConfigButton size="small" onClick={() => onShowServer(inProject.key)}>{t("mcp.inProject.show")}</ConfigButton>
-                  </span>
+                  <div>
+                    <span>{t("mcp.detail.inProject")}</span>
+                    <p className="mcp-config-line">
+                      {inProject.applies ? t("mcp.inProject.overridden", { keys: inProject.keys.join(", ") }) : t("mcp.inProject.refused")}
+                    </p>
+                  </div>
+                  <ConfigButton size="small" onClick={() => onShowServer(inProject.key)}>{t("mcp.inProject.show")}</ConfigButton>
                 </>
               ) : (
                 <>
-                  <span>
-                    <ConfigButton
-                      size="small"
-                      disabled={controlsBusy || inProjectBlock !== undefined || passwordKeepsOff}
-                      aria-describedby={[inProjectNoteId, inProjectBlock || passwordKeepsOff ? whyId : null].filter(Boolean).join(" ")}
-                      onClick={() => onSwitchInProject(server, !server.enabled)}
-                    >
-                      {busy === `in-project:${key}`
-                        ? t("i18n.saving")
-                        : t(server.enabled ? "mcp.inProject.turnOff" : "mcp.inProject.turnOn")}
-                    </ConfigButton>
-                  </span>
-                  <span id={inProjectNoteId} className="mcp-config-line is-dim">{t("mcp.inProject.saved")}</span>
+                  <div>
+                    <span>{t("mcp.detail.projectEnabled")}</span>
+                    <p id={inProjectNoteId} className="mcp-config-line">{t("mcp.inProject.saved")}</p>
+                  </div>
+                  <ConfigSwitch
+                    label={t(server.enabled ? "mcp.inProject.turnOff" : "mcp.inProject.turnOn")}
+                    checked={server.enabled}
+                    disabled={controlsBusy || inProjectBlock !== undefined || passwordKeepsOff}
+                    loading={busy === `in-project:${key}`}
+                    describedBy={[inProjectNoteId, inProjectBlock || passwordKeepsOff ? whyId : null].filter(Boolean).join(" ")}
+                    onChange={(enabled) => onSwitchInProject(server, enabled)}
+                  />
                 </>
               )}
-            </span>
-          </ConfigDetailGridRow>
-        )}
-        <ConfigDetailGridRow label={t("mcp.detail.file")} tone="dim" mono className="mcp-config-code">
-          {displayMcpPath(server.sourcePath)}
-        </ConfigDetailGridRow>
-      </ConfigDetailGrid>
+            </div>
+          )}
+        </section>
+      )}
+      <div className="mcp-detail-path">
+        <FileIcon size={15} />
+        <span>{t("mcp.detail.file")}</span>
+        <code dir="ltr">{displayMcpPath(server.sourcePath)}</code>
+        <McpCopyButton text={revealHiddenCharacters(server.sourcePath)} label={t("mcp.detail.file")} />
+      </div>
 
       <div className="mcp-config-lines">
         {mcpServerHasHiddenCharacters(server) && (
@@ -1931,6 +2086,7 @@ function McpTestStatusLines({
   return (
     <>
       <span className="mcp-config-line">
+        <ClockIcon size={15} />
         {showState && <McpStatusStateWord view={mcpTestStateView(status)} />}
         {t(mcpTestSummaryKey(status), { count: status.toolCount, seconds: mcpSeconds(status.durationMs), time })}
       </span>
@@ -1964,6 +2120,7 @@ function McpSessionStatusLines({ status, showState }: { status: McpSessionStatus
   return (
     <>
       <span className="mcp-config-line">
+        <ClockIcon size={15} />
         {showState && <McpStatusStateWord view={mcpSessionStateView(status)} />}
         {t(mcpSessionSummaryKey(status), { path: displayMcpPath(status.cwd), time, ...(closedTime === undefined ? {} : { closedTime }) })}
       </span>
@@ -2036,13 +2193,13 @@ function McpTestButton({
   return (
     <ConfigButton
       ref={buttonRef}
-      size="small"
+      variant="primary"
       disabled={running || testBlock !== undefined}
       aria-busy={running || undefined}
       aria-describedby={testBlock ? describedBy : undefined}
       onClick={() => onTest(server)}
     >
-      {running ? t("mcp.test.testing") : t("mcp.test.button")}
+      <ConfigIcon icon="plug" />{running ? t("mcp.test.testing") : t("mcp.test.button")}
     </ConfigButton>
   );
 }

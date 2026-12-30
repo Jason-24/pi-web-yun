@@ -30,6 +30,7 @@ import type { MessageKey } from "@/lib/i18n/types";
 import type { McpImportFieldValue, McpImportNote } from "@/lib/mcp-import";
 import { itemsToSwitch } from "./settings-ui-helpers";
 import { errorMessage } from "@/lib/errors";
+import { isRecord } from "@/lib/is-record";
 
 // Pure helpers for Settings › MCP (components/McpConfig.tsx): what each row
 // shows, how the groups are built, and how the overview is loaded. Client-safe:
@@ -906,6 +907,27 @@ export async function loadMcpOverview(
     timeoutMs,
     signal,
   );
+}
+
+/** Keep configured values in the open detail only. A failed read leaves the overview's names available. */
+export async function loadMcpEnv(
+  { scope, name, configKey }: Pick<McpServerInfo, "scope" | "name" | "configKey">,
+  cwd: string | null,
+  signal: AbortSignal,
+): Promise<Map<string, string> | null> {
+  const body = { action: "read-env", scope, name, configKey, ...(scope === "project" ? { cwd } : {}) };
+  return withinDeadline(async (deadlineSignal) => {
+    const result = await requestMcpJson("/api/mcp", jsonRequest("POST", body, deadlineSignal), fetch, (data) => {
+      if (!isRecord(data) || !isRecord(data.values)) return;
+      const values = new Map<string, string>();
+      for (const [key, value] of Object.entries(data.values)) {
+        if (typeof value !== "string") return;
+        values.set(key, value);
+      }
+      return values;
+    });
+    return result.ok ? result.data : null;
+  }, () => null, MCP_OVERVIEW_TIMEOUT_MS, signal);
 }
 
 // ---------------------------------------------------------------------------

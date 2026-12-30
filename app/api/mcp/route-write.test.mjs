@@ -23,7 +23,7 @@ await mkdir(outside, { recursive: true });
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() } });
 const { allowFileRoot } = await jiti.import("../../../lib/file-access.ts");
-const { POST } = await jiti.import("./route.ts");
+const { GET, POST } = await jiti.import("./route.ts");
 allowFileRoot(cwd);
 
 after(async () => {
@@ -411,6 +411,54 @@ test("a global server is turned off and on in the project alone, through an over
   assert.equal((await post({ action: "set-in-project", name: "lint", enabled: false })).status, 400);
 });
 
+
+test("the selected stdio detail shows stored credentials and references without resolving variables or running commands", async () => {
+  const env = {
+    KIBANA_URL: "https://kibana.example.com/sit",
+    API_TOKEN: "private-token",
+    TOKEN_REFERENCE: "${MY_TOKEN}",
+    FROM_COMMAND: "!echo do-not-execute",
+    CONNECTION: "https://user:embedded-password@example.com",
+    NESTED_URL: "https://example.com/logs?api_key=secret",
+    EMPTY: "",
+    ["__proto__"]: "ordinary",
+  };
+  const bytes = JSON.stringify({ mcpServers: {
+    logs: { command: "node", env },
+    other: { command: "node", env: { KIBANA_URL: "other-server" } },
+    docs: { url: "https://example.com", headers: { "X-Label": "private-label" } },
+  } });
+  await writeFile(globalPath, bytes);
+  const overview = await (await GET(new Request("http://localhost/api/mcp"))).json();
+  assert.ok(!JSON.stringify(overview).includes(env.KIBANA_URL), "the overview still carries names only");
+  assert.ok(!JSON.stringify(overview).includes(env.API_TOKEN));
+  const { configKey } = server(overview, "global", "logs");
+  const request = { action: "read-env", scope: "global", name: "logs", configKey };
+  const result = await post(request);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { values: {
+    KIBANA_URL: env.KIBANA_URL, API_TOKEN: env.API_TOKEN, TOKEN_REFERENCE: env.TOKEN_REFERENCE,
+    CONNECTION: env.CONNECTION, NESTED_URL: env.NESTED_URL, EMPTY: "", ["__proto__"]: "ordinary",
+  } });
+  assert.equal((await post(request, { origin: "https://other.example" })).status, 403);
+  assert.equal(await readFile(globalPath, "utf8"), bytes);
+  assert.equal((await post({ ...request, configKey: undefined })).status, 400);
+  assert.equal((await post({ ...request, name: "docs", configKey: server(overview, "global", "docs").configKey })).status, 409);
+  await writeFile(globalPath, bytes.replace("/sit", "/prod"));
+  assert.equal((await post(request)).body.reason, "config-changed");
+});
+
+test("environment detail follows a project override and checks current trust before each read", async () => {
+  await writeFile(globalPath, JSON.stringify({ mcpServers: { logs: { command: "node", env: { MODE: "test", PASSWORD: "private" } } } }));
+  await writeFile(projectPath, JSON.stringify({ mcpServers: { logs: { enabled: false } } }));
+  store.set(cwd, true);
+  const overview = await (await GET(new Request(`http://localhost/api/mcp?cwd=${encodeURIComponent(cwd)}`))).json();
+  const { configKey } = server(overview, "project", "logs");
+  const request = { action: "read-env", scope: "project", name: "logs", configKey, cwd };
+  assert.deepEqual((await post(request)).body, { values: { MODE: "test", PASSWORD: "private" } });
+  store.set(cwd, false);
+  assert.equal((await post(request)).status, 403);
+});
 
 test("edit read shows ordinary headers and hides credentials; update keeps untouched secrets and unknown fields", async () => {
   const config = { url: "https://example.com/mcp?api_key=super-secret-token", headers: { Authorization: "Bearer private-token", "X-Label": "test-environment" }, oauth: { clientId: "client" }, unknown: { keep: true }, enabled: false };

@@ -182,12 +182,14 @@ test("a stdio server's detail shows its masked command line, folder, env names a
   const shown = text(html);
   const markup = decode(html);
   assert.match(markup, /<div class="config-detail-title">lint<\/div>/);
-  // The Command label says it runs over stdio: no Transport row repeats it.
-  assert.doesNotMatch(shown, /Transport/);
-  assert.match(markup, /<div class="config-detail-grid-label">Command<\/div><div class="config-detail-grid-value is-mono mcp-config-code">npx -y @acme\/lint-mcp --api-key=••••<\/div>/);
+  assert.match(shown, /stdio Status/);
+  assert.match(markup, /<h3>Command<\/h3><div class="mcp-config-code">/);
+  assert.match(markup, /<code dir="ltr" translate="no"><span>npx<\/span> -y @acme\/lint-mcp --api-key=••••<\/code>/);
   assert.match(shown, /Working directory tools/);
   assert.match(markup, /<code class="mcp-config-chip">NODE_ENV<\/code><code class="mcp-config-chip">LINT_TOKEN<\/code>/);
-  // Names only: the values stay in the file.
+  // Until the selected server's separate value read finishes, only the names are available.
+  assert.match(markup, /mcp-env-detail"><div class="mcp-detail-label"><h3>Environment<\/h3><span>2<\/span><\/div><div aria-busy="true">/);
+  assert.doesNotMatch(markup, /aria-label="Copy all"/);
   assert.doesNotMatch(shown, /Values are not shown here/);
   assert.match(shown, /Shell commands Runs a shell command on every connection: env LINT_TOKEN/);
   assert.match(markup, /<option value="direct" selected="">direct<\/option>/);
@@ -810,13 +812,18 @@ function noticeIdOf(html, start) {
   return id;
 }
 
+/** Drop decorative icons so the controls and status lines can be checked by their text. */
+function detailMarkup(html) {
+  return decode(html).replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/g, "");
+}
+
 /** The opening tags of the selected server's Remove button and switch, and the note under them. */
 function detailControls(html) {
-  const markup = decode(html);
-  // The note is there only when the controls cannot be used, or under -builtin:mcp.
-  const actions = markup.match(/<div class="config-detail-actions">([\s\S]*?)<\/div><\/div>(?:<div id="([^"]+)" class="config-detail-heading-note">([^<]*)<\/div>)?/);
-  assert.ok(actions, "the detail header holds Remove and the switch");
-  const [, buttons, noteId, note] = actions;
+  const markup = detailMarkup(html);
+  const start = markup.indexOf('<div class="config-detail-heading">');
+  assert.ok(start >= 0, "the detail header holds Remove and the switch");
+  const buttons = markup.slice(start);
+  const [, noteId, note] = buttons.match(/<div id="([^"]+)" class="config-detail-heading-note">([^<]*)<\/div>/) ?? [];
   return {
     remove: buttons.match(/<button[^>]*class="config-button config-button-danger[^"]*"[^>]*>([^<]*)<\/button>/),
     toggle: buttons.match(/<button type="button" role="switch"[^>]*>/)?.[0],
@@ -1022,10 +1029,10 @@ test("under -builtin:mcp a change is saved, and the note says no session connect
 /**
  * The Status row: its state label, the lines under it (what a test or a
  * session saw, why Test cannot be used) as `value` and `text`, and the Test
- * button, which sits in the detail header beside Remove.
+ * button in the detail header.
  */
 function statusRow(html) {
-  const markup = decode(html);
+  const markup = detailMarkup(html);
   const row = markup.match(/<div class="config-detail-grid-label">Status<\/div><div class="config-detail-grid-value">([\s\S]*?)<\/div>/)?.[1];
   assert.ok(row, "the detail pane has a Status row");
   const head = row.match(/^<span class="mcp-config-lines"><span class="mcp-config-state is-[a-z]+">([^<]*)<\/span>/);
@@ -1073,12 +1080,14 @@ function testView(serverOverrides = {}, props = {}) {
 
 const { mcpServerKey } = await jiti.import("./mcp-config-helpers.ts");
 
-test("an untested server offers Test in its header, beside Remove", () => {
+test("an untested server offers Test in its header and keeps Remove under More actions", () => {
   const html = testView();
   const { text: shown, button } = statusRow(html);
   assert.equal(button.label, "Test connection");
   assert.doesNotMatch(button.attributes, /disabled|aria-describedby/);
-  assert.match(decode(html), /<div class="config-detail-actions"><button[^>]*>Edit<\/button><button type="button" class="config-button config-button-secondary config-button-small">Test connection<\/button><button[^>]*class="config-button config-button-danger/);
+  assert.match(button.attributes, /config-button-primary/);
+  assert.match(decode(html), /<div class="mcp-detail-more"><button[^>]*aria-expanded="false"[^>]*aria-label="More actions"/);
+  assert.match(detailControls(html).remove[0], /hidden=""/);
   assert.equal(shown, "Not tested yet.");
   assert.equal(statusRow(html).label, "On");
   // A server that runs a shell command on every connection is labelled: its tests run one at a time.
@@ -1426,9 +1435,10 @@ test("a project override is listed as the global server it changes, which offers
   });
 
   // No project entry of the name: a switch for the project alone, with one short line under it.
-  const follows = text(shown([lint], "global\0lint"));
-  assert.match(follows, /This project Turn off in this project Only for this project; saved in its \.pi\/mcp\.json\. File/);
-  assert.match(text(shown([{ ...lint, enabled: false }], "global\0lint")), /Turn on in this project/);
+  const follows = shown([lint], "global\0lint");
+  assert.match(text(follows), /Enable in this project Only for this project; saved in its \.pi\/mcp\.json\. File/);
+  assert.match(follows, /role="switch" aria-checked="true" aria-label="Turn off in this project"/);
+  assert.match(shown([{ ...lint, enabled: false }], "global\0lint"), /role="switch" aria-checked="false" aria-label="Turn on in this project"/);
 
   // Overridden: the global row reads as changed here, and links to the override.
   const override = server({
@@ -1445,7 +1455,7 @@ test("a project override is listed as the global server it changes, which offers
     ["lint: Turned off in the file", "lint: Changed by the project's override"],
   );
   assert.match(text(globalRow), /This project's \.pi\/mcp\.json changes its enabled\. Show/);
-  assert.doesNotMatch(text(globalRow), /Turn off in this project/);
+  assert.doesNotMatch(globalRow, /Turn off in this project/);
 
   // The override's own row: the global server's command, its own file, and what it changes.
   const overrideRow = text(shown([{ ...lint, overriddenByProject: true }, override], "project\0lint"));

@@ -24,8 +24,15 @@ try {
   for (const width of [1440, 390, 320]) {
     const context = await browser.newContext({ viewport: { width, height: 960 }, reducedMotion: "reduce" });
     await context.addInitScript(locale => { localStorage.setItem("pi-locale", locale); localStorage.setItem("pi-theme", "light"); }, chinese ? "zh-CN" : "en");
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async text => { window.lastCopied = text; } },
+      });
+    });
     let command = "npx", args = ["-y", "@scope/server"];
-    const serverInfo = () => ({ name: "mysql-loans-dev", scope: "global", sourcePath: "C:/Users/test/.pi/agent/mcp.json", configKey: "key", enabled: true, validated: true, transport: "stdio", command, args, envNames: ["API_TOKEN"], headerNames: [], usesOAuth: false, commandFields: [], variableReferences: [], masked: false, exposure: "codemode" });
+    const env = { KIBANA_URL: "https://kibana.example.com/sit", TOKEN_REFERENCE: "${MY_TOKEN}", EMPTY: "", LABEL: "env\u200Blabel" };
+    let refuseEnv = width === 1440;
+    const serverInfo = () => ({ name: "mysql-loans-dev", scope: "global", sourcePath: "C:/Users/test/.pi/agent/mcp.json", configKey: "key", enabled: true, validated: true, transport: "stdio", command, args, envNames: [...Object.keys(env), "API_TOKEN"], headerNames: [], usesOAuth: false, commandFields: [], variableReferences: [], masked: false, exposure: "codemode" });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const errors = [], writes = [];
@@ -34,9 +41,21 @@ try {
       const request = route.request(), path = new URL(request.url()).pathname;
       const reply = json => route.fulfill({ json });
       if (request.method() !== "GET" && path !== "/api/cwd/validate") writes.push({ path, body: request.postData() });
+      if (path === "/api/mcp/test") {
+        const { name, scope, configKey } = serverInfo();
+        assert.deepEqual(request.postDataJSON(), { scope, name });
+        return reply({ name, scope, configKey, result: {
+          state: "connected", toolCount: 1, tools: [{ name: "lookup_example" }], testedAt: Date.now(), durationMs: 45,
+        } });
+      }
       if (path === "/api/mcp") {
         if (request.method() === "GET") return reply({ mcp: { available: true }, codemode: { sandbox: { state: "available" }, preference: "automatic", builtinDisabled: false }, files: [{ scope: "global", path: serverInfo().sourcePath, exists: true, problems: [] }], servers: [serverInfo(), { ...serverInfo(), name: "http-docs", transport: "http", command: undefined, args: undefined, url: "https://example.com/mcp?token=•••", envNames: [], headerNames: ["Authorization"], masked: true }] });
         const body = request.postDataJSON();
+        if (body.action === "read-env") {
+          assert.deepEqual(body, { action: "read-env", scope: "global", name: "mysql-loans-dev", configKey: "key" });
+          if (refuseEnv) return route.fulfill({ status: 409, json: { reason: "config-changed" } });
+          return reply({ values: { ...env, API_TOKEN: "example-token-for-layout-only" } });
+        }
         if (body.action === "read-edit" && body.name === "http-docs") return reply({ version: "http-version", transport: "http", fields: { url: { hidden: true, value: "" } }, names: ["Authorization"], values: { Authorization: { hidden: true, value: "" } } });
         if (body.action === "update" && body.name === "http-docs") return reply({ success: true });
         if (body.action === "read-edit") return reply({ version: "version", transport: "stdio", fields: { command: { hidden: false, value: command }, args: { hidden: false, value: JSON.stringify(args, null, 2) }, cwd: { hidden: false, value: "" } }, names: ["API_TOKEN", "KIBANA_URL", "TOKEN_REFERENCE"], values: { API_TOKEN: { hidden: true, value: "" }, KIBANA_URL: { hidden: false, value: "https://kibana.example.com/sit" }, TOKEN_REFERENCE: { hidden: false, value: "${MY_TOKEN}" } } });
@@ -80,7 +99,52 @@ try {
         settings = page.getByRole("region", { name: "设置", exact: true });
         await settings.getByRole("button", { name: "技能", exact: true }).filter({ visible: true }).click();
       } else settings = await openSettings(page, "MCP");
+      const envReads = () => writes.filter(item => item.path === "/api/mcp" && JSON.parse(item.body).action === "read-env");
+      assert.equal(envReads().length, 0, "the list does not request environment values");
       await settings.getByRole("button", { name: /mysql-loans-dev/ }).click();
+      const detail = settings.locator(".mcp-env-detail");
+      if (refuseEnv) {
+        await detail.getByText(/Could not load variable values/).waitFor();
+        assert.ok((await detail.innerText()).includes("KIBANA_URL"));
+        refuseEnv = false;
+        await settings.getByRole("button", { name: "Refresh", exact: true }).filter({ visible: true }).click();
+      }
+      await detail.getByText(env.KIBANA_URL, { exact: true }).waitFor();
+      assert.deepEqual(await detail.locator("dt").allTextContents(), serverInfo().envNames);
+      assert.deepEqual(await detail.locator("dd").allTextContents(),
+        [env.KIBANA_URL, env.TOKEN_REFERENCE, '""', "env\\u{200B}label", "example-token-for-layout-only"]);
+      const sheet = settings.locator(".mcp-server-detail");
+      assert.equal(await detail.getByRole("button").count(), serverInfo().envNames.length + 1);
+      for (const el of [sheet, detail]) assert.ok(await el.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+      await page.screenshot({ path: `${artifacts}/environment-${width}.png`, fullPage: true });
+      const copy = async (name, expected) => {
+        await sheet.getByRole("button", { name, exact: true }).click();
+        assert.equal(await page.evaluate(() => window.lastCopied), expected);
+      };
+      await copy("Copy Command", "npx -y @scope/server");
+      await copy("Copy API_TOKEN", "example-token-for-layout-only");
+      await copy("Copy all", [
+        "KIBANA_URL=" + env.KIBANA_URL, "TOKEN_REFERENCE=" + env.TOKEN_REFERENCE, "EMPTY=",
+        "LABEL=env\\u{200B}label", "API_TOKEN=example-token-for-layout-only",
+      ].join("\n"));
+      await copy("Copy File", serverInfo().sourcePath);
+      const more = sheet.getByRole("button", { name: "More actions", exact: true });
+      const remove = sheet.getByRole("button", { name: "Remove", exact: true });
+      assert.equal(await remove.isVisible(), false);
+      await more.click();
+      await remove.waitFor();
+      await page.keyboard.press("Escape");
+      await remove.waitFor({ state: "hidden" });
+      assert.ok(await more.evaluate(node => document.activeElement === node));
+      await sheet.getByRole("button", { name: "Test connection", exact: true }).click();
+      await sheet.getByText("lookup_example", { exact: true }).waitFor();
+      if (width === 1440) {
+        const tabs = settings.locator(".settings-section-tabs");
+        await tabs.getByRole("button", { name: "General", exact: true }).click();
+        await detail.locator("dl").waitFor({ state: "detached" });
+        await tabs.getByRole("button", { name: "MCP", exact: true }).click();
+        await detail.getByText("example-token-for-layout-only", { exact: true }).waitFor();
+      }
       await settings.getByRole("button", { name: "Edit", exact: true }).click();
       const editor = settings.getByRole("region", { name: "Edit connection", exact: true });
       await editor.locator("#mcp-edit-command").waitFor();
@@ -136,7 +200,11 @@ try {
       assert.deepEqual(JSON.parse(patch.fields.args), ["a b", "server.js"]);
       assert.deepEqual(patch.values, [{ name: "API_TOKEN", action: "literal", value: "replacement-secret" }]);
       await settings.locator(width <= 640 ? ".settings-phone-back" : ".config-back").click();
+      await detail.locator("dl").waitFor({ state: "detached" });
       await settings.getByRole("button", { name: /http-docs/ }).click();
+      assert.equal(await detail.count(), 0);
+      await copy("Copy URL", "https://example.com/mcp?token=•••");
+      assert.equal(await settings.getByText(env.KIBANA_URL, { exact: true }).count(), 0);
       await settings.getByRole("button", { name: "Edit", exact: true }).click();
       await editor.getByLabel("Replace the hidden value (otherwise keep it)").waitFor();
       assert.equal(await editor.locator("#mcp-edit-url").count(), 0);
