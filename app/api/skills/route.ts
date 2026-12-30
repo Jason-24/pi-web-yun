@@ -8,9 +8,53 @@ import { errorCode, errorMessage } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
-// GET /api/skills?cwd=<path>
-// Uses DefaultResourceLoader (same logic as AgentSession startup) so settings.json
-// skill paths, package skills, and .agents/skills directories are all included.
+// Settings can opt into an early, read-only sample followed by the complete
+// catalog. Other clients and all write checks continue to use the full list.
+function streamSkills(cwd: string, signal: AbortSignal) {
+  const encoder = new TextEncoder();
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (data: unknown) => {
+        if (cancelled || signal.aborted) return;
+        controller.enqueue(encoder.encode(JSON.stringify(data) + "\n"));
+      };
+      const checkAborted = () => {
+        if (cancelled) throw new DOMException("Aborted", "AbortError");
+        signal.throwIfAborted();
+      };
+      try {
+        const result = await loadSkillsWithInstallInfo(cwd, {
+          includeShadowed: true,
+          preview: async (preview) => {
+            checkAborted();
+            send({ preview });
+            // Let the server flush the preview before parsing the remaining files.
+            await new Promise<void>(resolve => setImmediate(resolve));
+            checkAborted();
+          },
+        });
+        if (cancelled || signal.aborted) return;
+        send(result);
+      } catch (error) {
+        if (cancelled) return;
+        if (signal.aborted) {
+          controller.error(signal.reason);
+          return;
+        }
+        send({ error: String(error) });
+      }
+      if (!cancelled && !signal.aborted) controller.close();
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  return new Response(body, {
+    headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" },
+  });
+}
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const cwd = searchParams.get("cwd") ?? "";
@@ -18,7 +62,9 @@ export async function GET(req: Request) {
   try {
     const refused = await cwdAccessRefusal(cwd);
     if (refused) return refused;
-    return NextResponse.json(await loadSkillsWithInstallInfo(cwd, { includeShadowed: searchParams.get("management") === "1" }));
+    const includeShadowed = searchParams.get("management") === "1";
+    if (includeShadowed && req.headers.get("accept") === "application/x-ndjson") return streamSkills(cwd, req.signal);
+    return NextResponse.json(await loadSkillsWithInstallInfo(cwd, { includeShadowed }));
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }

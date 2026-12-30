@@ -1,4 +1,4 @@
-import { DefaultResourceLoader, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
+import { DefaultPackageManager, DefaultResourceLoader, SettingsManager, getAgentDir, loadSkills, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { ProjectTrustStatus, SkillInfo, SkillsResponse } from "@/lib/api-types";
@@ -31,21 +31,60 @@ export function buildSkillInstallArgs(pkg: string, scope: "global" | "project"):
   return ["skills", "add", pkg.trim(), "-y", "--agent", "pi", scope === "global" ? "-g" : "-p"];
 }
 
-export async function loadSkillsWithInstallInfo(cwd: string, options: { includeShadowed?: boolean } = {}): Promise<SkillsResponse> {
+type PreviewSkills = (skills: SkillInfo[]) => Promise<void>;
+
+async function discoverSkills(cwd: string, agentDir: string, preview?: PreviewSkills) {
+  // No extensions run during listing (#1226). Resolve the decision directly
+  // instead of doing an extra full discovery for the SDK's pre-trust pass.
+  const trust = projectTrustReloadOptions(cwd, agentDir);
+  const projectTrusted = trust ? await trust.resolveProjectTrust() : true;
+  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
+  const settings = [settingsManager.getGlobalSettings(), settingsManager.getProjectSettings()];
+  if (settings.every(s => !s.skills?.length && !s.packages?.length)) {
+    // With only auto-discovered files the SDK has already resolved aliases,
+    // precedence and ignores. There are no CLI paths or package directories
+    // to merge. Avoid canonicalizing each file again in mergePaths().
+    const manager = new DefaultPackageManager({ cwd, agentDir, settingsManager });
+    const { skills } = await manager.resolve();
+    const files = new Map(skills.filter(s => s.enabled).map(s => [s.path, s.metadata]));
+    function read(skillPaths: string[]) {
+      const result = loadSkills({ cwd, agentDir, skillPaths, includeDefaults: false });
+      for (const skill of result.skills) {
+        const metadata = files.get(skill.filePath);
+        if (metadata) skill.sourceInfo = { path: skill.filePath, ...metadata };
+      }
+      return result;
+    }
+
+    const paths = [...files.keys()];
+    if (preview && paths.length > 100) {
+      // Use the same ordered paths and parser. The final pass still sees the
+      // entire set so aliases, collision diagnostics and winners stay exact.
+      const first = read(paths.slice(0, 24)).skills;
+      if (first.length) await preview(annotateSkillsWithInstallInfo(first, { cwd, agentDir }));
+    }
+    return read(paths);
+  }
+
+  const loader = new DefaultResourceLoader({
+    cwd, agentDir, settingsManager, noExtensions: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+  });
+  await loader.reload();
+  return loader.getSkills();
+}
+
+export async function loadSkillsWithInstallInfo(cwd: string, options: { includeShadowed?: boolean; preview?: PreviewSkills } = {}): Promise<SkillsResponse> {
   const agentDir = getAgentDir();
-  // Extensions add skills only through `resources_discover` at session_start,
-  // which a listing never runs, so loading them here would only import every
-  // extension for nothing (#1226).
-  const loader = new DefaultResourceLoader({ cwd, agentDir, noExtensions: true });
-  await loader.reload(projectTrustReloadOptions(cwd, agentDir));
-  const { skills, diagnostics } = loader.getSkills();
+  const { skills, diagnostics } = await discoverSkills(cwd, agentDir, options.preview);
   const listed = (skills as SkillInfo[]).map((skill) => ({ ...skill, loaded: true }));
   if (options.includeShadowed) {
     // Only inspect paths already reported by the trusted SDK loader. Keep the
     // runtime catalog unchanged; this superset is solely for management.
+    const seen = new Set(listed.map(skill => skill.filePath));
     for (const diagnostic of diagnostics) {
       const collision = diagnostic.collision;
-      if (collision?.resourceType !== "skill" || listed.some((skill) => skill.filePath === collision.loserPath)) continue;
+      if (collision?.resourceType !== "skill" || seen.has(collision.loserPath)) continue;
+      seen.add(collision.loserPath);
       const source = collision.loserSource ?? inferShadowedSkillSource(collision.loserPath, cwd, agentDir);
       const found = loadSkillsFromDir({ dir: path.dirname(collision.loserPath), source }).skills.find((skill) => skill.filePath === collision.loserPath);
       if (found) listed.push({ ...found, loaded: false });

@@ -316,6 +316,13 @@ async function resolveBuiltinSwitches(
   lists: Partial<Record<SettingsScope, string[]>>,
   paths: Record<SettingsScope, string>,
 ): Promise<Record<BuiltinExtensionName, BuiltinExtensionSwitch>> {
+  // Without override patterns every built-in is enabled. Avoid making the
+  // package manager discover unrelated skills, themes and prompts for this.
+  const switches = {} as Record<BuiltinExtensionName, BuiltinExtensionSwitch>;
+  if (!lists.global?.length && !lists.project?.length) {
+    for (const name of BUILTIN_EXTENSION_NAMES) switches[name] = { enabled: true };
+    return switches;
+  }
   const { agentDir, cwd, projectTrusted } = options;
   const storage: Parameters<typeof SettingsManager.fromStorage>[0] = {
     withLock: (scope, fn) => {
@@ -331,7 +338,6 @@ async function resolveBuiltinSwitches(
   });
   // Nothing is missing without packages; skip rather than install if that ever changes.
   const resolved = await packageManager.resolve(async () => "skip");
-  const switches = {} as Record<BuiltinExtensionName, BuiltinExtensionSwitch>;
   for (const name of BUILTIN_EXTENSION_NAMES) {
     const resource = resolved.extensions.find((extension) => extension.path === `builtin:${name}`);
     const enabled = resource?.enabled ?? true;
@@ -346,13 +352,10 @@ async function resolveBuiltinSwitches(
  * Whether the `extensions` settings leave each built-in on, read from the
  * files as the session's resource loader would: `-builtin:mcp` (or a `!`
  * pattern matching it) in the global settings turns it off, and a matching
- * `+`, `-` or `!` entry in a trusted project's settings overrides that. The
- * SDK's package manager decides, so its pattern rules apply exactly; it is
- * given only the two `extensions` lists, never `packages`, so it cannot
- * install or even look up a package. It still scans the extension, skill,
- * prompt and theme folders it auto-discovers, which only reads them. When a
- * trusted project has a list of its own, the global list is resolved a second
- * time on its own for each switch's `global` answer.
+ * `+`, `-` or `!` entry in a trusted project's settings overrides that.
+ * With no entries, all built-ins keep their defaults. Otherwise the SDK
+ * resolves only the two extension lists with no packages to look up or
+ * install. A trusted project's list also needs a separate global answer.
  */
 export async function readBuiltinExtensionSwitches(options: {
   agentDir: string;

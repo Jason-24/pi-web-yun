@@ -227,3 +227,28 @@ test("a request names an allowed folder before any file is edited", async () => 
   assert.equal((await patchSkills({ cwd: join(root, "outside"), filePath: skill, disableModelInvocation: true })).status, 403);
   assert.equal(await readFile(skill, "utf8"), before);
 });
+
+test("the management stream previews one screen, then returns the exact complete JSON catalog", async () => {
+  const url = `http://localhost/api/skills?cwd=${encodeURIComponent(project)}`;
+  const headers = { accept: "application/x-ndjson" };
+  for (let i = 0; i < 105; i++) await writeSkill(skillsDir, "preview-" + i);
+  const plain = await GET(new Request(url, { headers }));
+  assert.match(plain.headers.get("content-type"), /application\/json/);
+  const response = await GET(new Request(url + "&management=1", { headers }));
+  assert.equal(response.headers.get("content-type"), "application/x-ndjson");
+  const lines = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(lines.length, 2);
+  const [{ preview }, complete] = lines;
+  // Duplicate names in the first 24 paths contribute just their winner.
+  assert.ok(preview.length > 0 && preview.length <= 24);
+  assert.deepEqual(preview.map(s => s.filePath), complete.skills.slice(0, preview.length).map(s => s.filePath));
+  assert.deepEqual(complete, await (await GET(new Request(url + "&management=1"))).json());
+  const refused = await GET(new Request(`http://localhost/api/skills?cwd=${encodeURIComponent(join(root, "outside"))}&management=1`, { headers }));
+  assert.equal(refused.status, 403);
+  // Cancelling the stream after the preview must not throw into the closed controller.
+  const cancelled = await GET(new Request(url + "&management=1", { headers }));
+  const reader = cancelled.body.getReader();
+  const first = await reader.read();
+  assert.equal(first.done, false);
+  await reader.cancel();
+});

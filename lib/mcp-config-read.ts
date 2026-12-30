@@ -557,13 +557,14 @@ function mcpNamespace(name: string): string {
  * override is checked by neither: it keeps the global entry's name, and its
  * `auth` is the global entry's.
  */
-function refuseAsLoaderDoes(described: DescribedServer[]): void {
-  const loaded = new Set<string>();
-  for (const server of described) {
+function refuseAsLoaderDoes(described: DescribedServer[], namespaces: Map<string, string>, start = 0): void {
+  for (let i = start; i < described.length; i++) {
+    const server = described[i];
     if (!server.loads || server.info.override) continue;
     const { info } = server;
-    const clash = [...loaded].find((other) => other !== info.name && mcpNamespace(other) === mcpNamespace(info.name));
-    if (clash !== undefined) {
+    const namespace = mcpNamespace(info.name);
+    const clash = namespaces.get(namespace);
+    if (clash !== undefined && clash !== info.name) {
       info.invalidError = `server "${info.name}" conflicts with "${clash}"`;
       server.loads = false;
       continue;
@@ -573,7 +574,7 @@ function refuseAsLoaderDoes(described: DescribedServer[]): void {
       server.loads = false;
       continue;
     }
-    loaded.add(info.name);
+    namespaces.set(namespace, info.name);
   }
 }
 
@@ -612,8 +613,10 @@ function describeConfigs(options: McpConfigReadOptions): { files: McpConfigFileI
       described.push(describeServer(name, value, "global", global.info.path, context));
     }
   }
-  if (options.internals) refuseAsLoaderDoes(described);
+  const namespaces = new Map<string, string>();
+  if (options.internals) refuseAsLoaderDoes(described, namespaces);
   if (options.project) {
+    const projectStart = described.length;
     // The global entries the SDK loaded before it reads the project file: what an override changes.
     const loadedGlobals = new Map(described.filter((server) => server.loads).map((server) => [server.info.name, server]));
     const project = readProjectFile(options.project.cwd, options.project.allowedRoots);
@@ -625,7 +628,7 @@ function describeConfigs(options: McpConfigReadOptions): { files: McpConfigFileI
           : describeServer(name, value, "project", project.info.path, context));
       }
     }
-    if (options.internals) refuseAsLoaderDoes(described);
+    if (options.internals) refuseAsLoaderDoes(described, namespaces, projectStart);
   }
   // A project entry the SDK loads replaces the global one of its name once the
   // project is trusted, or with an override changes it; an invalid one is
