@@ -21,7 +21,7 @@ import {
 } from "./model-setup";
 
 export type SetupStart =
-  | { kind: "new" }
+  | { kind: "new"; provider?: ProviderEntry; fetch?: boolean }
   | { kind: "existing"; id: string; provider: ProviderEntry; fetch: boolean };
 
 export function DefaultStar({ active }: { active: boolean }) {
@@ -285,11 +285,11 @@ export function CustomProviderSetup({ start, taken, blocked, enabledModels, onSa
   const request = useRef<AbortController | null>(null);
   const existing = start.kind === "existing";
   const title = existing ? t("models.addModel") + " · " + start.id : t("i18n.addProvider");
-  const [provider, setProvider] = useState<ProviderEntry>(existing ? start.provider : { api: API_OPTIONS[0] });
+  const [provider, setProvider] = useState<ProviderEntry>(start.provider ?? { api: API_OPTIONS[0] });
   const existingIds = useMemo(() => new Set(provider.models?.map(m => m.id)), [provider]);
   const [idOverride, setIdOverride] = useState<string>();
   const [details, setDetails] = useState(false);
-  const [showConnection, setShowConnection] = useState(!existing || !start.fetch);
+  const [showConnection, setShowConnection] = useState(!start.fetch);
   const [fetched, setFetched] = useState<ModelEntry[] | null>(null);
   const [edited, setEdited] = useState(new Map<string, ModelEntry>());
   const [selected, setSelected] = useState(new Set<string>());
@@ -387,7 +387,7 @@ export function CustomProviderSetup({ start, taken, blocked, enabledModels, onSa
   // call on unmount, including React's development-only remount.
   const loadOnOpen = useEffectEvent(() => { void discover(); });
   useEffect(() => {
-    if (start.kind !== "existing" || !start.fetch) return;
+    if (!start.fetch) return;
     const timer = window.setTimeout(loadOnOpen, 0);
     return () => window.clearTimeout(timer);
   }, [start]);

@@ -1291,7 +1291,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         apiKeyProviders={apiKeyProviders}
         onSelectOAuth={(id) => { setSelection({ type: "oauth", providerId: id }); openDetail(); }}
         onSelectApiKey={(id) => { setSelection({ type: "apikey", providerId: id }); openDetail(); }}
-        onAddCustom={() => setSetup({ kind: "new" })}
+        onAddCustom={(connection) => setSetup(connection ? { kind: "new", provider: connection, fetch: true } : { kind: "new" })}
         onClose={() => setPickerOpen(false)}
       />
     )}

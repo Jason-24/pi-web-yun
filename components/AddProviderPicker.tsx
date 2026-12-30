@@ -1,18 +1,22 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { useI18n } from "@/hooks/useI18n";
 import { openStackedDialog } from "@/lib/stacked-dialog";
 import { providerMatchesSearch } from "./models-config-helpers";
 import { ProviderIcon } from "./ProviderIcon";
-import type { ApiKeyProvider, OAuthProvider } from "./model-config-types";
+import { API_OPTIONS, type ApiKeyProvider, type OAuthProvider, type ProviderEntry } from "./model-config-types";
+import { validProviderAddress } from "./model-setup";
+import { SecretTextInput, TextInput } from "./model-config-fields";
+import { ConfigButton } from "./SettingsUi";
 
 interface AddProviderPickerProps {
   oauthProviders: OAuthProvider[];
   apiKeyProviders: ApiKeyProvider[];
   onSelectOAuth: (id: string) => void;
   onSelectApiKey: (id: string) => void;
-  onAddCustom: () => void;
+  /** With a connection, setup starts by fetching its models; without, on the full form. */
+  onAddCustom: (connection?: ProviderEntry) => void;
   onClose: () => void;
 }
 
@@ -21,6 +25,19 @@ export function AddProviderPicker({
   onSelectOAuth, onSelectApiKey, onAddCustom, onClose,
 }: AddProviderPickerProps) {
   const [search, setSearch] = useState("");
+  const uid = useId();
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const fetchCustom = () => {
+    if (!validProviderAddress(url.trim())) {
+      setInvalid(true);
+      document.getElementById(uid + "-url")?.focus();
+      return;
+    }
+    onAddCustom({ api: API_OPTIONS[0], baseUrl: url.trim(), apiKey: key.trim() || undefined });
+    onClose();
+  };
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -111,22 +128,30 @@ export function AddProviderPicker({
                  <div style={{ gridColumn: "1 / -1", fontSize: 10, fontWeight: 600, color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: "0.07em" }}>{t("i18n.custom")}</div>
               )}
               {showCustom && (
-                <button
-                  onClick={() => { onAddCustom(); onClose(); }}
-                  style={cardStyle}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--accent)"; e.currentTarget.style.background = "var(--bg-hover)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.background = "var(--bg-panel)"; }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{customLabel}</div>
-                     <div style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>{t("i18n.customEndpoint")}</div>
+                // The endpoint form is right here: fill it in and fetch, no second screen.
+                <div className="provider-picker-custom" style={{ gridColumn: "1 / -1" }} onKeyDown={(event) => {
+                  if (event.key === "Enter" && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    fetchCustom();
+                  }
+                }}>
+                  <div className="provider-picker-custom-fields">
+                    <div>
+                      <label htmlFor={uid + "-url"}>Base URL</label>
+                      <TextInput id={uid + "-url"} value={url} placeholder="https://api.example.com/v1" inputMode="url" mono
+                        onChange={(value) => { setUrl(value); setInvalid(false); }} />
+                    </div>
+                    <div>
+                      <label htmlFor={uid + "-key"}>API Key</label>
+                      <SecretTextInput id={uid + "-key"} value={key} placeholder="sk-••••••••" mono onChange={setKey} />
+                    </div>
+                    <ConfigButton variant="primary" onClick={fetchCustom}>{t("setup.fetch")}</ConfigButton>
                   </div>
-                  <span style={{ width: 26, height: 26, borderRadius: 5, background: "var(--bg-hover)", border: "1px dashed var(--border)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)" }}>
-                      <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                    </svg>
-                  </span>
-                </button>
+                  <div className="provider-picker-custom-actions">
+                    {invalid ? <p role="alert" className="setup-error">{t("setup.invalidUrl")}</p> : <span />}
+                    <ConfigButton size="small" variant="ghost" onClick={() => { onAddCustom(); onClose(); }}>{t("setup.more")}</ConfigButton>
+                  </div>
+                </div>
               )}
 
               {availableOAuth.length > 0 && (

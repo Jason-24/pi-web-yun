@@ -4460,3 +4460,20 @@ select.mcp-add-input {
   .settings-section-tab, .mcp-edit :is(input, textarea, select) { transition: none; }
   :is(.config-button, .config-sidebar-item, .config-list-action-button, .settings-phone-home-item, .config-close-button):active { transform: none; }
 }
+
+/* Add provider: the custom endpoint form at the top of the picker. */
+.provider-picker-custom {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-panel);
+  padding: 12px;
+}
+.provider-picker-custom-fields { display: grid; gap: 10px; align-items: end; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) {
+  .provider-picker-custom-fields { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; }
+}
+.provider-picker-custom-fields label { display: block; margin-bottom: 6px; font-size: var(--ui-caption); color: var(--text-muted); }
+.provider-picker-custom-fields input, .provider-picker-custom-fields > .config-button { height: 34px; }
+.provider-picker-custom-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.provider-picker-custom-actions .setup-error { margin: 0; font-size: var(--ui-caption); }
+.provider-picker-custom-actions .config-button { margin-inline-end: -6px; color: var(--text-muted); }
