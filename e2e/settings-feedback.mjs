@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { openSettings } from "./settings.mjs";
+import { openProviderSettings, openSettings } from "./settings.mjs";
 
 const browser = await chromium.launch({ headless: true, channel: process.env.E2E_BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: "en-US", reducedMotion: "reduce" });
@@ -54,20 +54,21 @@ try {
  await notice.getByRole('button',{name:'Refresh',exact:true}).click();
  await notice.waitFor({state:'detached'});
  await settings.locator('.config-back').click();
- await settings.getByRole('button',{name:'relay',exact:true}).click();
+ await openProviderSettings(page,settings,'relay');
  const baseUrl=settings.locator(".config-field-label").filter({hasText:/^Base URL$/}).locator("..").locator("input");
  await baseUrl.fill('https://fixture.invalid/v1');
  const footer=settings.locator('.config-footer');
- await footer.getByText(/Unsaved changes/).waitFor();
  emptyModels=true;
- await footer.getByRole('button',{name:'Save',exact:true}).click();
- await footer.getByRole('button',{name:'Saved',exact:true}).waitFor();
+ // An edit saves itself: Saving, then Saved, and the next edit saves again.
+ await footer.getByText(/^Saving/).waitFor();
+ await footer.getByText(/^Saved/).waitFor();
+ assert.equal(await footer.getByRole('button',{name:'Save',exact:true}).count(),0,'There is no Save button');
  await baseUrl.fill('https://fixture.invalid/v2');
- await footer.getByText(/Unsaved changes/).waitFor();
- assert.equal(await footer.getByRole('button',{name:'Save',exact:true}).isEnabled(),true,'Editing after Save immediately enables Save');
+ await footer.getByText(/^Saving/).waitFor();
+ await footer.getByText(/^Saved/).waitFor();
  await page.keyboard.press('Escape');
  await settings.getByText('No models are available. Configure a provider first, then try again.',{exact:true}).waitFor();
  await settings.locator('.model-defaults-empty').getByRole('button',{name:'Add provider',exact:true}).click();
  await page.getByRole('dialog').waitFor();
- console.log('PASS: initial error recovery, preserved provider list, dirty/saved edits, and actionable empty defaults.');
+ console.log('PASS: initial error recovery, preserved provider list, autosaved edits, and actionable empty defaults.');
 } finally {await browser.close();}

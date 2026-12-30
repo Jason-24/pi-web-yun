@@ -94,14 +94,9 @@ try {
       const settings = page.getByRole("region", { name: "设置", exact: true });
       await button(settings, "模型").click();
       await button(settings, "studio").waitFor();
-      if (width === 1440) {
-        await button(settings, "studio").click();
-        await settings.getByLabel("Base URL", { exact: true }).fill("https://unsaved.example.com/v1");
-        await settings.locator(".config-back").click();
-      }
       const add = async () => {
         await button(settings, "添加服务商").first().click();
-        await page.getByText("OpenAI / Anthropic 兼容端点", { exact: true }).click();
+        await button(page.getByRole("dialog", { name: "添加服务商" }), "更多设置").click();
       };
       assert.equal(discoveries.length, 0);
       const form = page.locator("dialog.provider-setup");
@@ -158,9 +153,6 @@ try {
       await button(settings, "custom-relay-example-com").waitFor();
       assert.equal(await settings.locator("#settings-default-model").inputValue(), JSON.stringify([selected.provider, selected.modelId]));
       if (width === 1440) {
-        await button(settings, "studio").click();
-        assert.equal(await settings.getByLabel("Base URL", { exact: true }).inputValue(), "https://unsaved.example.com/v1");
-        await settings.locator(".config-back").click();
         await add();
         await form.getByLabel("Base URL", { exact: true }).fill("https://manual.example.com/v1");
         await click("手动添加");
@@ -293,7 +285,8 @@ try {
       }
       const group = settings.locator(".models-sidebar-group").filter({ hasText: "custom-relay-example-com" });
       const initial = added.models;
-      await button(group, "获取模型").click();
+      // + Add model on a saved provider fetches its list.
+      await button(group, "+ 添加模型").click();
       await form.getByLabel(catalog[2].id, { exact: true }).check();
       assert.equal(await form.locator(".setup-row").count(), catalog.length - initial.length);
       assert.equal(await form.getByLabel("Base URL", { exact: true }).count(), 0);
@@ -311,9 +304,6 @@ try {
       await group.locator('.models-quick-row').last().locator('[aria-pressed="true"]').waitFor();
       assert.equal(selected.modelId, catalog[2].id);
       assert.equal(await settings.locator("#settings-default-model").inputValue(), JSON.stringify([selected.provider, selected.modelId]));
-      if (width === 1440) {
-        await button(settings, "放弃更改").click();
-      }
       await page.mouse.move(1, 1);
       const sidebar = settings.locator(".config-sidebar:visible");
       await sidebar.evaluate(el => { el.scrollTop = 0; });
@@ -321,12 +311,13 @@ try {
       await page.waitForTimeout(300);
       assert.ok(await sidebar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       await sidebar.screenshot({ path: `${out}/home-${width}.png`, scale: "css" });
-      await button(group, "+ 手动添加").click();
+      await button(group, "+ 添加模型").click();
+      await click("手动添加");
       const manualId = form.getByLabel("Model ID", { exact: true });
       await manualId.fill(catalog[2].id);
       await manualId.press("Enter");
       await form.getByRole("alert").waitFor();
-      assert.equal(discoveries.length, 2);
+      assert.equal(discoveries.length, 3);
       await manualId.fill("manual-second");
       const extra = width === 320 ? {} : { maxTokens: 4096, reasoning: true };
       if (extra.maxTokens) {
@@ -370,7 +361,8 @@ try {
       if (fail) {
         const priorModels = config.providers["custom-relay-example-com"].models;
         const priorWrites = saves.length;
-        await button(group, "+ 手动添加").click();
+        await button(group, "+ 添加模型").click();
+        await click("手动添加");
         await nextRow.getByLabel("Model ID", { exact: true }).fill(catalog[0].id);
         await click("再加一个模型");
         await nextRow.getByLabel("Model ID", { exact: true }).fill("manual-fourth");

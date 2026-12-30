@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { closeSettings, openSettings } from "./settings.mjs";
+import { closeSettings, openProviderSettings, openSettings } from "./settings.mjs";
 
 // The UI must preserve omitted protocols so discovery can resolve them through
 // pi's catalogue. These routes isolate the panel from credentials and upstreams.
@@ -30,7 +30,7 @@ export async function checkModelDiscovery(page) {
     const modelRows = settings.locator(".models-sidebar-indented-item");
     await modelRows.filter({ hasText: /^claude-existing$/ }).waitFor(); // a model without a name is listed by its id
     assert.equal(await modelRows.filter({ hasText: /^Relay Existing$/ }).count(), 1, "A model is listed by its models.json name");
-    await settings.getByRole("button", { name: /^anthropic$/i }).click();
+    await openProviderSettings(page, settings, "anthropic");
     const api = settings.locator(".config-field-label").filter({ hasText: /^API$/ }).locator("..").locator("select");
     assert.equal(await api.inputValue(), "", "A missing protocol stays unspecified in the editor");
     const discover = async () => {
@@ -44,7 +44,7 @@ export async function checkModelDiscovery(page) {
     assert.equal(discoveries[0].provider.baseUrl, undefined);
 
     await settings.getByRole("button", { name: "Back to Models", exact: true }).click();
-    await settings.getByRole("button", { name: "relay", exact: true }).click();
+    await openProviderSettings(page, settings, "relay");
     assert.equal(await api.inputValue(), "openai-responses");
     await discover();
     assert.equal(discoveries[1].provider.api, "openai-responses", "Explicit protocols must stay authoritative");

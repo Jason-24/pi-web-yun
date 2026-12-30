@@ -37,14 +37,15 @@ export async function checkProviderKey(page) {
     const settings = await openSettings(page, "Models");
     await settings.locator(".config-page-heading").getByRole("button", { name: "Add provider", exact: true }).click();
     await page.getByRole("dialog", { name: "Add provider" }).getByText("Acme", { exact: true }).click();
-    const [ownSave, footerSave] = [settings.getByRole("button", { name: "Save", exact: true }).first(), settings.getByRole("button", { name: "Save", exact: true }).last()];
+    // The pane's own Save is the only one: models.json edits save themselves.
+    const ownSave = settings.getByRole("button", { name: "Save", exact: true });
     // Not a password box: a password manager would take the pane for a login form.
     assert.equal(await settings.locator("input[type=password]").count(), 0);
     const key = settings.getByPlaceholder("sk-…", { exact: true });
     await key.fill("a-key");
     assert.equal(await key.evaluate((input) => getComputedStyle(input).webkitTextSecurity), "disc", "A typed key shows as dots");
+    assert.equal(await ownSave.count(), 1);
     assert.equal(await ownSave.isEnabled(), true);
-    assert.equal(await footerSave.isDisabled(), true, "The footer's Save has no part in a typed key, so it must not answer it with Saved");
     const before = reads;
     await ownSave.click();
     // The key is what gives the provider models to choose.
@@ -59,7 +60,7 @@ export async function checkProviderKey(page) {
     await settings.getByText("environment variable ENVCO_API_KEY", { exact: true }).waitFor();
     assert.equal(await settings.getByRole("button", { name: "Delete", exact: true }).count(), 0);
     await closeSettings(page);
-    console.log("PASS: a saved API key lists its models at once, and the footer's Save leaves it alone");
+    console.log("PASS: a saved API key lists its models at once, with the pane's own Save");
     console.log("PASS: a key from an environment variable is named, with no Delete");
   } finally {
     for (const url of Object.keys(fixtures)) await page.unroute(url);

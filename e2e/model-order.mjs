@@ -17,7 +17,7 @@ export async function checkModelOrder(page) {
   };
   let saved;
   let writes = 0;
-  let resync;
+  const resyncs = [];
   const routes = ["**/api/models-config", "**/api/auth/providers", "**/api/models/enabled*"];
   await page.route(routes[0], (route) => {
     if (route.request().method() === "PUT") {
@@ -31,15 +31,18 @@ export async function checkModelOrder(page) {
     oauthProviders: [], apiKeyProviders: [], providerNames: {},
   } }));
   await page.route(routes[2], (route) => {
-    if (route.request().method() === "PUT") resync = route.request().postDataJSON();
+    if (route.request().method() === "PUT") resyncs.push(route.request().postDataJSON());
     return route.fulfill({ json: enabledView });
   });
   const settings = page.getByRole("region", { name: "Settings", exact: true });
   const modelRows = settings.locator(".models-sidebar-indented-item:not(.models-sidebar-add-item)");
   const row = (label) => modelRows.filter({ hasText: label });
+  // Edits save themselves; wait for the write before the next order change.
+  const settled = () => page.waitForFunction(() => !document.querySelector(".config-footer")?.textContent?.match(/Saving|Unsaved/));
   const drag = async (label, target, after) => {
     const box = await row(target).boundingBox();
     await row(label).dragTo(row(target), { targetPosition: { x: 20, y: after ? box.height - 4 : 4 } });
+    await settled();
   };
   const labels = () => modelRows.locator(".config-sidebar-text").allTextContents();
   const field = (label) => settings.locator(".config-field-label").filter({ hasText: label }).locator("..").locator("input");
@@ -47,6 +50,11 @@ export async function checkModelOrder(page) {
     await settings.getByRole("button", { name: "Back to Models", exact: true }).click();
     await settings.locator(".config-split-view[data-pane='list']").waitFor({ state: "visible" });
   };
+  const menu = async (provider, item) => {
+    await settings.getByRole("button", { name: `More actions · ${provider}`, exact: true }).click();
+    return page.getByRole("menuitem", { name: item, exact: true });
+  };
+  const sortName = "Sort models by shown name (A–Z)";
   const checkSelectedModel = async () => {
     assert.equal(await row("Model 10").getAttribute("aria-current"), "page");
     await row("Model 10").click();
@@ -59,7 +67,8 @@ export async function checkModelOrder(page) {
     const filter = settings.locator(".config-sidebar-filter input");
     await filter.fill("TEN-id");
     assert.deepEqual(await labels(), ["Model 10"]);
-    assert.equal(await settings.locator(".models-sidebar-sort-button, .models-sidebar-select-button").count(), 0);
+    assert.equal(await (await menu("order-relay", sortName)).isDisabled(), true, "a filtered list cannot be sorted");
+    await page.keyboard.press("Escape");
     await filter.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     assert.equal(await row("Model 10").evaluate((el) => el === document.activeElement), true);
@@ -69,12 +78,14 @@ export async function checkModelOrder(page) {
     assert.equal(await filter.inputValue(), "TEN-id");
     await filter.press("Escape");
     assert.equal(await filter.inputValue(), "");
-    const expand = settings.locator(".models-toggle").first();
+    // The provider row itself shows and hides its models.
+    const expand = settings.locator(".models-sidebar-group").first().locator("button.config-sidebar-item").first();
     await expand.click();
     assert.deepEqual(await labels(), ["keep-last"]);
     await expand.click();
     assert.deepEqual(await labels(), ["Zulu", "alpha", "Model 10", "Model 2", "keep-last"]);
-    assert.equal(await settings.getByRole("button", { name: "Sort models by shown name (A–Z)", exact: true }).last().isDisabled(), true);
+    assert.equal(await (await menu("order-other", sortName)).isDisabled(), true);
+    await page.keyboard.press("Escape");
     await drag("alpha", "Zulu", false);
     assert.deepEqual(await labels(), ["alpha", "Zulu", "Model 10", "Model 2", "keep-last"]);
     await row("Model 10").click();
@@ -94,34 +105,28 @@ export async function checkModelOrder(page) {
     await page.keyboard.press("Alt+ArrowUp");
     assert.deepEqual(await labels(), ["alpha", "Model 10", "Zulu", "Model 2", "keep-last"]);
     assert.equal(await zulu.evaluate((node) => document.activeElement === node), true);
-    assert.equal(writes, 0);
+    await settled();
 
-    await settings.getByRole("button", { name: "Sort models by shown name (A–Z)", exact: true }).first().click();
+    await (await menu("order-relay", sortName)).click();
     assert.deepEqual(await labels(), ["alpha", "Model 2", "Model 10", "Zulu", "keep-last"]);
     await checkSelectedModel();
-    assert.equal(writes, 0);
+    await settled();
     await zulu.click();
     const zuluRow = await zulu.elementHandle();
     await field(/^ID \*$/).fill("z-renamed");
     // Editing the model keeps its sidebar row mounted.
     assert.equal(await zuluRow.evaluate((node) => node.isConnected), true);
-    await backToList();
-    await settings.locator(".models-sidebar-add-item").first().click();
-    await field(/^ID \*$/).fill("new-id");
-    await field(/^Display name$/).fill("Aardvark");
-    assert.deepEqual(await labels(), ["alpha", "Model 2", "Model 10", "Zulu", "Aardvark", "keep-last"]);
-
     const saveResponse = page.waitForResponse((response) => response.url().endsWith("/api/models-config") && response.request().method() === "PUT");
-    const resyncResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/models/enabled" && response.request().method() === "PUT");
-    await settings.getByRole("button", { name: "Save", exact: true }).click();
-    await Promise.all([saveResponse, resyncResponse]);
-    assert.equal(writes, 1);
-    assert.deepEqual(saved.providers["order-relay"].models.map((model) => model.id), ["a-id", "two-id", "ten-id", "z-renamed", "new-id"]);
+    await saveResponse;
+    await backToList();
+    await settled();
+    assert.ok(writes >= 1);
+    assert.deepEqual(saved.providers["order-relay"].models.map((model) => model.id), ["a-id", "two-id", "ten-id", "z-renamed"]);
     assert.equal(saved.providers["order-relay"].models.find((model) => model.id === "z-renamed").contextWindow, 123456);
     assert.deepEqual(saved.providers["order-other"], initial.providers["order-other"]);
-    assert.deepEqual(resync.modelRenames, [{ from: "order-relay/z-id", to: "order-relay/z-renamed" }]);
+    assert.ok(resyncs.some((body) => JSON.stringify(body.modelRenames) === JSON.stringify([{ from: "order-relay/z-id", to: "order-relay/z-renamed" }])));
     await closeSettings(page);
-    console.log("PASS: model drag and Alt+arrow moves, keyboard focus, one-shot A–Z, append order and rename-safe Save");
+    console.log("PASS: model drag and Alt+arrow moves, keyboard focus, one-shot A–Z, rename-safe autosave");
   } finally {
     for (const route of routes) await page.unroute(route);
   }
