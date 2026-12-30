@@ -77,6 +77,9 @@ import { ApiKeyDetail } from "./ApiKeyDetail";
 import { AddProviderPicker } from "./AddProviderPicker";
 import { CustomProviderSetup, DefaultStar, ModelSpecs, ModelSymbol, type SetupStart } from "./CustomProviderSetup";
 import { setNewChatModel } from "./model-setup";
+import { SidebarMenu, type SidebarMenuAnchor } from "./SidebarMenu";
+import { MoreIcon } from "./SidebarIcons";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 async function writeModelsConfig(draft: ModelsJson) {
   draft = normalizeContextWindowOverrides(draft);
@@ -308,6 +311,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const [pickerOpen, setPickerOpen] = useState(initialTarget?.type === "add-provider");
   const [filter, setFilter] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  /** The custom provider whose row menu is open, and where it opens. */
+  const [providerMenu, setProviderMenu] = useState<{ provider: string; anchor: SidebarMenuAnchor; trigger: HTMLElement } | null>(null);
+  const mobile = useIsMobile();
   const switchPrefix = useId();
   // A provider's pane asked for is the detail, on a phone too, as a row's click opens it.
   const openTargetDetailRef = useRef(initialTarget !== null && initialTarget.type !== "add-provider");
@@ -994,31 +1000,39 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
               {/* Active OAuth subscriptions */}
               {visibleOAuth.map((p) => {
                 const isSelected = selection?.type === "oauth" && selection.providerId === p.id;
+                const noteId = `${switchPrefix}-note-${p.id}`;
+                // Built-in providers share the custom rows' frame and switch.
                 return (
+                  <div key={p.id} className="models-sidebar-group">
                   <ConfigSidebarItem
-                    key={p.id}
                     active={isSelected}
                     icon="chip"
                     description="OAuth"
                     aria-label={p.name}
+                    actions={<EnabledModelsProviderSwitch controller={enabledModels} providerId={p.id} noteId={noteId} compact />}
                     onClick={() => setSelection({ type: "oauth", providerId: p.id })}
                   >
                     <ConfigSidebarText className="is-grow">{p.name}</ConfigSidebarText>
                     {scopeBadge(p.id)}
                   </ConfigSidebarItem>
+                  {embedded && <EnabledModelsProviderSwitchNote controller={enabledModels} providerId={p.id} id={noteId} />}
+                  </div>
                 );
               })}
 
               {/* Active API key providers */}
               {visibleApiKey.map((p) => {
                 const isSelected = selection?.type === "apikey" && selection.providerId === p.id;
+                const noteId = `${switchPrefix}-note-${p.id}`;
+                // Built-in providers share the custom rows' frame and switch.
                 return (
+                  <div key={p.id} className="models-sidebar-group">
                   <ConfigSidebarItem
-                    key={p.id}
                     active={isSelected}
                     icon="chip"
                     description="API Key"
                     aria-label={p.displayName}
+                    actions={<EnabledModelsProviderSwitch controller={enabledModels} providerId={p.id} noteId={noteId} compact />}
                     onClick={() => setSelection({ type: "apikey", providerId: p.id })}
                   >
                     <ConfigSidebarText className="is-grow">{p.displayName}</ConfigSidebarText>
@@ -1028,6 +1042,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                     )}
                     {scopeBadge(p.id)}
                   </ConfigSidebarItem>
+                  {embedded && <EnabledModelsProviderSwitchNote controller={enabledModels} providerId={p.id} id={noteId} />}
+                  </div>
                 );
               })}
 
@@ -1046,37 +1062,46 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 return (
                   <div key={pName} className="models-sidebar-group">
                     {/* Provider row */}
+                    {/* The row shows or hides its models; settings live in the row's menu. */}
                     <ConfigSidebarItem
-                      onClick={() => { exitModelSelection(); setSelection({ type: "provider", name: pName }); }}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        if (selecting || query) return;
+                        setCollapsed((current) => {
+                          const next = new Set(current);
+                          if (expanded) next.add(pName);
+                          else next.delete(pName);
+                          return next;
+                        });
+                      }}
                       active={isProviderSelected}
                       aria-label={label}
+                      aria-expanded={expanded}
                       icon="chip"
                       description={[count, entry.api].filter(Boolean).join(" · ")}
                       actions={
                         <>
                           <EnabledModelsProviderSwitch controller={enabledModels} providerId={pName} noteId={noteId} compact />
-                          <span className="models-configure" aria-hidden="true">
-                            <ConfigIcon icon="config" />
-                            {t("common.settings")}
-                          </span>
+                          <button
+                            type="button"
+                            className="models-more"
+                            aria-label={`${t("sidebar.moreActions")} · ${label}`}
+                            title={t("sidebar.moreActions")}
+                            aria-haspopup="menu"
+                            aria-expanded={providerMenu?.provider === pName}
+                            onClick={(event) => setProviderMenu(providerMenu?.provider === pName ? null : {
+                              provider: pName, trigger: event.currentTarget,
+                              anchor: { kind: "rect", rect: event.currentTarget.getBoundingClientRect(), align: "end" },
+                            })}
+                          >
+                            <MoreIcon size={18} />
+                          </button>
                         </>
                       }
                       disclosure={
-                        <button
-                          className="models-toggle"
-                          type="button"
-                          aria-expanded={expanded}
-                          aria-label={`${t(expanded ? "i18n.collapse" : "i18n.expand")} · ${label}`}
-                          disabled={selecting || Boolean(query)}
-                          onClick={() => setCollapsed((current) => {
-                            const next = new Set(current);
-                            if (expanded) next.add(pName);
-                            else next.delete(pName);
-                            return next;
-                          })}
-                        >
+                        <span className="models-toggle" data-expanded={expanded} aria-hidden="true">
                           <ConfigIcon icon="right" />
-                        </button>
+                        </span>
                       }
                     >
                       <ConfigSidebarText className="is-grow">
@@ -1192,41 +1217,18 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                       </div>
                     ) : (
                       <div key="footer" className="models-sidebar-model-footer">
-                        {canFetch && (
-                          <button type="button" className="models-fetch-button" disabled={saving || !!loadError}
-                            onClick={() => setSetup({ kind: "existing", id: pName, provider: entry, fetch: true })}>
-                            <ConfigIcon icon="plug" />{t("setup.fetch")}
-                          </button>
-                        )}
+                        {/* One way in: a saved provider fetches its list (manual entry is in the same dialog). */}
                         <ConfigSidebarItem
                           className="models-sidebar-indented-item models-sidebar-add-item"
                           onClick={(event) => {
                             event.stopPropagation();
                             if (!canFetch) return addModel(pName);
                             event.preventDefault();
-                            setSetup({ kind: "existing", id: pName, provider: entry, fetch: false });
+                            setSetup({ kind: "existing", id: pName, provider: entry, fetch: true });
                           }}
                         >
-                          <ConfigSidebarText>+ {t(canFetch ? "setup.manual" : "models.addModel")}</ConfigSidebarText>
+                          <ConfigSidebarText>+ {t("models.addModel")}</ConfigSidebarText>
                         </ConfigSidebarItem>
-                        <button
-                          type="button"
-                          className="models-sidebar-sort-button"
-                          aria-label={t("models.sortByName")}
-                          title={t("models.sortByName")}
-                          disabled={saving || loadError !== null || rows.length < 2}
-                          onClick={() => sortModels(pName)}
-                        >
-                          A–Z
-                        </button>
-                        {rows.length > 0 && <button
-                          type="button"
-                          className="models-sidebar-select-button"
-                          disabled={saving || loadError !== null}
-                          onClick={() => startModelSelection(pName)}
-                        >
-                          {t("models.select")}
-                        </button>}
                       </div>
                     )}
                     </div>}
@@ -1267,6 +1269,22 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
         )}
       </div>
     </ConfigPanelShell>
+    {(() => {
+      const menuEntry = providerMenu ? config.providers?.[providerMenu.provider] : undefined;
+      const name = providerMenu?.provider ?? "";
+      const count = menuEntry?.models?.length ?? 0;
+      const busy = saving || loadError !== null;
+      return <SidebarMenu open={Boolean(menuEntry)} anchor={providerMenu?.anchor ?? null} sheet={mobile} width={220}
+        ariaLabel={t("sidebar.moreActions")} cancelLabel={t("i18n.cancel")} returnFocusTo={providerMenu?.trigger ?? null}
+        onClose={() => setProviderMenu(null)} items={[
+          { type: "item", id: "settings", label: t("common.settings"), icon: <ConfigIcon icon="config" />,
+            onSelect: () => { exitModelSelection(); setSelection({ type: "provider", name }); openDetail(); } },
+          { type: "item", id: "sort", label: t("models.sortByName"), disabled: busy || count < 2,
+            onSelect: () => sortModels(name) },
+          { type: "item", id: "select", label: t("models.select"), disabled: busy || count === 0,
+            onSelect: () => startModelSelection(name) },
+        ]} />;
+    })()}
     {pickerOpen && (
       <AddProviderPicker
         oauthProviders={oauthProviders}
