@@ -148,9 +148,36 @@ try {
         await closeSettings(page);
         await page.waitForFunction(() => getComputedStyle(document.querySelector(".chat-content")).backgroundImage.includes("radial-gradient"));
         assert.equal(await hasGlass(), true);
-        assert.ok(await page.locator(".chat-composer-card").evaluate(el => getComputedStyle(el).backgroundImage.includes("gradient")));
+        const composer = page.locator(".chat-composer-card");
+        const composerSurface = () => composer.evaluate(el => {
+          const style = getComputedStyle(el);
+          return {
+            shadow: style.boxShadow,
+            backgroundColor: style.backgroundColor,
+          };
+        });
+        assert.match(await composer.evaluate(el => getComputedStyle(el).backgroundImage), /gradient/);
+        await input.blur();
+        const blurred = await composerSurface();
+        assert.ok(blurred.shadow.includes("inset") && blurred.shadow.includes("2px 2px 0px"), "the notebook outline keeps the glass rim");
+        assert.notEqual(blurred.backgroundColor, "rgb(255, 253, 246)", "the notebook composer stays translucent");
+        await input.focus();
+        const focused = await composerSurface();
+        assert.ok(focused.shadow.includes("inset") && focused.shadow.includes("2px 2px 0px"), "the focus outline keeps the glass rim");
         await capture("looseleaf");
         await openSettings(page);
+        const selection = appearance.locator('.settings-section-tab[aria-current="page"]');
+        const selectionFill = () => selection.evaluate(el => getComputedStyle(el).backgroundImage);
+        assert.match(await selectionFill(), /gradient/);
+        const looseleafGeneral = await appearance.locator(".settings-general").evaluate(el => {
+          const style = getComputedStyle(el);
+          return { backgroundColor: style.backgroundColor, backgroundImage: style.backgroundImage };
+        });
+        assert.equal(looseleafGeneral.backgroundColor, "rgba(0, 0, 0, 0)", "Looseleaf settings expose the glass workspace");
+        assert.match(looseleafGeneral.backgroundImage, /radial-gradient/, "Looseleaf settings keep the paper dot pattern");
+        await toggle.click();
+        assert.equal(await selectionFill(), "none", "turning off glass restores the plain marker fill");
+        await toggle.click();
         await appearance.getByRole("radio", { name: "Dark", exact: true }).locator("..").click();
         await closeSettings(page);
       } else {

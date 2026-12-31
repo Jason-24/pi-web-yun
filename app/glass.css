@@ -26,8 +26,15 @@
       --glass-tint: var(--ansi-bright-blue);
     }
     html[data-glass][data-theme="looseleaf"] {
-      --glass-light: var(--bg-selected);
-      --glass-depth: color-mix(in srgb, var(--user-bg) 65%, var(--accent));
+      /* A cooler wash behind the cream paper makes the white reflections visible. */
+      --glass-light: #ffc95d;
+      --glass-depth: #78acff;
+      --glass-frost: color-mix(in srgb, var(--bg) 40%, transparent);
+      --glass-shadow: rgb(39 65 107 / .24);
+      --glass-sheen:
+        linear-gradient(117deg, rgb(255 255 255 / .56), transparent 26%, rgb(255 255 255 / .35) 36%, transparent 37%),
+        linear-gradient(165deg, rgb(255 255 255 / .4), transparent 54%, rgb(255 255 255 / .32));
+      --glass-rim: inset 0 2px 0 white, inset 0 0 0 1px var(--glass-glint), inset 0 -3px 5px rgb(62 103 174 / .11);
     }
     html[data-glass]:is([data-theme^="contrast-"], [data-theme="zenburn"]) {
       --glass-frost: color-mix(in srgb, var(--bg) 92%, transparent);
@@ -63,6 +70,19 @@
     }
     html[data-glass] :is(.workspace-conversation, .workspace-unified-bar) { background: transparent; }
     html[data-glass] .workspace-chat-header { background: transparent !important; }
+    html[data-glass][data-theme="looseleaf"] .workspace-shell {
+      --workspace-backdrop:
+        radial-gradient(ellipse 81% 128% at 112% 178%, transparent 84%, var(--glass-glint) 95%, transparent 96.5%),
+        radial-gradient(ellipse 69% 96% at -10% -34%, transparent 85%, var(--glass-edge) 99%, transparent 100%),
+        radial-gradient(ellipse 56% 62% at 5% 104%, var(--glass-light), transparent 93%),
+        radial-gradient(ellipse 66% 60% at 81% 110%, var(--glass-depth), transparent),
+        linear-gradient(126deg, #93c5fc, var(--bg) 42%, #ffedbd 68%, #96e0fc);
+      --workspace-sidebar: linear-gradient(155deg, var(--glass-frost), transparent 72%, var(--glass-frost));
+      --workspace-shadow: var(--glass-rim), 2px 3px 0 var(--text);
+    }
+    html[data-glass][data-theme="looseleaf"] .workspace-main {
+      background: radial-gradient(ellipse 85% 60% at 50% 40%, var(--bg), transparent);
+    }
     html[data-glass][data-theme="looseleaf"] .workspace-shell .chat-content { background: var(--paper-dots); }
 
     html[data-glass] .workspace-shell :is(.sidebar-header .sidebar-new-button, .workspace-header-actions:has(> button + button)) {
@@ -71,9 +91,14 @@
       box-shadow: var(--glass-rim), 0 3px 10px -5px var(--glass-shadow);
     }
     html[data-glass] .workspace-shell .sidebar-header .sidebar-new-button:hover { background-color: var(--bg-hover); }
-    html[data-glass]:not([data-theme="looseleaf"]) .workspace-shell :is(.workbench-view-button[aria-current="page"], .session-tree-session.is-selected, .settings-section-tab[aria-current="page"]) {
+    html[data-glass]:not([data-theme="looseleaf"]) .workspace-shell :is(.workbench-view-button[aria-current="page"], .session-tree-session.is-selected:not(.is-confirming, .is-renaming), .settings-section-tab[aria-current="page"]) {
       background: linear-gradient(130deg, var(--glass-frost), transparent), color-mix(in srgb, var(--glass-tint) 17%, var(--bg));
       box-shadow: var(--glass-rim), 0 2px 7px -4px var(--glass-shadow);
+      color: var(--text);
+    }
+    html[data-glass][data-theme="looseleaf"] .workspace-shell :is(.workbench-view-button[aria-current="page"], .session-tree-session.is-selected:not(.is-confirming, .is-renaming), .settings-section-tab[aria-current="page"]) {
+      background: var(--glass-sheen), color-mix(in srgb, var(--glass-light) 72%, transparent);
+      box-shadow: inset 0 0 0 1.5px var(--text), 1px 1.5px 0 var(--text), inset 0 3px 0 var(--glass-glint), 0 4px 9px -3px var(--glass-shadow);
       color: var(--text);
     }
     html[data-glass] .workspace-shell .user-message-bubble:not([data-editing]) {
@@ -84,19 +109,25 @@
       background: var(--glass-sheen), var(--glass-frost);
       box-shadow: var(--glass-lift);
     }
-    html[data-glass][data-theme="looseleaf"] .workspace-chat-view .chat-composer-card {
-      background-color: var(--glass-frost);
-    }
     html[data-glass] .workspace-shell .chat-composer-card:not([data-bash], [data-queuing]) { border-color: var(--glass-edge); }
     html[data-glass] .workspace-shell .chat-composer-card:focus-within {
       box-shadow: var(--glass-lift), 0 0 0 2px color-mix(in srgb, var(--glass-tint) 32%, transparent);
+    }
+    /* Keep the pen outline and the inner reflection when the notebook CSS loads. */
+    html[data-glass][data-theme="looseleaf"] .workspace-chat-view .chat-composer-card {
+      background-color: var(--glass-frost);
+      box-shadow: var(--ink-shadow, 2px 2px 0 var(--text)), var(--glass-lift);
+    }
+    html[data-glass][data-theme="looseleaf"] .workspace-chat-view .chat-composer-card:focus-within {
+      box-shadow: 0 0 0 1px var(--accent), 2px 2px 0 var(--accent), var(--glass-lift);
     }
 
     /* Settings has its own full-size layers. Let the workspace show through
        all of them, keeping the modal scrim and the theme samples intact. */
     html[data-glass] .settings-dialog-backdrop.is-embedded,
     html[data-glass] .settings-dialog-backdrop.is-embedded > .settings-dialog-surface,
-    html[data-glass] .settings-dialog-surface :is(.settings-general, .config-panel-root.is-embedded > .config-panel-surface) {
+    html[data-glass] .settings-dialog-surface .settings-general,
+    html[data-glass] .settings-dialog-surface .config-panel-root.is-embedded > .config-panel-surface {
       background: transparent;
     }
     html[data-glass] .settings-dialog-surface {

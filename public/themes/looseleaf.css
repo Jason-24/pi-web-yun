@@ -36,7 +36,7 @@ html[data-theme="looseleaf"] .settings-page-title::after {
 
 /* Rough corners and solid offset shadows keep text and hit areas square to the page. */
 html[data-theme="looseleaf"] :is(.settings-section-tab[aria-current="page"], .settings-phone-home-item:active,
-  .workbench-view-button[aria-current="page"], .session-tree-session.is-selected) {
+  .workbench-view-button[aria-current="page"], .session-tree-session.is-selected:not(.is-confirming, .is-renaming)) {
   color: var(--text);
   background: var(--bg-selected);
   border-radius: var(--ink-radius);
