@@ -1,0 +1,194 @@
+/* Glass is an optional material over the active palette. The shell is static:
+   no filter on the workspace, scrolling messages, or the composer's menus. */
+@media not (prefers-reduced-transparency: reduce) {
+  @media (forced-colors: none) {
+    html[data-glass] {
+      --glass-tint: var(--accent);
+      --glass-glint: rgb(255 255 255 / .88);
+      --glass-edge: rgb(255 255 255 / .68);
+      --glass-shadow: color-mix(in srgb, var(--ansi-black) 13%, transparent);
+      --glass-frost: color-mix(in srgb, var(--bg) 54%, transparent);
+      --glass-muted: color-mix(in srgb, var(--text) 34%, var(--text-muted));
+      --glass-dim: color-mix(in srgb, var(--text) 36%, var(--text-dim));
+      --glass-light: color-mix(in srgb, var(--glass-tint) 50%, var(--ansi-bright-cyan));
+      --glass-depth: color-mix(in srgb, var(--glass-tint) 62%, var(--ansi-bright-magenta));
+      --glass-sheen: linear-gradient(135deg, var(--glass-edge), transparent 44%, var(--glass-edge) 120%);
+      --glass-rim: inset 0 1px 0 var(--glass-glint), inset 0 0 0 1px var(--glass-edge);
+      --glass-lift: var(--glass-rim), 0 3px 8px -4px var(--glass-shadow), 0 12px 28px -12px var(--glass-shadow);
+    }
+    html.dark[data-glass] {
+      --glass-glint: rgb(255 255 255 / .27);
+      --glass-edge: rgb(255 255 255 / .09);
+      --glass-shadow: rgb(0 0 0 / .32);
+      --glass-frost: color-mix(in srgb, var(--bg) 66%, transparent);
+    }
+    html[data-glass]:is([data-theme="light"], [data-theme="dark"]) {
+      --glass-tint: var(--ansi-bright-blue);
+    }
+    html[data-glass][data-theme="looseleaf"] {
+      --glass-light: var(--bg-selected);
+      --glass-depth: color-mix(in srgb, var(--user-bg) 65%, var(--accent));
+    }
+    html[data-glass]:is([data-theme^="contrast-"], [data-theme="zenburn"]) {
+      --glass-frost: color-mix(in srgb, var(--bg) 92%, transparent);
+      --glass-light: var(--bg-selected);
+      --glass-depth: var(--user-bg);
+      --glass-tint: var(--bg-selected);
+    }
+    html[data-glass] :is(.workbench-settings-navigation, .sidebar-container, .workspace-chat-header, .workspace-chat-view, .model-reasoning-card, .settings-dialog-surface) {
+      --text-muted: var(--glass-muted);
+      --text-dim: var(--glass-dim);
+    }
+
+    /* Wide bands of reflected light sit behind both panes. Keep the center
+       of the conversation quiet even when the sidebar is collapsed. */
+    html[data-glass] .workspace-shell {
+      --workspace-backdrop:
+        radial-gradient(ellipse 116% 114% at -8% -32%, transparent 73%, var(--glass-edge) 91%, transparent 92%, transparent 96%, var(--glass-edge) 101%, transparent 108%),
+        radial-gradient(ellipse 86% 98% at 108% 143%, transparent 66%, var(--glass-glint) 86%, transparent 87%, transparent 90%, var(--glass-edge) 95%, transparent 98%),
+        radial-gradient(ellipse 76% 82% at 0% 96%, color-mix(in srgb, var(--glass-light) 42%, transparent), transparent 94%),
+        radial-gradient(ellipse 62% 54% at 61% 110%, color-mix(in srgb, var(--glass-depth) 60%, transparent), transparent 99%),
+        linear-gradient(130deg, color-mix(in srgb, var(--glass-tint) 25%, var(--bg)), var(--bg) 45%, color-mix(in srgb, var(--glass-light) 34%, var(--bg)));
+      --workspace-sidebar: linear-gradient(165deg, var(--glass-frost), transparent 145%);
+    }
+    html.dark[data-glass] .workspace-shell > .workbench-settings-navigation {
+      background: color-mix(in srgb, var(--bg-panel) 32%, transparent);
+    }
+    html[data-glass] .workspace-frame {
+      background: color-mix(in srgb, var(--bg) 18%, transparent);
+      border-color: var(--glass-edge);
+    }
+    html[data-glass] .workspace-main {
+      background: linear-gradient(to bottom, var(--glass-frost), color-mix(in srgb, var(--bg) 82%, transparent) 32%, var(--glass-frost) 66%, transparent 118%);
+    }
+    html[data-glass] :is(.workspace-conversation, .workspace-unified-bar) { background: transparent; }
+    html[data-glass] .workspace-chat-header { background: transparent !important; }
+    html[data-glass][data-theme="looseleaf"] .workspace-shell .chat-content { background: var(--paper-dots); }
+
+    html[data-glass] .workspace-shell :is(.sidebar-header .sidebar-new-button, .workspace-header-actions:has(> button + button)) {
+      background: var(--glass-sheen), var(--glass-frost);
+      border-color: var(--glass-edge);
+      box-shadow: var(--glass-rim), 0 3px 10px -5px var(--glass-shadow);
+    }
+    html[data-glass] .workspace-shell .sidebar-header .sidebar-new-button:hover { background-color: var(--bg-hover); }
+    html[data-glass]:not([data-theme="looseleaf"]) .workspace-shell :is(.workbench-view-button[aria-current="page"], .session-tree-session.is-selected, .settings-section-tab[aria-current="page"]) {
+      background: linear-gradient(130deg, var(--glass-frost), transparent), color-mix(in srgb, var(--glass-tint) 17%, var(--bg));
+      box-shadow: var(--glass-rim), 0 2px 7px -4px var(--glass-shadow);
+      color: var(--text);
+    }
+    html[data-glass] .workspace-shell .user-message-bubble:not([data-editing]) {
+      background: var(--glass-sheen), color-mix(in srgb, var(--user-bg) 73%, var(--glass-tint) 12%) !important;
+      box-shadow: var(--glass-lift);
+    }
+    html[data-glass] .workspace-chat-view .chat-composer-card {
+      background: var(--glass-sheen), var(--glass-frost);
+      box-shadow: var(--glass-lift);
+    }
+    html[data-glass][data-theme="looseleaf"] .workspace-chat-view .chat-composer-card {
+      background-color: var(--glass-frost);
+    }
+    html[data-glass] .workspace-shell .chat-composer-card:not([data-bash], [data-queuing]) { border-color: var(--glass-edge); }
+    html[data-glass] .workspace-shell .chat-composer-card:focus-within {
+      box-shadow: var(--glass-lift), 0 0 0 2px color-mix(in srgb, var(--glass-tint) 32%, transparent);
+    }
+
+    /* Settings has its own full-size layers. Let the workspace show through
+       all of them, keeping the modal scrim and the theme samples intact. */
+    html[data-glass] .settings-dialog-backdrop.is-embedded,
+    html[data-glass] .settings-dialog-backdrop.is-embedded > .settings-dialog-surface,
+    html[data-glass] .settings-dialog-surface :is(.settings-general, .config-panel-root.is-embedded > .config-panel-surface) {
+      background: transparent;
+    }
+    html[data-glass] .settings-dialog-surface {
+      --settings-pane: var(--glass-sheen), var(--glass-frost);
+    }
+    html[data-glass] .settings-dialog-header {
+      background: var(--workspace-sidebar, var(--glass-frost)), color-mix(in srgb, var(--glass-light) 17%, transparent);
+      border-color: var(--glass-edge);
+    }
+    html[data-glass] .settings-dialog-main {
+      background:
+        radial-gradient(ellipse 76% 62% at 3% 0%, color-mix(in srgb, var(--glass-light) 15%, transparent), transparent),
+        radial-gradient(ellipse 80% 65% at 100% 82%, color-mix(in srgb, var(--glass-depth) 13%, transparent), transparent);
+    }
+    html[data-glass][data-theme="looseleaf"] .settings-dialog-surface .settings-general {
+      background: var(--paper-dots);
+    }
+    html[data-glass] .settings-general-section {
+      /* Draw in the existing gutters without moving the switch that turns glass on. */
+      --section-inset: clamp(8px, 3cqi, 18px);
+      margin: -8px calc(-1 * var(--section-inset));
+      padding: 8px var(--section-inset);
+      border-radius: 18px;
+      background: var(--settings-pane);
+      box-shadow: var(--glass-lift);
+    }
+    html[data-glass] .settings-dialog-surface :is(.settings-font-presets, .settings-type-sample, .config-card,
+      .models-sidebar-group, .model-defaults, .config-sidebar-filter, .enabled-models-banner, .agents-feature-setting) {
+      background: var(--settings-pane);
+      border-color: var(--glass-edge);
+      box-shadow: var(--glass-rim);
+    }
+    html[data-glass] .settings-dialog-surface .models-sidebar-group > .config-card {
+      background: transparent;
+      box-shadow: none;
+    }
+    html[data-glass] .settings-dialog-surface .config-card:has(> .config-sidebar-item:not(:disabled):is(:hover, :focus-visible)) {
+      background-color: var(--bg-hover);
+    }
+    html[data-glass] .settings-phone-home { background: var(--glass-frost); }
+
+    /* The Home preview and its portaled menus cover text. Give them an
+       opaque base unless their own backdrop can be blurred. */
+    html[data-glass] :is(.sidebar-container, .sidebar-menu, .sidebar-sheet, .model-reasoning-card) {
+      --glass-overlay: var(--glass-sheen),
+        linear-gradient(155deg, color-mix(in srgb, var(--glass-light) 16%, transparent), transparent 50%, color-mix(in srgb, var(--glass-depth) 18%, transparent)),
+        var(--glass-panel, var(--bg));
+    }
+    html[data-glass] .workspace-frame > .sidebar-container.is-peeking {
+      --workspace-sidebar: var(--glass-overlay);
+      border-color: var(--glass-edge) !important;
+      box-shadow: var(--glass-lift), 0 14px 48px -10px var(--glass-shadow);
+    }
+    html[data-glass] :is(.sidebar-menu, .sidebar-sheet, .model-reasoning-card) {
+      background: var(--glass-overlay);
+      border-color: var(--glass-edge);
+      box-shadow: var(--glass-lift), 0 14px 48px -10px var(--glass-shadow);
+    }
+    html[data-glass] .model-reasoning-card {
+      --wave-surface: color-mix(in srgb, var(--bg) 52%, transparent);
+      --wave-selected: color-mix(in srgb, var(--wave-color) 16%, var(--glass-frost));
+    }
+    html[data-glass] .model-reasoning-choice[aria-pressed="false"]:not(:hover) {
+      box-shadow: var(--glass-rim), 0 2px 6px -4px var(--glass-shadow);
+    }
+    html[data-glass] .model-reasoning-choice[aria-pressed="true"] {
+      box-shadow: var(--glass-lift), 0 0 0 1.5px var(--wave-color);
+    }
+    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+      /* Filtering the ancestor of the fixed model list would clip the list. */
+      html[data-glass] :is(.sidebar-container.is-peeking, .sidebar-menu, .sidebar-sheet, .model-reasoning-card:not(:has(.model-selector-panel))) {
+        --glass-panel: var(--glass-frost);
+        -webkit-backdrop-filter: blur(20px) saturate(145%);
+        backdrop-filter: blur(20px) saturate(145%);
+      }
+      @media (max-width: 640px) {
+        html[data-glass] .sidebar-container.sidebar-open {
+          --glass-panel: var(--glass-frost);
+          -webkit-backdrop-filter: blur(20px) saturate(145%);
+          backdrop-filter: blur(20px) saturate(145%);
+        }
+      }
+    }
+    @media (max-width: 640px) {
+      html[data-glass] .settings-general-section { --section-inset: 8px; }
+      html[data-glass] .workspace-shell .sidebar-container {
+        --workspace-sidebar: var(--glass-overlay);
+      }
+      html[data-glass] .workbench-settings-navigation.is-mobile {
+        background: var(--glass-sheen), var(--glass-frost);
+        border-top-color: var(--glass-edge);
+      }
+    }
+  }
+}

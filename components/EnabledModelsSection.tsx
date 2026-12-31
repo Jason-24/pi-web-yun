@@ -184,14 +184,14 @@ export function useEnabledModels(cwd?: string | null): EnabledModelsController {
   };
 }
 
-/** Panel-wide note shown while `enabledModels` narrows the selector. */
+/** Keep the count in place when the first switch starts filtering the selector. */
 export function EnabledModelsBanner({ controller }: { controller: EnabledModelsController }) {
   const { t } = useI18n();
   const { view, pending } = controller;
   if (!view) return null;
   const scoped = !view.allEnabled;
   const stale = view.stalePatterns.length;
-  if (!scoped && stale === 0) return null;
+  if (!scoped && stale === 0 && !view.availableTotal) return null;
 
   return (
     <div className="enabled-models-banner">
@@ -202,13 +202,19 @@ export function EnabledModelsBanner({ controller }: { controller: EnabledModelsC
         {/* Name the setting and the file that holds it: the count alone left
             the user guessing where the panel wrote, and both read the same in
             every language. A long path is what gets cut, never the numbers. */}
-        <code className="enabled-models-banner-key" title={view.settingsPath}>
-          {view.settingsPath}
-        </code>
-        <code className="enabled-models-banner-facts">
-          {`· enabledModels ${view.enabledTotal}/${view.availableTotal}`}
-          {stale > 0 && ` · ${t("models.enabledStale", { count: stale })}`}
-        </code>
+        {scoped || stale > 0 ? (
+          <>
+            <code className="enabled-models-banner-key" title={view.settingsPath}>
+              {view.settingsPath}
+            </code>
+            <code className="enabled-models-banner-facts">
+              {`· enabledModels ${view.enabledTotal}/${view.availableTotal}`}
+              {stale > 0 && ` · ${t("models.enabledStale", { count: stale })}`}
+            </code>
+          </>
+        ) : (
+          <span>{t("models.enabledSection")} · {t("models.enabledCount", { enabled: view.enabledTotal, total: view.availableTotal })}</span>
+        )}
       </span>
       {view.editable && stale > 0 && (
         <ConfigButton
@@ -449,10 +455,10 @@ export function EnabledModelsSection({
       {catalog.note && <div className="enabled-models-note">{t(catalog.note)}</div>}
 
       {!editable && <div id={scopeNoteId} className="enabled-models-note">{t("models.enabledProjectScope")}</div>}
-      {showLastModelNote && <div id={lastModelNoteId} className="enabled-models-note">{t("models.enabledLastModel")}</div>}
-      {failure && (
-        <div className="enabled-models-error">
-          {failure.messageKey ? t(failure.messageKey) : failure.message}
+      {(editable || failure) && (
+        <div className="config-list-feedback">
+          {showLastModelNote && <span id={lastModelNoteId}>{t("models.enabledLastModel")}</span>}
+          {failure && <div role="alert">{failure.messageKey ? t(failure.messageKey) : failure.message}</div>}
         </div>
       )}
 

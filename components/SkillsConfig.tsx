@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useContext, useLayoutEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { ConfigIcon } from "./ConfigIcon";
 import { ConfigListRows } from "./ConfigListRows";
 import { useI18n } from "@/hooks/useI18n";
@@ -27,13 +27,13 @@ import {
   ConfigDetail,
   ConfigDetailHeader,
   ConfigDetailHeaderInfo,
-  ConfigDetailNavigationContext,
   ConfigDetailStack,
   ConfigEmptyState,
   ConfigField,
   ConfigFooter,
   ConfigFooterStatus,
   ConfigListAction,
+  ConfigListFeedback,
   ConfigPanelShell,
   ConfigSaveTarget,
   ConfigScopeTag,
@@ -724,7 +724,6 @@ export function SkillsConfig({
   /** Hands the page `cwd`'s fresh trust when project skills appear or are installed. */
   onProjectTrustChanged?: (cwd: string, status: ProjectTrustStatus) => void;
 }) {
-  const navigation = useContext(ConfigDetailNavigationContext);
   const { t } = useI18n();
   const [skills, setSkills] = useState<Skill[]>([]);
   const [filter, setFilter] = useState("");
@@ -1124,7 +1123,7 @@ export function SkillsConfig({
               </div>
               <ConfigSidebarFilter label={t("skills.filterInstalled")} value={filter} onChange={setFilter} />
             </div>
-            {navigation && !navigation.detailOpen && saveError && <p role="alert" className="skills-error">{saveError}</p>}
+            <ConfigListFeedback error={saveError} />
             <ConfigSidebarList query={query}>
               {loading && (!preview || !matchingGroups.length) ? (
                 <div className="config-sidebar-message">

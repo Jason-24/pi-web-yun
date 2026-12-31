@@ -167,6 +167,21 @@
 .config-list-tools .skills-sidebarContext { min-width: 0; padding: 0; gap: 2px; }
 .config-list-tools .skills-sidebarContext > span { font-size: var(--ui-control); color: var(--text); }
 .config-list-tools .skills-sidebarContext code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Keep the switches under the pointer while feedback clears and returns.
+   Use the gap below search, allowing longer errors to wrap. */
+.config-list-tools:has(+ .config-list-feedback) { padding-bottom: 4px; }
+.config-list-feedback {
+  flex: none;
+  min-height: 1.5em;
+  margin-inline: 4px;
+  font-size: var(--ui-caption);
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.config-list-feedback [role="alert"] { color: var(--danger); }
+
 .config-card, .config-split-view[data-pane] .models-sidebar-group {
   border: 1px solid var(--border);
   border-radius: 13px;
@@ -231,7 +246,9 @@
 .config-card-arrow .config-icon { width: 17px; height: 17px; }
 .config-card > .config-switch { z-index: 1; }
 .config-card > .models-more { position: relative; z-index: 1; }
-.config-card:has(> .config-switch:disabled[aria-describedby]) .config-card-description {
+/* Only wrap a row's own disabled reason. A provider switch points to a
+   separate note, so its ordinary description must keep its original height. */
+.config-card:not(.models-sidebar-group > *):has(> .config-switch:disabled[aria-describedby]) .config-card-description {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -249,6 +266,8 @@
 @container (max-width: 480px) {
   .config-list-tools { align-items: stretch; flex-direction: column; }
   .config-list-tools .config-sidebar-filter { width: 100%; }
+  /* Leave room for the group switch's session reload reminder. */
+  .config-list-feedback[data-multiline] { min-height: 3em; }
   .config-card { gap: 10px; padding-inline-end: 10px; }
   .config-card > button.config-sidebar-item { gap: 10px; padding-inline-start: 12px; }
   .config-card .config-icon { width: 19px; height: 19px; }
@@ -1035,6 +1054,7 @@
 
 .enabled-models-banner {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
   padding: 7px 12px;
@@ -1044,7 +1064,8 @@
 
 .enabled-models-banner-text {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  min-height: 31px; /* Same height as the conditional Enable all button. */
   gap: 4px;
   min-width: 0;
   flex: 1;
@@ -1258,18 +1279,28 @@
 }
 
 .agents-feature-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  flex: 1;
+  gap: 3px 8px;
   min-width: 0;
   color: var(--text);
   font-size: var(--ui-caption);
 }
 
 .agents-feature-copy > span {
+  grid-column: 1 / -1;
   color: var(--text-muted);
   line-height: 1.4;
 }
+
+/* Reuse the hint's line for the reload notice. Keep the action's space so
+   the concurrency input and switch stay put while a session needs reloading. */
+.agents-feature-hint, .agents-feature-reload-notice { grid-row: 2; }
+.agents-feature-copy > [aria-hidden="true"],
+.agents-enabled-control > [aria-hidden="true"] { visibility: hidden; }
+.agents-feature-copy > .agents-reload { white-space: normal; }
 
 .agents-feature-copy > .agents-feature-reload-notice {
   color: var(--warning);
@@ -1415,7 +1446,8 @@
 .agents-profile-id { color: var(--text-dim); font-size: var(--ui-caption); }
 .agents-profile-description { flex-basis: 100%; margin: 0; color: var(--text-muted); font-size: var(--ui-control); line-height: 1.65; overflow-wrap: anywhere; }
 .agents-profile-content .config-detail-path { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
-.agents-enabled-control { display: flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: var(--ui-caption); white-space: nowrap; }
+.agents-enabled-control { display: grid; grid-template-columns: auto auto; align-items: center; gap: 7px; color: var(--text-muted); font-size: var(--ui-caption); white-space: nowrap; }
+.agents-enabled-control > span { grid-area: 1 / 1; text-align: end; }
 .agents-readonly-note { margin: 0; padding: 10px 13px; border-radius: 8px; background: var(--bg-panel); color: var(--text-muted); font-size: var(--ui-caption); line-height: 1.6; }
 .agents-profile-section { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 22px 0; border-top: 1px solid var(--border); }
 .agents-profile-section:first-child { border-top: 0; padding-top: 0; }
@@ -1460,8 +1492,11 @@
   .agents-profile-content > .config-detail-header { flex-direction: column; gap: 14px; }
   .agents-profile-content .config-detail-header-info { flex-basis: auto; width: 100%; }
   .agents-profile-content .config-detail-actions { margin-left: 0; justify-content: flex-start; }
-  .agents-runtime-grid, .agents-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .agents-runtime-grid > :first-child { grid-column: 1 / -1; }
+  .agents-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agents-runtime-grid { display: flex; flex-wrap: wrap; }
+  .agents-runtime-grid > :first-child { flex: 1 1 100%; }
+  .agents-runtime-grid > :nth-child(2) { flex: 1 1 max-content; }
+  .agents-runtime-grid > :last-child { flex: 1 1 112px; }
 }
 @container (max-width: 360px) {
   .agents-identity-grid, .agents-summary-grid { grid-template-columns: 1fr; }
@@ -2575,6 +2610,7 @@
 
 /* The scrollport fills the workspace. Text and controls share one reading column. */
 .settings-general {
+  --settings-bottom: 44px;
   display: grid;
   grid-template-columns: minmax(0, 744px);
   align-content: start;
@@ -2582,7 +2618,7 @@
   gap: 24px;
   width: 100%;
   height: 100%;
-  padding: 25px clamp(20px, 5cqi, 48px) 44px;
+  padding: 25px clamp(20px, 5cqi, 48px) var(--settings-bottom);
   overflow-y: auto;
   color: var(--text);
   background: var(--bg);
@@ -3243,7 +3279,7 @@
 
 @media (max-width: 640px) {
   .settings-page-title { display: none; }
-  .settings-general { padding: 16px 16px 32px; }
+  .settings-general { --settings-bottom: 32px; padding: 16px 16px var(--settings-bottom); }
   .settings-theme-toggle, .settings-choice select { min-height: 44px; }
   .settings-general .settings-send-mode-options .settings-send-mode-option,
   .settings-archive-actions .config-button { min-height: 44px; }
@@ -3300,6 +3336,14 @@
   line-height: 1.5;
 }
 
+/* The last field opens into the scrollport's bottom padding. Closing it
+   should not clamp scrollTop and pull the switch out from under a finger. */
+.settings-tools { --proxy-input-height: 36px; }
+.settings-tools .config-add-source-input { height: var(--proxy-input-height); }
+.settings-tools:not(:has(.config-add-source-input)) {
+  padding-bottom: calc(var(--settings-bottom) + var(--proxy-input-height));
+}
+
 /* The proxy's environment note belongs to the switch row right above it. */
 #settings-proxy-source {
   margin-top: 0;
@@ -3309,6 +3353,16 @@
 .settings-shell-option > button {
   flex-shrink: 0;
 }
+
+.settings-switch-error {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--ui-caption);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.settings-switch-error + .settings-general-subsection { margin-top: 6px; }
 
 .settings-general-error {
   margin: 8px 0 0;

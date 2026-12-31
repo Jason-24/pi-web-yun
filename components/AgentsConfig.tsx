@@ -579,16 +579,17 @@ export function AgentsConfig({
       <div className="agents-feature-setting">
         <div className="agents-feature-copy">
           <strong>{t("agents.featureTitle")}</strong>
-          <span>{t("agents.featureHint")}</span>
-          {reloadNeeded && <span role="status" className="agents-feature-reload-notice">{t("agents.reloadRequired")}</span>}
-          {maxConcurrentError && <span role="alert" style={{ color: "var(--ansi-red)", fontSize: 11 }}>{maxConcurrentError}</span>}
-        </div>
-        <div className="agents-feature-actions">
-          {reloadNeeded && sessionId && (
-            <ConfigButton size="small" onClick={() => void reloadSession()} disabled={reloading || settingsSaving}>
+          {sessionId && (
+            <ConfigButton size="small" className="agents-reload" aria-hidden={!reloadNeeded}
+              onClick={() => void reloadSession()} disabled={!reloadNeeded || reloading || settingsSaving}>
               {reloading ? t("agents.reloading") : t("agents.reloadSession")}
             </ConfigButton>
           )}
+          <span className="agents-feature-hint" aria-hidden={reloadNeeded}>{t("agents.featureHint")}</span>
+          <span role="status" className="agents-feature-reload-notice">{reloadNeeded && t("agents.reloadRequired")}</span>
+          {maxConcurrentError && <span role="alert" style={{ color: "var(--ansi-red)", fontSize: 11 }}>{maxConcurrentError}</span>}
+        </div>
+        <div className="agents-feature-actions">
           <label className="agents-concurrency-control" title={t("agents.maxConcurrentDescription")}>
             <span>{t("agents.maxConcurrent")}</span>
             <input
@@ -708,7 +709,11 @@ export function AgentsConfig({
                     <ConfigDetailActions>
                       {selected && mode === "view" && <ConfigButton variant={isWritableScope(selected.scope) ? "secondary" : "primary"} size="small" onClick={beginDuplicate} disabled={saving || toggling}>{t("agents.duplicate")}</ConfigButton>}
                       {selected && isWritableScope(selected.scope) && mode === "view" && <ConfigButton variant="primary" size="small" onClick={() => { setSavedOk(false); setBaseline(JSON.stringify(draft)); setMode("edit"); }}>{t("agents.edit")}</ConfigButton>}
-                      <span className="agents-enabled-control"><span>{t(draft.enabled ? "agents.on" : "agents.off")}</span><ConfigSwitch checked={draft.enabled} disabled={switchDisabled} label={draft.enabled ? t("agents.disable") : t("agents.enable")} onChange={(checked) => void toggleEnabled(checked)} /></span>
+                      <span className="agents-enabled-control">
+                        <span aria-hidden={!draft.enabled}>{t("agents.on")}</span>
+                        <span aria-hidden={draft.enabled}>{t("agents.off")}</span>
+                        <ConfigSwitch checked={draft.enabled} disabled={switchDisabled} label={draft.enabled ? t("agents.disable") : t("agents.enable")} onChange={(checked) => void toggleEnabled(checked)} />
+                      </span>
                     </ConfigDetailActions>
                   </ConfigDetailHeader>
                   {!editing && <>

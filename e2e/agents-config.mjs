@@ -102,6 +102,17 @@ try {
       await form.locator(".agents-advanced summary").click();
       await form.getByLabel("Inherit parent context", { exact: true }).check();
       await form.getByLabel("Code mode", { exact: true }).selectOption("inherit");
+      const fits = await form.locator(".agents-runtime-grid select").evaluate(select => {
+        const sample = select.cloneNode(true);
+        sample.style.width = "max-content";
+        sample.style.position = "absolute";
+        sample.style.visibility = "hidden";
+        select.after(sample);
+        const needed = sample.getBoundingClientRect().width;
+        sample.remove();
+        return select.getBoundingClientRect().width + 1 >= needed;
+      });
+      assert.ok(fits, "the reasoning selector fits its options at " + width + "px");
       await page.screenshot({ path: resolve(artifacts, `editor-${theme}-${width}.png`) });
       assert.equal(await agents.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

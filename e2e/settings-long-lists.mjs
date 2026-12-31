@@ -33,12 +33,18 @@ try {
       await context.addInitScript(() => localStorage.setItem("pi-locale", "en"));
       const page = await context.newPage();
       const errors = [], writes = [];
+      let failSwitch = true;
       page.on("pageerror", (error) => errors.push(error.message));
       page.setDefaultTimeout(15000);
       await context.route("**/api/**", async (route) => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
         const reply = json => route.fulfill({ json });
+        if (failSwitch && ((path === "/api/skills" && request.method() === "PATCH") ||
+          (path === "/api/mcp" && request.method() === "POST" && request.postDataJSON().action === "disable"))) {
+          failSwitch = false;
+          return route.fulfill({ status: 409, json: { error: "Could not save." } });
+        }
         if (path === "/api/skills/content") return reply({ content: "Fixture instructions" });
         if (path === "/api/skills") {
           if (request.method() === "PATCH") {
@@ -121,6 +127,13 @@ try {
         await settings.locator(width <= 640 ? ".settings-phone-back" : ".config-back").click();
         await item.waitFor();
         assert.ok(await list.evaluate(el => el.scrollTop > el.scrollHeight * .4));
+        const control = item.getByRole("switch");
+        await control.click({ trial: true });
+        const before = await control.boundingBox();
+        await control.click();
+        await settings.getByRole("alert").filter({ hasText: "Could not save." }).waitFor();
+        await item.locator('[role="switch"]:enabled').waitFor();
+        assert.deepEqual(await control.boundingBox(), before, "an error does not shift the scrolled list");
         await item.locator(".config-sidebar-item").focus();
         await jump(.82);
         assert.ok(await item.evaluate(el => el.contains(document.activeElement)), "the focused block was recycled");
@@ -133,8 +146,12 @@ try {
         assert.equal(await list.locator(".config-sidebar-group").count(), 1);
         assert.equal(await list.evaluate(el => el.scrollTop), 0);
         assert.ok(await list.locator(".config-sidebar-group-switch button").isDisabled());
-        await cards.getByRole("switch").click();
+        const filtered = cards.getByRole("switch");
+        await filtered.click({ trial: true });
+        const position = await filtered.boundingBox();
+        await filtered.click();
         await cards.locator('[role="switch"][aria-checked="false"]:enabled').waitFor();
+        assert.deepEqual(await filtered.boundingBox(), position, "a successful retry keeps the filtered row in place");
         assert.deepEqual(writes, [section === "Skills" ? last.filePath : last.name]);
         await search.press("Escape");
         await list.getByText(rows[0].name, { exact: true }).waitFor();

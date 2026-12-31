@@ -1,12 +1,13 @@
 "use client";
 
+import { UiIcon } from "./UiIcon";
 import dynamic from "next/dynamic";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { dropPageEntries } from "@/lib/back-entries";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { useTheme } from "@/hooks/useTheme";
+import { setGlassEffect, useGlassEffect, useTheme } from "@/hooks/useTheme";
 import { THEME_OPTIONS, type ResolvedTheme, type ThemePreference } from "@/lib/theme";
 import {
   CHAT_CONTENT_WIDTH_DEFAULT,
@@ -91,6 +92,7 @@ function ThemePreview({ theme }: { theme: ResolvedTheme }) {
 function AppearanceSettings() {
   const { locale, setLocale, supportedLocales, t } = useI18n();
   const { preference, setThemePreference } = useTheme();
+  const glass = useGlassEffect();
   const [expanded, setExpanded] = useState(false);
   const featured = PREVIEW_THEMES.includes(preference) ? "breeze" : preference;
   const visibleThemes = APPEARANCE_THEME_OPTIONS.filter(({ id }) =>
@@ -134,6 +136,10 @@ function AppearanceSettings() {
             <span className="settings-theme-name">{t(option.label)}</span>
           </label>
         ))}
+      </div>
+      <div className="settings-chat-option settings-chat-switch-option">
+        <span>{t("settings.glass")}</span>
+        <ConfigSwitch checked={glass} label={t("settings.glass")} onChange={setGlassEffect} />
       </div>
       <label className="settings-chat-option settings-chat-switch-option">
         <span>{t("common.language")}</span>
@@ -527,7 +533,7 @@ const NotificationSettings = memo(function NotificationSettings({ sessionId, onS
           ))}
         </div>
         <p id="settings-notices-description" className="settings-general-description">{t("settings.noticesDescription")}</p>
-        {noticesError && <p role="alert" className="settings-general-error">{noticesError}</p>}
+        <p role="alert" className="settings-switch-error">{noticesError}</p>
       </section>
 
       <section className="settings-general-section">
@@ -650,7 +656,7 @@ const ToolSettings = memo(function ToolSettings({ sessionId, onSessionReloaded }
   };
 
   return (
-    <div className="settings-general">
+    <div className="settings-general settings-tools">
       <h2 className="settings-page-title">{t("settings.toolsAndNetwork")}</h2>
       {shellSettings && (
         <section className="settings-general-section">
@@ -670,7 +676,7 @@ const ToolSettings = memo(function ToolSettings({ sessionId, onSessionReloaded }
               </label>
             ))}
           </div>
-          {builtinToolsError && <p role="alert" className="settings-general-error">{builtinToolsError}</p>}
+          <p role="alert" className="settings-switch-error">{builtinToolsError}</p>
           {shellSettings.isWindows && (
             <div className="settings-general-subsection">
               <h3 className="settings-general-heading">{t("settings.shellTool")}</h3>
@@ -684,7 +690,7 @@ const ToolSettings = memo(function ToolSettings({ sessionId, onSessionReloaded }
                   onChange={(enabled) => void togglePowerShell(enabled)}
                 />
               </div>
-              {shellError && <p role="alert" className="settings-general-error">{shellError}</p>}
+              <p role="alert" className="settings-switch-error">{shellError}</p>
             </div>
           )}
         </section>
@@ -1031,9 +1037,7 @@ export function SettingsPanel({
                 onClick={goUpPhoneLevel}
                 aria-label={t("settings.backTo", { name: backName })}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m15 18-6-6 6-6" />
-                </svg>
+                <UiIcon name="back" size={20} />
                 <span>{backName}</span>
               </button>
             );
@@ -1066,7 +1070,7 @@ export function SettingsPanel({
             })}
           </nav>
           {(!embedded || isPhone) && (
-            <button type="button" onClick={requestClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close">×</button>
+            <button type="button" onClick={requestClose} title={t("i18n.close")} aria-label={t("i18n.close")} className="config-close-button settings-dialog-close"><UiIcon name="close" size={20} /></button>
           )}
         </div>
 
@@ -1093,9 +1097,7 @@ export function SettingsPanel({
                         </span>
                       )}
                     </span>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="settings-phone-home-chevron">
-                      <path d="m9 18 6-6-6-6" />
-                    </svg>
+                    <UiIcon name="next" size={16} className="settings-phone-home-chevron" />
                   </button>
                 );
               })}

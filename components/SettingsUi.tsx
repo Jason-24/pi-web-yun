@@ -170,6 +170,22 @@ export function ConfigSidebar({ children }: { children: ReactNode }) {
   return <aside className="config-sidebar">{children}</aside>;
 }
 
+/** Keep the toolbar's feedback space mounted through a save, failure and retry. */
+export function ConfigListFeedback({ children, error, multiline }: {
+  children?: ReactNode;
+  error?: string | null;
+  multiline?: boolean;
+}) {
+  const navigation = useContext(ConfigDetailNavigationContext);
+  if (!navigation || navigation.detailOpen) return null;
+  return (
+    <div className="config-list-feedback" data-multiline={multiline || undefined}>
+      {children}
+      {error && <div role="alert">{error}</div>}
+    </div>
+  );
+}
+
 export function ConfigSidebarList({ children, query }: { children: ReactNode; query?: string }) {
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

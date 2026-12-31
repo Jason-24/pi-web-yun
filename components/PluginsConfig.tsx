@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { sendAgentCommand } from "@/lib/agent-client";
 import type {
   PluginPackageInfo,
@@ -26,13 +26,13 @@ import {
   ConfigDetailGridRow,
   ConfigDetailHeader,
   ConfigDetailHeaderInfo,
-  ConfigDetailNavigationContext,
   ConfigDetailStack,
   ConfigDetailTitle,
   ConfigEmptyState,
   ConfigFooter,
   ConfigFooterStatus,
   ConfigListAction,
+  ConfigListFeedback,
   ConfigPanelShell,
   ConfigSaveTarget,
   ConfigScopeTag,
@@ -956,7 +956,6 @@ export function PluginsConfig({
   ).length;
   const hasCheckablePackages = packages.some((pkg) => pkg.canCheckForUpdates);
   const footerBusy = loading || busyKey !== null || checkingUpdates.size > 0 || updatingAll;
-  const navigation = useContext(ConfigDetailNavigationContext);
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLocaleLowerCase();
   const visibleExtensions = standaloneExtensions.filter((item) => item.name.toLocaleLowerCase().includes(query));
@@ -993,8 +992,9 @@ export function PluginsConfig({
               <span>{t("i18n.installed")} · {packages.length + standaloneExtensions.length}</span>
               <ConfigSidebarFilter label={t("i18n.search")} value={filter} onChange={setFilter} />
             </div>
-            {navigation && !navigation.detailOpen && actionError && <div role="alert" className="config-sidebar-message is-error">{actionError}</div>}
-            {navigation && !navigation.detailOpen && actionMessage && <div role="status" className="config-sidebar-message">{actionMessage}</div>}
+            <ConfigListFeedback error={actionError} multiline={Boolean(sessionId)}>
+              <div role="status">{actionMessage}</div>
+            </ConfigListFeedback>
             <ConfigSidebarList>
               {loading ? (
                 <div className="config-sidebar-message">

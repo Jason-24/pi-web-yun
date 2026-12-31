@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { isDarkTheme, isThemePreference, type ThemePreference, type ResolvedTheme } from "@/lib/theme";
+import { GLASS_STORAGE_KEY, isDarkTheme, isThemePreference, type ThemePreference, type ResolvedTheme } from "@/lib/theme";
+import { createStoredChoice } from "./useStoredChoice";
 
 export type { ThemePreference, ResolvedTheme } from "@/lib/theme";
 
@@ -14,6 +15,17 @@ type ToggleOrigin = { x: number; y: number };
 
 const STORAGE_KEY = "pi-theme";
 const SERVER_SNAPSHOT: ThemeState = { preference: "auto", theme: "light" };
+
+// Keep material changes independent of palette consumers such as code highlighting.
+const glass = createStoredChoice(GLASS_STORAGE_KEY, raw => raw === "1" ? "1" : "0", "0");
+
+export function useGlassEffect(): boolean {
+  return glass.use() === "1";
+}
+
+export function setGlassEffect(enabled: boolean): void {
+  glass.set(enabled ? "1" : "0");
+}
 
 const listeners = new Set<() => void>();
 let state: ThemeState | null = null;

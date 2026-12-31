@@ -41,6 +41,7 @@ import {
   ConfigEmptyState,
   ConfigFooter,
   ConfigListAction,
+  ConfigListFeedback,
   ConfigPanelShell,
   ConfigSidebar,
   ConfigSidebarFilter,
@@ -57,7 +58,7 @@ import {
   useEnabledModels,
   type EnabledModelsController,
 } from "./EnabledModelsSection";
-import { providerBadgeLabel } from "./enabled-models-helpers";
+import { enabledModelsProviderToggle, providerBadgeLabel } from "./enabled-models-helpers";
 import { ConfigIcon } from "./ConfigIcon";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
@@ -815,6 +816,18 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const matches = (id: string, label: string) => !query || id.toLocaleLowerCase().includes(query) || label.toLocaleLowerCase().includes(query);
   const visibleOAuth = activeOAuth.filter((p) => matches(p.id, p.name));
   const visibleApiKey = activeApiKey.filter((p) => matches(p.id, p.displayName));
+  // Disabling one provider can block a different one above it. Keep this
+  // changing reason next to the filter so it doesn't resize the earlier row.
+  const scope = enabledModels.view;
+  const lastProvider = scope?.editable && scope.enabledTotal > 0
+    ? scope.providers.find(p => p.enabledCount === scope.enabledTotal && enabledModelsProviderToggle(scope, p).reason === "last-model")
+    : undefined;
+  const lastNoteId = `${switchPrefix}-last`;
+  const providerNoteId = (id: string, key: string | number = id) =>
+    id === lastProvider?.id ? lastNoteId : `${switchPrefix}-note-${key}`;
+  const providerNote = (provider: string, noteId: string) => embedded && noteId !== lastNoteId && (
+    <EnabledModelsProviderSwitchNote controller={enabledModels} providerId={provider} id={noteId} />
+  );
   // A matching provider includes all its children. Keep original slots for a matching model.
   const visibleProviders = providers.flatMap(([name, entry]) => {
     const label = customProviderLabel(name, entry);
@@ -978,10 +991,10 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 <ConfigSidebarFilter label={t("models.searchConfigured")} value={filter} onChange={setFilter} />
               </div>
             )}
-            {navigation && !navigation.detailOpen && enabledModels.failure && (
-              <div role="alert" className="config-sidebar-message is-error">
-                {enabledModels.failure.messageKey ? t(enabledModels.failure.messageKey) : enabledModels.failure.message}
-              </div>
+            {(hasAnyProvider || enabledModels.failure) && (
+              <ConfigListFeedback error={enabledModels.failure?.messageKey ? t(enabledModels.failure.messageKey) : enabledModels.failure?.message}>
+                {lastProvider && <span id={lastNoteId}>{t("models.enabledLastModel")}</span>}
+              </ConfigListFeedback>
             )}
             <ConfigSidebarList>
               {!loading && !hasAnyProvider && authListed && !query && (
@@ -993,7 +1006,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
               {/* Active OAuth subscriptions */}
               {visibleOAuth.map((p) => {
                 const isSelected = selection?.type === "oauth" && selection.providerId === p.id;
-                const noteId = `${switchPrefix}-note-${p.id}`;
+                const noteId = providerNoteId(p.id);
                 // Built-in providers share the custom rows' frame and switch.
                 return (
                   <div key={p.id} className="models-sidebar-group">
@@ -1008,7 +1021,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                     <ConfigSidebarText className="is-grow">{p.name}</ConfigSidebarText>
                     {scopeBadge(p.id)}
                   </ConfigSidebarItem>
-                  {embedded && <EnabledModelsProviderSwitchNote controller={enabledModels} providerId={p.id} id={noteId} />}
+                  {providerNote(p.id, noteId)}
                   </div>
                 );
               })}
@@ -1016,7 +1029,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
               {/* Active API key providers */}
               {visibleApiKey.map((p) => {
                 const isSelected = selection?.type === "apikey" && selection.providerId === p.id;
-                const noteId = `${switchPrefix}-note-${p.id}`;
+                const noteId = providerNoteId(p.id);
                 // Built-in providers share the custom rows' frame and switch.
                 return (
                   <div key={p.id} className="models-sidebar-group">
@@ -1035,7 +1048,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                     )}
                     {scopeBadge(p.id)}
                   </ConfigSidebarItem>
-                  {embedded && <EnabledModelsProviderSwitchNote controller={enabledModels} providerId={p.id} id={noteId} />}
+                  {providerNote(p.id, noteId)}
                   </div>
                 );
               })}
@@ -1048,7 +1061,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 const selecting = modelSelection?.providerName === pName;
                 const selectedCount = selecting ? modelSelection.indices.size : 0;
                 const expanded = selecting || Boolean(query) || !collapsed.has(pName);
-                const noteId = `${switchPrefix}-note-${providerIndex}`;
+                const noteId = providerNoteId(pName, providerIndex);
                 const modelCount = entry.models?.length ?? 0;
                 const canFetch = canAppend(pName, entry);
                 const count = modelCount === 1 ? t("models.modelCountOne") : t("models.modelCount", { count: modelCount });
@@ -1102,7 +1115,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                       </ConfigSidebarText>
                       {scopeBadge(pName)}
                     </ConfigSidebarItem>
-                    {embedded && <EnabledModelsProviderSwitchNote controller={enabledModels} providerId={pName} id={noteId} />}
+                    {providerNote(pName, noteId)}
                     {expanded && <div className="models-group-body">
                     {rows.map(({ model: m, index: i }) => {
                       const isModelSelected = selection?.type === "model" && selection.providerName === pName && selection.index === i;

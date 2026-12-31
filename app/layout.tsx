@@ -19,6 +19,7 @@ import "./interaction.css";
 import "./debug-panel.css";
 import "./system-panels.css";
 import "./session-info.css";
+import "./glass.css";
 
 export const metadata: Metadata = {
   title: "PI-YUN",

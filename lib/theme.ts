@@ -21,6 +21,7 @@ export const THEME_OPTIONS = [
 
 export type ThemePreference = (typeof THEME_OPTIONS)[number]["id"];
 export type ResolvedTheme = Exclude<ThemePreference, "auto">;
+export const GLASS_STORAGE_KEY = "pi-glass";
 
 export const LIGHT_THEMES: readonly ResolvedTheme[] = THEME_OPTIONS.flatMap((option) => (option.scheme === "light" ? [option.id] : []));
 export const DARK_THEMES: readonly ResolvedTheme[] = THEME_OPTIONS.flatMap((option) => (option.scheme === "dark" ? [option.id] : []));
@@ -40,6 +41,7 @@ export const THEME_INIT_SCRIPT = `(function() {
   try {
     var storedTheme = localStorage.getItem("pi-theme");
     if (${JSON.stringify(THEME_OPTIONS.map((option) => option.id))}.includes(storedTheme)) theme = storedTheme;
+    if (localStorage.getItem("${GLASS_STORAGE_KEY}") === "1") root.dataset.glass = "";
   } catch (error) {}
   if (theme === "auto") theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   root.dataset.theme = theme;

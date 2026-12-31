@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 import { ConfigListRows } from "./ConfigListRows";
 import type { McpExposure } from "@earendil-works/pi-coding-agent";
 import type {
@@ -54,13 +54,13 @@ import {
   ConfigDetailTitle,
   ConfigEmptyState,
   ConfigListAction,
+  ConfigListFeedback,
   ConfigFooter,
   ConfigFooterStatus,
   ConfigNotice,
   ConfigPanelShell,
   ConfigScopeSwitch,
   ConfigScopeTag,
-  ConfigDetailNavigationContext,
   useConfigDetailNavigation,
   ConfigSidebar,
   ConfigSidebarFilter,
@@ -929,7 +929,6 @@ export function McpConfigView({
   onDirtyChange?: (dirty: boolean) => void;
   onClose: () => void;
 }) {
-  const navigation = useContext(ConfigDetailNavigationContext);
   const { t } = useI18n();
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLocaleLowerCase();
@@ -1110,9 +1109,7 @@ export function McpConfigView({
           {data && <div className="config-list-tools">
             <ConfigSidebarFilter label={t("i18n.search")} value={filter} onChange={setFilter} />
           </div>}
-          {navigation && !navigation.detailOpen && actionError && <p role="alert" className="mcp-config-line is-error">
-            {t("mcp.actionFailed")} {actionFailureText(actionError.failure, t)}
-          </p>}
+          {data && <ConfigListFeedback error={actionError && `${t("mcp.actionFailed")} ${actionFailureText(actionError.failure, t)}`} />}
           <ConfigSidebarList query={query}>
             {load.state === "loading" ? (
               <div className="config-sidebar-message">{t("i18n.loading")}</div>
