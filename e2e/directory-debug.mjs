@@ -20,7 +20,7 @@ function snapshot(holder) {
   return {
     now, server: {
       startedAt: now - 7500000, idleTimeoutMs: 600000, heartbeatMs: 15000, wrappers: { alive: 1, closing: 0, starting: 0 },
-      eventStreams: { total: 1 }, sseTotal: 1, pages: [{ holder, client: "Edge · Windows", address: "127.0.0.1", agent: 1, terminal: 0, fileWatch: 0 }],
+      eventStreams: { total: 1 }, sseTotal: 1, pages: [{ holder, client: "Edge · Windows", address: "127.0.0.1", agent: 1, terminal: 0, fileWatch: 0, notifications: 0 }],
       fileWatches: 0, terminals: { count: 0, listeners: 0, detached: 0, exited: 0, nextCleanupAt: null },
     },
     sessions: [{ sessionId: id, state: "alive", running: false, awaitingInput: false, subagent: false, eventStreams: 1, providers: 0, nextIdleCheckAt: next, forcedByStop: false, starts: 1 }],
@@ -112,6 +112,7 @@ try {
         failPoll = false;
       }
       await debug.locator(".debug-pages").waitFor();
+      assert.equal(await debug.locator(".debug-page-row.is-current .debug-page-count").innerText(), "1");
       await debug.locator(".debug-row.is-current").waitFor();
       await debug.locator(".debug-panel-status.is-ok").waitFor();
       assert.equal(await debug.locator(".debug-placeholder").count(), 0);
