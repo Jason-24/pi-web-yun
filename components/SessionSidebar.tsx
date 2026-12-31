@@ -2780,8 +2780,8 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
               <button type="button" className="sidebar-search-sort"
                 aria-pressed={listMode === "recent"}
                 onClick={() => handleListModeChange(listMode === "projects" ? "recent" : "projects")}>
-                {listMode === "recent" && <CheckIcon size={14} />}
                 {t("sidebar.listRecent")}
+                <CheckIcon size={14} />
               </button>
             )}
           </div>

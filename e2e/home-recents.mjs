@@ -172,10 +172,21 @@ try {
   const search = page.locator(".sidebar-header .sidebar-search-toggle");
   await search.click();
   const sort = page.locator(".sidebar-search-sort");
+  const sortLayout = () => sort.evaluate(button => {
+    const label = document.createRange();
+    label.selectNodeContents([...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()));
+    return [button, label].map(item => {
+      const { x, y, width, height } = item.getBoundingClientRect();
+      return [x, y, width, height];
+    });
+  });
+  const originalSortLayout = await sortLayout();
   await sort.click();
   await page.locator('[data-row-key^="session:recent:"]').first().waitFor();
+  assert.deepEqual(await sortLayout(), originalSortLayout, "showing the check keeps the sort label and button in place");
   await sort.click();
   await projectToggle.waitFor();
+  assert.deepEqual(await sortLayout(), originalSortLayout, "hiding the check keeps the sort label and button in place");
   await search.click();
   await page.locator(".sidebar-overlay-backdrop").click({ position: { x: 380, y: 450 } });
   await more.click();

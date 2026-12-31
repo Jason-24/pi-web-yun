@@ -1521,6 +1521,10 @@ a.session-tree-main {
   cursor: pointer;
 }
 
+.sidebar-search-sort[aria-pressed="false"] > svg {
+  visibility: hidden;
+}
+
 .sidebar-search-sort:is(:hover, [aria-pressed="true"]) {
   color: var(--text);
   background: var(--bg-selected);
