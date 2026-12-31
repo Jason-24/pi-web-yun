@@ -62,6 +62,8 @@ interface LiveModelState {
   thinkingLevel?: string;
 }
 
+export type LoadSession = (sid: string, showLoading?: boolean, includeState?: boolean, options?: { fresh?: boolean }) => Promise<unknown>;
+
 export interface SessionModelsOptions {
   isNew: boolean;
   session: { id: string; cwd: string } | null | undefined;
@@ -79,7 +81,7 @@ export interface SessionModelsOptions {
   bashRunningRef: MutableRefObject<boolean>;
   sessionHookMountedRef: MutableRefObject<boolean>;
   /** useAgentSession's loadSession, defined after this hook runs. */
-  loadSessionRef: MutableRefObject<(sid: string, showLoading?: boolean, includeState?: boolean) => Promise<unknown>>;
+  loadSessionRef: MutableRefObject<LoadSession>;
 }
 
 export function useSessionModels(options: SessionModelsOptions) {
@@ -87,11 +89,6 @@ export function useSessionModels(options: SessionModelsOptions) {
     isNew, session, newSessionCwd, context, initialChoices, modelsRefreshKey, onNewSessionChoicesChange, addNotice,
     sessionIdRef, ensuringNewSessionRef, agentRunningRef, bashRunningRef, sessionHookMountedRef, loadSessionRef,
   } = options;
-  const loadSession = useCallback(
-    (sid: string, showLoading?: boolean, includeState?: boolean) => loadSessionRef.current(sid, showLoading, includeState),
-    [loadSessionRef],
-  );
-
   const [modelNames, setModelNames] = useState<Record<string, string>>({});
   const [modelList, setModelList] = useState<ModelEntry[]>([]);
   // Whether a load has answered, so an empty list before it is not read as "no models".
@@ -163,6 +160,8 @@ export function useSessionModels(options: SessionModelsOptions) {
 
   const syncLiveModel = useCallback((state?: LiveModelState, picks?: number) => {
     if (picks !== undefined && picks !== modelPicksRef.current) return;
+    // A missing runtime cannot correct the model just confirmed by set_model.
+    if (!state && modelSwitchPendingRef.current) return;
     setLiveModel(state?.model
       ? { provider: state.model.provider, modelId: state.model.id }
       : null);
@@ -260,14 +259,13 @@ export function useSessionModels(options: SessionModelsOptions) {
     try {
       const selected = await sendAgentCommand<{ provider: string; id: string }>(sid, { type: "set_model", provider, modelId });
       setLiveModel({ provider: selected.provider, modelId: selected.id });
-      modelSwitchPendingRef.current = false;
+      setCurrentModelOverride(null);
       if (midRun) {
-        setCurrentModelOverride(null);
         await syncLiveState();
       } else {
-        // Pi persists model_change synchronously. Reload the canonical session so
-        // the model, thinking level, and active leaf all advance together.
-        await loadSession(sid);
+        // A transcript's "off" can be a placeholder. Read pi's state too so
+        // a switch that actually turned reasoning off replaces the old level.
+        await loadSessionRef.current(sid, false, true, { fresh: true });
       }
     } catch (e) {
       console.error("Failed to set model:", e);
@@ -280,13 +278,13 @@ export function useSessionModels(options: SessionModelsOptions) {
       // A failed response can still follow a server-side write (for example, a
       // dropped connection), so let the server settle the displayed model.
       if (midRun) await syncLiveState();
-      else await loadSession(sid, false, true);
+      else await loadSessionRef.current(sid, false, true, { fresh: true });
     } finally {
       modelSwitchPendingRef.current = false;
       modelPicksRef.current += 1;
       setModelSwitching(false);
     }
-  }, [addNotice, currentModelOverride, isNew, loadSession, setNewSessionModel, syncLiveModel, agentRunningRef, bashRunningRef, ensuringNewSessionRef, sessionHookMountedRef, sessionIdRef, setDefaultThinkingLevel]);
+  }, [addNotice, currentModelOverride, isNew, loadSessionRef, setNewSessionModel, syncLiveModel, agentRunningRef, bashRunningRef, ensuringNewSessionRef, sessionHookMountedRef, sessionIdRef, setDefaultThinkingLevel]);
 
   const loadModels = useCallback(async (signal?: AbortSignal) => {
     const modelCwd = newSessionCwd ?? session?.cwd ?? "";

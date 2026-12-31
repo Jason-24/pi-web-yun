@@ -44,6 +44,26 @@ test("a reconnect shows the recovered history without waiting for a stalled moun
   assert.equal(env.hook.result.loading, false);
 });
 
+for (const late of ["history", "state"]) {
+  test(`a second reconnect reads past the first reconnect's stalled ${late}`, async (t) => {
+    const env = await renderSession(t);
+    const first = deferred();
+    env.server.read = () => late === "history" ? first.promise : history("old");
+    if (late === "state") env.server.state = () => first.promise;
+    await reconnect(env);
+
+    env.server.read = () => history("new");
+    env.server.state = () => ({ running: false });
+    await reconnect(env);
+    assert.deepEqual(env.hook.result.entryIds, ["new"]);
+
+    first.resolve(late === "history" ? history("old") : { running: true, state: { isStreaming: true } });
+    await env.step();
+    assert.deepEqual(env.hook.result.entryIds, ["new"]);
+    assert.equal(env.hook.result.agentRunning, false);
+  });
+}
+
 test("a failed reconnect read still lets the mount supply the history", async (t) => {
   const mount = deferred();
   const env = await renderSession(t, { server: { read: () => mount.promise } });

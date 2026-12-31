@@ -2,6 +2,9 @@
 // the client would reload the fixture's initial session during UI interactions.
 export function installIdleAgentStream(context) {
   return context.addInitScript(() => {
+    // Keep the session on this page's mock. A SharedWorker opens /api/streams
+    // outside the page and bypasses the EventSource below.
+    Object.defineProperty(window, "SharedWorker", { value: undefined, configurable: true });
     const NativeEventSource = window.EventSource;
     window.EventSource = class extends EventTarget {
       static CONNECTING = 0;

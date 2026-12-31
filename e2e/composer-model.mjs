@@ -9,7 +9,11 @@ const artifacts = resolve("test-results/composer-model");
 mkdirSync(artifacts, { recursive: true });
 const browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-await context.addInitScript(() => localStorage.setItem("pi-locale", "zh-CN"));
+await context.addInitScript(() => {
+  localStorage.setItem("pi-locale", "zh-CN");
+  // Keep both the idle and streaming sessions on the intercepted events route.
+  Object.defineProperty(window, "SharedWorker", { value: undefined, configurable: true });
+});
 const page = await context.newPage();
 const cwd = "D:/workspace/model-control";
 const session = { id: "composer-model", path: "", cwd, projectRoot: cwd, projectKey: cwd, name: "模型与推理控件", firstMessage: "测试", messageCount: 1,
@@ -185,6 +189,7 @@ try {
   assert.deepEqual(await choices.allTextContents(), ["关闭", "高"]);
   await chooseModel("无推理模型");
   assert.equal(await choices.count(), 0);
+  assert.equal(await trigger.locator(".model-reasoning-level").textContent(), "关闭");
   await card.getByText("此模型不支持调节推理强度。", { exact: true }).waitFor();
   await chooseModel("DeepSeek V4.1 Flash");
   await modelPicker.click();

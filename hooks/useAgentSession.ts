@@ -4,7 +4,7 @@ import type { AgentWireEvent } from "@/lib/agent-events";
 import { useExtensionUi, type ExtensionUiDialogRequest } from "./useExtensionUi";
 import { useNoticeQueue } from "./useNoticeQueue";
 import { useSessionEventStream, type EventStreamGraceCheck } from "./useSessionEventStream";
-import { useSessionModels, type SelectedModel, type ThinkingLevelOption } from "./useSessionModels";
+import { useSessionModels, type LoadSession, type SelectedModel, type ThinkingLevelOption } from "./useSessionModels";
 export type { NewSessionChoices, ThinkingLevelOption } from "./useSessionModels";
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { stripAnsi } from "@/lib/ansi";
@@ -258,7 +258,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const draftKeyAliasesRef = useRef(new Map<string, string>());
   const sessionHookMountedRef = useRef(true);
   // Set once loadSession exists below: a model switch reloads the session.
-  const loadSessionRef = useRef<(sid: string, showLoading?: boolean, includeState?: boolean) => Promise<unknown>>(async () => false);
+  const loadSessionRef = useRef<LoadSession>(async () => false);
   const {
     modelNames, modelList, modelsListed, modelError, modelsMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList,
     modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, newSessionThinkingLevel,
@@ -506,11 +506,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     loadFlightsRef.current.delete(`force:${sid}`);
   };
 
-  const loadSession = useCallback(async (sid: string, showLoading = false, includeState = false, options?: { force?: boolean }) => {
-    // Single-flight: concurrent reads for the same session (mount + SSE settle +
-    // reconcile) share one request unless the caller forces a fresh read.
+  const loadSession = useCallback(async (sid: string, showLoading = false, includeState = false, options?: { force?: boolean; fresh?: boolean }) => {
+    // A reconnect or model switch needs a read started after it. Later callers
+    // can share that read. Only force also asks the server to probe the disk.
     const flightKey = options?.force ? `force:${sid}` : sid;
-    const inflight = options?.force ? undefined : loadFlightsRef.current.get(flightKey);
+    const inflight = options?.force || options?.fresh ? undefined : loadFlightsRef.current.get(flightKey);
     if (inflight) return inflight;
   const flight = (async (): Promise<SessionLoad> => {
     let messagesLoaded = false;
@@ -529,6 +529,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       try {
         const runId = promptRunIdRef.current;
         const usageRequestId = ++contextUsageRequestIdRef.current;
+        const picks = modelPicksRef.current;
         const stateRes = await fetch(`/api/sessions/${encodeURIComponent(sid)}/state`);
         if (!stateRes.ok) throw new Error(`HTTP ${stateRes.status}`);
         const agentState = await stateRes.json() as LoadedAgentState;
@@ -539,7 +540,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         lastReadStateRef.current = { sid, seq: readSeq };
 
         const liveState = agentState.state;
-        syncLiveModel(liveState);
+        syncLiveModel(liveState, picks);
         if (liveState) {
           applyLiveUsage(liveState, sid, runId, usageRequestId);
           if (liveState.systemPrompt !== undefined) setSystemPrompt(liveState.systemPrompt ?? null);
@@ -703,7 +704,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (loadFlightsRef.current.get(flightKey) === flight) loadFlightsRef.current.delete(flightKey);
     });
     return flight;
-  }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, closeEvents, maintainEventsConnected, readAgain, setToolPresetState, syncLiveModel]);
+  }, [applyExtensionDisplays, applyLiveUsage, applySessionRead, closeEvents, maintainEventsConnected, modelPicksRef, readAgain, setToolPresetState, syncLiveModel]);
   loadSessionRef.current = loadSession;
 
   const retryLoad = useCallback(() => {
@@ -2562,7 +2563,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // A released stream opened again, or a dropped one reconnected
   // (useSessionEventStream): read what it missed, shown as the mount shows it.
   readAfterReattachRef.current = (sid: string) => {
-    void loadSession(sid, false, true).then((load) => {
+    void loadSession(sid, false, true, { fresh: true }).then((load) => {
       if (!sessionHookMountedRef.current || sessionIdRef.current !== sid) return;
       const agentState = load.status === "loaded" ? load.agentState : null;
       applyLoadedAgentState(sid, agentState);

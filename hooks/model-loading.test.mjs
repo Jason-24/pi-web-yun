@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { jiti, refusal, renderHook, renderSession, settle } from "./__fixtures__/agent-session-harness.mjs";
+import { deferred, jiti, refusal, renderHook, renderSession, sessionRead, settle } from "./__fixtures__/agent-session-harness.mjs";
 
 // useSessionModels loads the folder's model list on mount, and again for each
 // modelsRefreshKey, retrying a failed load after 2, 5 and 10 seconds. The hook is
@@ -265,6 +265,87 @@ test("a fresh composer shows the reasoning level a model will start on, not one 
   await state.step();
   assert.equal(state.result().displayThinkingLevel, "low");
   assert.equal(state.result().thinkingLevelOverrideRef.current, "minimal");
+});
+
+test("an idle model switch shows pi's effective off level without changing the saved default", async (t) => {
+  const provider = "local";
+  let modelId = "reasoning";
+  let thinkingLevel = "high";
+  const session = await renderSession(t, {
+    server: {
+      models: {
+        models: { "local:reasoning": "Reasoning", "local:plain": "Plain" },
+        modelList: ["reasoning", "plain"].map(id => ({ provider, id, name: id })),
+        thinkingLevels: { "local:reasoning": ["off", "low", "high"], "local:plain": ["off"] },
+        savedDefaultThinkingLevel: "high",
+      },
+      read: sid => sessionRead(sid, { context: {
+        messages: [{ role: "user", content: "Hello", timestamp: 1 }], entryIds: ["user"],
+        model: { provider, modelId }, thinkingLevel,
+      } }),
+      state: () => ({ running: true, state: { model: { provider, id: modelId }, thinkingLevel } }),
+      commands: {
+        set_model: command => {
+          modelId = command.modelId;
+          thinkingLevel = modelId === "plain" ? "off" : "low";
+          return { provider, id: modelId };
+        },
+      },
+    },
+  });
+  assert.equal(session.hook.result.thinkingLevel, "high");
+  for (const [id, expected] of [["plain", "off"], ["reasoning", "low"]]) {
+    await session.hook.result.handleModelChange(provider, id);
+    await session.step();
+    assert.equal(session.hook.result.displayModel.modelId, id);
+    assert.equal(session.hook.result.thinkingLevel, expected);
+    assert.equal(session.hook.result.savedDefaultThinkingLevel, "high");
+  }
+  // The mount can also finish its independent get_tools request while switching.
+  assert.deepEqual(session.commands().map(command => command.type).filter(type => type.startsWith("set_")), ["set_model", "set_model"]);
+  assert.equal(session.requests.some(request => request.url === "/api/models/default"), false);
+
+  // After the runtime exits a normal reload can still follow a different
+  // model written to the session outside this page.
+  session.server.state = () => ({ running: false });
+  modelId = "external";
+  session.hook.result.retryLoad();
+  await session.step();
+  assert.equal(session.hook.result.displayModel.modelId, "external");
+});
+
+test("a model switch reads past a pending history-only refresh", async (t) => {
+  const session = await renderSession(t, { server: {
+    state: () => ({ running: true, state: { thinkingLevel: "high" } }),
+    commands: { set_model: command => ({ provider: command.provider, id: command.modelId }) },
+  } });
+  const late = deferred();
+  session.server.read = () => late.promise;
+  await session.emit({ type: "compaction_end", reason: "threshold", result: { summary: "s", tokensBefore: 10, tokensAfter: 1, firstKeptEntryId: "u" } });
+  session.server.read = sid => sessionRead(sid, { leafId: "new" });
+  session.server.state = () => ({ running: true, state: { model: { provider: "local", id: "plain" }, thinkingLevel: "off" } });
+  const switching = session.hook.result.handleModelChange("local", "plain");
+  await session.step();
+  assert.equal(session.hook.result.thinkingLevel, "off");
+  late.resolve(sessionRead("s1", { leafId: "old", context: { thinkingLevel: "high" } }));
+  await switching;
+  await session.step();
+  assert.equal(session.hook.result.thinkingLevel, "off");
+  assert.equal(session.hook.result.activeLeafId, "new");
+});
+
+test("a late state read and a transcript's placeholder off leave a newer manual level in place", async (t) => {
+  const late = deferred();
+  const session = await renderSession(t, { server: { state: () => late.promise } });
+  await session.hook.result.handleThinkingLevelChange("high");
+  await session.step();
+  late.resolve({ running: true, state: { thinkingLevel: "off" } });
+  await session.step();
+  assert.equal(session.hook.result.thinkingLevel, "high");
+  session.server.state = () => ({ running: false });
+  session.hook.result.retryLoad();
+  await session.step();
+  assert.equal(session.hook.result.thinkingLevel, "high");
 });
 
 test("the default switch saves and clears future preferences independently of the current pick", async (t) => {
