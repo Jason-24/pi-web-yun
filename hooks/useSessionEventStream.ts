@@ -10,6 +10,7 @@ import {
 import { AGENT_EVENT_HEARTBEAT_MS } from "@/lib/agent-event-wire";
 import type { DebugClientLease, DebugClientSession, DebugEventConnectionSnapshot, DebugStreamCloseReason } from "@/lib/debug-types";
 import { pageId, peekPageId, trackEventSource } from "@/lib/page-debug";
+import { openEventStream } from "@/lib/shared-event-source";
 import { HIDDEN_PAGE_GRACE_MS } from "@/hooks/usePageHidden";
 
 // A session's event stream in the page, and the lease that keeps the session
@@ -23,6 +24,7 @@ const EVENT_STREAM_IDLE_GRACE_MS = 30_000;
 const EVENT_STREAM_GRACE_POLL_MS = 600;
 const EVENT_STREAM_READY_TIMEOUT_MS = 60_000;
 const EVENT_STREAM_RECONNECT_DELAY_MS = 1_000;
+const RECONNECT_NOTICE_DELAY_MS = 3_000;
 const SESSION_LEASE_RENEW_INTERVAL_MS = 30_000;
 // A ready stream silent for two and a half heartbeats is dead (AgentEventConnection reconnects).
 const EVENT_STREAM_STALE_MS = AGENT_EVENT_HEARTBEAT_MS * 2.5;
@@ -79,6 +81,9 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
   callbacksRef.current = options;
 
   const eventConnectionRef = useRef<AgentEventConnection | null>(null);
+  // Distinct outages on the same session must not inherit a visible notice.
+  const [outage, setOutage] = useState<{ sessionId: string } | null>(null);
+  const [notice, setNotice] = useState<typeof outage>(null);
   const graceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const graceGenerationRef = useRef(0);
   const graceActiveRef = useRef(false);
@@ -117,7 +122,7 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
     eventConnectionRef.current = new AgentEventConnection({
       createSource: (sid) => trackEventSource(
         "agent",
-        new EventSource(`/api/agent/${encodeURIComponent(sid)}/events?holder=${encodeURIComponent(pageId())}&outputDeltas=1&deferImages=1`),
+        openEventStream(`/api/agent/${encodeURIComponent(sid)}/events?holder=${encodeURIComponent(pageId())}&outputDeltas=1&deferImages=1`),
         sid,
       ),
       // The wire boundary: the stream's JSON is the server's `AgentWireEvent`.
@@ -129,6 +134,7 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
         if (sessionHookMountedRef.current && sessionIdRef.current === sid) callbacksRef.current.onReattached(sid);
       },
       shouldMaintain: wantsEventStream,
+      onRetryingChange: (sid) => setOutage(sid === null ? null : { sessionId: sid }),
       readinessTimeoutMs: EVENT_STREAM_READY_TIMEOUT_MS,
       reconnectDelayMs: EVENT_STREAM_RECONNECT_DELAY_MS,
       staleAfterMs: EVENT_STREAM_STALE_MS,
@@ -137,6 +143,27 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
       },
     });
   }
+
+  // The stream may be shared by several tabs. Each tab waits for three
+  // uninterrupted seconds in the foreground before it shows a warning.
+  const retrying = outage?.sessionId === selectedSessionId ? outage : null;
+  useEffect(() => {
+    if (!retrying) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const restart = () => {
+      clearTimeout(timer);
+      setNotice(null);
+      if (document.visibilityState !== "hidden") {
+        timer = setTimeout(() => setNotice(retrying), RECONNECT_NOTICE_DELAY_MS);
+      }
+    };
+    restart();
+    document.addEventListener("visibilitychange", restart);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", restart);
+    };
+  }, [retrying]);
 
   const cancelEventStreamGrace = useCallback(() => {
     graceGenerationRef.current += 1;
@@ -470,6 +497,7 @@ export function useSessionEventStream(options: UseSessionEventStreamOptions) {
 
   return {
     ensureEventsConnected,
+    showReconnectNotice: retrying !== null && notice === retrying,
     maintainEventsConnected,
     closeEvents,
     cancelEventStreamGrace,

@@ -5,6 +5,7 @@ import type { DiscoveredModel } from "@/lib/model-discovery";
 import { useI18n } from "@/hooks/useI18n";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
 import { sameModelsConfigDraft } from "@/lib/settings-draft";
+import { loadFoldedProviders, moveProviderFolds, saveProviderFolded } from "@/lib/provider-folds";
 import { checkProviderEntries, isOverridesOnly, ProviderEntryError } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, ImageMaxBytesError } from "@/lib/model-image-limits";
 import { checkSamplingParams, SamplingParamsError } from "@/lib/model-sampling-params";
@@ -314,7 +315,6 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const authRequest = useRef<AbortController | null>(null);
   const [pickerOpen, setPickerOpen] = useState(initialTarget?.type === "add-provider");
   const [filter, setFilter] = useState("");
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   /** The custom provider whose row menu is open, and where it opens. */
   const [providerMenu, setProviderMenu] = useState<{ provider: string; anchor: SidebarMenuAnchor; trigger: HTMLElement } | null>(null);
   const mobile = useIsMobile();
@@ -347,6 +347,18 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
    */
   const [modelSelection, setModelSelection] = useState<{ providerName: string; indices: Set<number> } | null>(null);
   const selectionAnchorRef = useRef<number | null>(null);
+  /** Custom providers whose models are not listed; they show how many they have (#2389). */
+  const [foldedProviders, setFoldedProviders] = useState<ReadonlySet<string>>(() => loadFoldedProviders("settings"));
+  const setProviderFolded = useCallback((name: string, folded: boolean) => {
+    setFoldedProviders((prev) => {
+      if (prev.has(name) === folded) return prev;
+      const next = new Set(prev);
+      if (folded) next.add(name);
+      else next.delete(name);
+      return next;
+    });
+    saveProviderFolded("settings", name, folded);
+  }, []);
   /** Receives the focus a removed Select button cannot keep, so Escape still reaches the panel. */
   const selectAllModelsRef = useRef<HTMLButtonElement | null>(null);
   const selectingProviderRef = useRef<string | null>(null);
@@ -482,6 +494,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     if (!next) return null;
     setConfig(next);
     setProviderNameDraft(null);
+    setProviderFolded(newName, foldedProviders.has(oldName));
     setSelection((prev) => {
       if (!prev) return prev;
       if (prev.type === "provider" && prev.name === oldName) return { type: "provider", name: newName };
@@ -489,7 +502,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       return prev;
     });
     return next;
-  }, []);
+  }, [foldedProviders, setProviderFolded]);
 
   const renameProvider = useCallback((oldName: string, newName: string) => {
     if (applyProviderRename(config, oldName, newName)) setEditError(null);
@@ -645,11 +658,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
   const startModelSelection = useCallback((providerName: string, indices: Iterable<number> = [], anchor: number | null = null) => {
     // Entering closes the model detail and leaves no drag state behind.
     setSelection({ type: "provider", name: providerName });
+    setProviderFolded(providerName, false);
     setModelSelection({ providerName, indices: new Set(indices) });
     selectionAnchorRef.current = anchor;
     draggedModelRef.current = null;
     setModelDrop(null);
-  }, []);
+  }, [setProviderFolded]);
 
   const exitModelSelection = useCallback(() => {
     setModelSelection(null);
@@ -657,6 +671,12 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     draggedModelRef.current = null;
     setModelDrop(null);
   }, []);
+
+  const toggleProviderModels = (providerName: string) => {
+    // Its rows and their footer go, so a selection there could be neither seen nor deleted.
+    if (modelSelection?.providerName === providerName) exitModelSelection();
+    setProviderFolded(providerName, !foldedProviders.has(providerName));
+  };
 
   const toggleSelectedModel = (providerName: string, index: number, shiftKey: boolean) => {
     if (!modelSelection || modelSelection.providerName !== providerName) return;
@@ -714,6 +734,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
       savedProvidersRef.current = new Set(Object.keys(draft.providers ?? {}));
       savedModelIdsRef.current = savedModelIds(draft);
       renamesRef.current.clear();
+      // The fold moved with the provider here already; the model selector's follows once saved.
+      moveProviderFolds("selector", renames);
       enabledModels.resync(renames, modelRenames);
       // Runtime names follow the saved ids and `name`s. Until they arrive, the old runtime
       // name still equals the old saved `name`, so both move together.
@@ -1060,7 +1082,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                 const isProviderSelected = selection?.type === "provider" && selection.name === pName;
                 const selecting = modelSelection?.providerName === pName;
                 const selectedCount = selecting ? modelSelection.indices.size : 0;
-                const expanded = selecting || Boolean(query) || !collapsed.has(pName);
+                const expanded = selecting || Boolean(query) || !foldedProviders.has(pName);
                 const noteId = providerNoteId(pName, providerIndex);
                 const modelCount = entry.models?.length ?? 0;
                 const canFetch = canAppend(pName, entry);
@@ -1073,12 +1095,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
                       onClick={(event) => {
                         event.preventDefault();
                         if (selecting || query) return;
-                        setCollapsed((current) => {
-                          const next = new Set(current);
-                          if (expanded) next.add(pName);
-                          else next.delete(pName);
-                          return next;
-                        });
+                        toggleProviderModels(pName);
                       }}
                       active={isProviderSelected}
                       aria-label={label}

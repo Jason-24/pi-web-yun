@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createJiti } from "jiti";
 import { pathToFileURL } from "node:url";
+import { createJiti } from "jiti";
 
 // A stand-in for React's hooks: one slot per hook call, effects run in the
 // render that schedules them and their cleanup before the next run.

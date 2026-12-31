@@ -1196,6 +1196,14 @@ html[data-keyboard-open] .terminal-extra-keys {
   height: 100%;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  /* xterm blinks its cursor in CSS, whoever asked for it: `cursorBlink` or an
+     application (DECSET 12). !important: its own rule names more classes. */
+  .terminal-xterm .xterm .xterm-cursor-blink {
+    animation: none !important;
+  }
+}
+
 .terminal-xterm .xterm-viewport {
   background-color: var(--terminal-bg);
 }
@@ -1634,7 +1642,8 @@ pre, code {
    (#1808). In a layer under the utilities and with no specificity: a row's own
    display (inline `flex`, a `flex` or `hidden` class) wins. */
 @layer components {
-  :where(.transcript-rows) > :where(*) {
+  :where(.transcript-rows) > :where(*),
+  :where(.transcript-steps) > :where(*) {
     display: flow-root;
   }
 }
@@ -1681,6 +1690,11 @@ pre, code {
 .markdown-body h1 { font-size: 1.16em; }
 .markdown-body h2 { font-size: 1.08em; }
 .markdown-body h3 { font-size: 0.98em; color: color-mix(in srgb, var(--text) 88%, var(--text-muted)); }
+/* Give reply headings room to separate sections without changing file previews or extension output. */
+[data-message-text] :is(h1, h2, h3) { margin: 16px 0 8px; }
+[data-message-text] h1 { font-size: 1.4em; }
+[data-message-text] h2 { font-size: 1.25em; }
+[data-message-text] h3 { font-size: 1.1em; }
 .markdown-body ul, .markdown-body ol {
   padding-inline-start: 22px;
   margin: 5px 0 8px;
@@ -2061,9 +2075,6 @@ pre, code {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-}
-.markdown-code-header.is-folded {
-  border-bottom: 0;
 }
 /* In the transcript a long block's header stays at the top while its code scrolls,
    so Copy and the fold are in reach. `clip`, unlike `hidden`, makes no scroll container
@@ -2554,8 +2565,52 @@ pre, code {
   filter: brightness(1.08);
 }
 
-/* The lines a file link pointed at (`app.ts:42`, `:10-20`). The gutter's own
-   background is inline, so its mark is a bar, not a tint. */
+/* The plain source view's rows. The gutter is FILE_LINE_NUMBER_STYLE
+   (lib/file-viewer-source.ts), which the highlighted view and the diff set inline. */
+.is-lightweight > .file-source-line {
+  display: flex;
+  min-width: 100%;
+}
+
+.is-lightweight > .file-source-line > :first-child {
+  width: 48px;
+  min-width: 48px;
+  padding: 0 10px;
+  text-align: right;
+  color: var(--text-dim);
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-weight: var(--font-mono-weight);
+  font-size: 11px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  line-height: 20.8px;
+  user-select: none;
+  flex-shrink: 0;
+  vertical-align: top;
+}
+
+.is-lightweight > .file-source-line > .file-source-line-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre;
+}
+
+/* FILE_PINNED_LINE_NUMBER_STYLE: a short file of long lines. */
+.is-lightweight.is-pinned > .file-source-line > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.is-lightweight.is-wrapped > .file-source-line > .file-source-line-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The lines a file link pointed at (`app.ts:42`, `:10-20`). The gutter has a
+   background of its own, so its mark is a bar, not a tint. */
 .file-source-line.is-link-target {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
@@ -3790,20 +3845,31 @@ span.token.table {
   }
 }
 
+/* Animate only the open state. At 960px a closed panel goes from off screen
+   to zero width. Transitioning its transform or width would show it again. */
+@property --right-panel-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.right-panel-container.right-panel-open {
+  --right-panel-progress: 1;
+}
+@media (min-width: 641px) and (prefers-reduced-motion: no-preference) {
+  .right-panel-container {
+    transition: --right-panel-progress 0.2s ease;
+  }
+}
+
 /* Wide desktop file panel: participate in the split layout. */
 @media (min-width: 960px) {
   .right-panel-container {
     overflow: hidden;
-    transition: width 0.2s ease, min-width 0.2s ease;
     flex-shrink: 0;
-  }
-  .right-panel-container.right-panel-open {
-    width: var(--right-panel-width, clamp(360px, 42vw, 640px));
-    min-width: 300px;
+    width: calc(var(--right-panel-width, clamp(360px, 42vw, 640px)) * var(--right-panel-progress, 0));
+    min-width: calc(300px * var(--right-panel-progress, 0));
   }
   .right-panel-container.right-panel-closed {
-    width: 0;
-    min-width: 0;
     border-left: none !important;
   }
   /* keep inner content at fixed width so it doesn't reflow during animation */
@@ -3845,14 +3911,12 @@ span.token.table {
     width: min(560px, calc(100vw - 48px));
     min-width: 300px;
     overflow: hidden;
-    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.18);
-    transition: transform 0.2s ease;
+    transform: translateX(calc(100% - 100% * var(--right-panel-progress, 0)));
   }
   .right-panel-container.right-panel-open {
-    transform: translateX(0);
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.18);
   }
   .right-panel-container.right-panel-closed {
-    transform: translateX(100%);
     pointer-events: none;
   }
   .right-panel-container > * {
@@ -4019,6 +4083,52 @@ span.token.table {
   }
 }
 
+/* A provider's heading in the model selector folds its models. The chevron sits in
+   the column of the rows' check mark; while the filter has text nothing folds. Sized
+   and colored as the sidebar's project headings (.session-tree-group-toggle). */
+.model-selector-provider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 12px 5px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.model-selector-provider:disabled {
+  cursor: default;
+}
+.model-selector-provider:disabled .session-tree-chevron {
+  visibility: hidden;
+}
+.model-selector-provider:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.model-selector-provider-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-selector-provider-count {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 400;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .model-selector-provider {
+    min-height: 32px;
+  }
+}
+
 /* While the software keyboard is up (set by useViewportHeight), only a few
    hundred pixels remain above it. Hand them to the conversation: collapse the
    model/controls row, the extension status shelf and a fresh composer's
@@ -4047,4 +4157,29 @@ span.token.table {
   html[data-keyboard-open] .new-session-context {
     display: none !important;
   }
+}
+
+/* Opens the file a row stands for, centered at the row's right end (the System panel's context
+   files, the `/` menu's prompt templates). The row leaves it room and is `position: relative`. */
+.open-file-key {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  bottom: 0;
+  display: flex;
+  width: 28px;
+  height: 28px;
+  margin-block: auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.open-file-key:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }

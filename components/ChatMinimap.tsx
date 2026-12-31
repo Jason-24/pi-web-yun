@@ -1,12 +1,13 @@
 "use client";
 
-import { memo, useEffect, useRef, useState, useCallback, useMemo, type CSSProperties, type RefObject } from "react";
+import { createContext, memo, useContext, useEffect, useRef, useState, useCallback, useMemo, type CSSProperties, type RefObject } from "react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
 import {
   markdownRemarkPlugins,
   normalizeDisplayMath,
   rehypeMath,
 } from "@/lib/markdown";
+import { outlineBlocks } from "@/lib/markdown-blocks";
 import { isHiddenCustomMessage } from "@/lib/message-display";
 import type { AgentMessage, CustomMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
@@ -22,11 +23,13 @@ interface Props {
   /** The reply being streamed, read when the turns are measured: it never re-renders the minimap. */
   getStreamingMessage: () => Partial<AgentMessage> | null;
   scrollContainer: RefObject<HTMLDivElement | null>;
-  messageRefs: RefObject<(HTMLDivElement | null)[]>;
-  onRevealHistory: () => void;
+  jumpTo: (top: number, behavior: ScrollBehavior) => void;
+  /** Each message's React key, index for index with `messages`, and the rows on screen by it. */
+  messageKeys: readonly string[];
+  rowElements: ReadonlyMap<string, HTMLDivElement>;
   /** Turns of the branch the server has not sent yet: numbers continue from it (#791). */
   turnsBefore: number;
-  /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups and reads refs as it renders. */
+  /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups as it renders. */
   turnAnchors: readonly boolean[];
   /** Each message's entry labels, index for index with `messages`. */
   messageLabels?: readonly (readonly string[] | undefined)[];
@@ -36,19 +39,32 @@ const MAX_NODE_GAP = 10;
 const MINIMAP_PADDING = 28;
 const PREVIEW_HIDE_DELAY = 250;
 
+interface OutlineActions {
+  onHeadingClick?: (headingIndex: number) => void;
+  onAnswerClick?: () => void;
+}
+
+// A turn's DOM targets can change on remeasurement without changing its text.
+// Only the jump buttons need the latest handlers, not the Markdown parser.
+const OutlineActionsContext = createContext<OutlineActions>({});
+
+function PreviewParagraph({ children }: { children?: React.ReactNode }) {
+  const { onAnswerClick } = useContext(OutlineActionsContext);
+  return <button type="button" className={styles.paragraph} dir="auto" onClick={onAnswerClick}>{children}</button>;
+}
+
 function PreviewHeading({
   level,
   children,
   headingIndex,
-  onClick,
   className,
 }: {
   level: 1 | 2 | 3;
   children: React.ReactNode;
   headingIndex: number | null;
-  onClick?: (headingIndex: number) => void;
   className: string;
 }) {
+  const { onHeadingClick } = useContext(OutlineActionsContext);
   return (
     <button
       type="button"
@@ -56,10 +72,10 @@ function PreviewHeading({
       dir="auto"
       data-level={level}
       data-preview-heading-index={headingIndex ?? undefined}
-      disabled={headingIndex === null || !onClick}
+      disabled={headingIndex === null || !onHeadingClick}
       onClick={(event) => {
         event.stopPropagation();
-        if (headingIndex !== null) onClick?.(headingIndex);
+        if (headingIndex !== null) onHeadingClick?.(headingIndex);
       }}
     >
       {children}
@@ -140,12 +156,17 @@ export const AssistantOutline = memo(function AssistantOutline({
   markdown,
   onHeadingClick,
   onAnswerClick,
-}: {
-  markdown: string;
-  onHeadingClick?: (headingIndex: number) => void;
-  onAnswerClick?: () => void;
-}) {
-  const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+}: OutlineActions & { markdown: string }) {
+  const actions = useMemo(() => ({ onHeadingClick, onAnswerClick }), [onHeadingClick, onAnswerClick]);
+  return (
+    <OutlineActionsContext.Provider value={actions}>
+      <OutlineMarkdown markdown={markdown} />
+    </OutlineActionsContext.Provider>
+  );
+});
+
+const OutlineMarkdown = memo(function OutlineMarkdown({ markdown }: { markdown: string }) {
+  const outlineMarkdown = useMemo(() => outlineBlocks(normalizeDisplayMath(markdown)), [markdown]);
   const rehypePlugins = useLazyMarkdownPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
@@ -154,22 +175,13 @@ export const AssistantOutline = memo(function AssistantOutline({
         remarkPlugins={previewRemarkPlugins}
         rehypePlugins={rehypePlugins}
         components={{
-          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
+          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
+          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
+          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
           h4: () => null,
           h5: () => null,
           h6: () => null,
-          p: ({ children }) => (
-            <button
-              type="button"
-              className={styles.paragraph}
-              dir="auto"
-              onClick={onAnswerClick}
-            >
-              {children}
-            </button>
-          ),
+          p: PreviewParagraph,
           blockquote: () => null,
           ul: ({ children }) => <ul className={styles.markdownList}>{children}</ul>,
           ol: ({ children }) => <ol className={styles.markdownList}>{children}</ol>,
@@ -180,7 +192,7 @@ export const AssistantOutline = memo(function AssistantOutline({
           code: ({ children }) => <>{children}</>,
         }}
       >
-        {normalizedMarkdown}
+        {outlineMarkdown}
       </ReactMarkdown>
     </div>
   );
@@ -356,8 +368,9 @@ export const ChatMinimap = memo(function ChatMinimap({
   messages,
   getStreamingMessage,
   scrollContainer,
-  messageRefs,
-  onRevealHistory,
+  jumpTo,
+  messageKeys,
+  rowElements,
   turnsBefore,
   turnAnchors,
   messageLabels,
@@ -373,10 +386,11 @@ export const ChatMinimap = memo(function ChatMinimap({
   } = useTurnNavigation({
     messages,
     turnAnchors,
-    messageRefs,
+    messageKeys,
+    rowElements,
     scrollContainer,
+    jumpTo,
     getStreamingMessage,
-    onRevealHistory,
     messageLabels,
   });
   const [minimapHeight, setMinimapHeight] = useState(600);
@@ -399,6 +413,9 @@ export const ChatMinimap = memo(function ChatMinimap({
   );
   const { nodes: positionedNodes, gap: nodeGap } = nodeLayout;
   nodeLayoutRef.current = nodeLayout;
+
+  const selectTurn = useCallback((node: NodeInfo) => scrollToNode(node, "smooth"), [scrollToNode]);
+  const showEarlier = useCallback(() => jumpTo(0, "smooth"), [jumpTo]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -475,7 +492,7 @@ export const ChatMinimap = memo(function ChatMinimap({
 
     // With no loaded turn the rail still reaches earlier turns (#2157).
     if (allNodes.length === 0) {
-      if (turnsBefore > 0) scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+      if (turnsBefore > 0) showEarlier();
       draggingRef.current = false;
       return;
     }
@@ -491,7 +508,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-  }, [allNodes.length, findNearestNode, scrollContainer, scrollToNode, showPreview, turnsBefore, visible]);
+  }, [allNodes.length, findNearestNode, scrollToNode, showEarlier, showPreview, turnsBefore, visible]);
 
   const nearestNode = mouseYRatio === null ? null : findNearestNode(mouseYRatio);
   const nearestNodeIndex = nearestNode?.index ?? null;
@@ -610,22 +627,13 @@ export const ChatMinimap = memo(function ChatMinimap({
             turnsBefore={turnsBefore}
             activeIndex={nearestNodeIndex ?? activeIndex}
             // The chat's top sentinel pages the older history in.
-            onEarlier={() => scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" })}
-            onSelectTurn={(node) => scrollToNode(node, "smooth")}
-            onSelectAssistant={(node, assistantIndex) => scrollToAssistant(node, assistantIndex)}
-            onSelectHeading={(node, assistantIndex, headingIndex) => (
-              scrollToHeading(node, assistantIndex, headingIndex)
-            )}
+            onEarlier={showEarlier}
+            onSelectTurn={selectTurn}
+            onSelectAssistant={scrollToAssistant}
+            onSelectHeading={scrollToHeading}
           />
         </div>
       )}
     </div>
   );
 });
-
-// Hook to create a stable array of refs for messages
-export function useMessageRefs(count: number): RefObject<(HTMLDivElement | null)[]> {
-  const refs = useRef<(HTMLDivElement | null)[]>([]);
-  refs.current = Array(count).fill(null).map((_, i) => refs.current[i] ?? null);
-  return refs;
-}

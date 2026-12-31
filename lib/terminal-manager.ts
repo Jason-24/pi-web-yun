@@ -8,6 +8,7 @@ import type { IPty } from "node-pty";
 import { getPowerShellConfig } from "@earendil-works/pi-coding-agent";
 import { samePath } from "./paths";
 import { sanitizeProjectCommandEnvironment } from "./project-command-env";
+import { clearTerminalInputWriters, orderedTerminalInput, type TerminalInputState } from "./terminal-input-order";
 import type { DebugServerGlobal } from "./debug-types";
 
 export type TerminalEvent =
@@ -32,6 +33,8 @@ interface TerminalRecord {
    * (a stream is attached). A record created before a hot reload has none.
    */
   cleanupAt?: number | null;
+  /** Each page's input, by its writer's id. A record created before a hot reload has none. */
+  inputWriters?: Map<string, TerminalInputState>;
 }
 
 declare global {
@@ -168,6 +171,16 @@ function fixMacSpawnHelperBits(): void {
   }
 }
 
+/** `text.slice(start)` without starting on the trailing half of a surrogate pair. */
+function sliceFrom(text: string, start: number): string {
+  let from = Math.max(0, start);
+  if (from < text.length) {
+    const code = text.charCodeAt(from);
+    if (code >= 0xdc00 && code <= 0xdfff) from += 1;
+  }
+  return text.slice(from);
+}
+
 export function createTerminal(cwd: string, cols: number, rows: number, id: string = randomUUID()): string {
   const existing = registry().get(id);
   if (existing) {
@@ -216,7 +229,7 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
   pty.onData((data) => {
     record.backlog += data;
     // Cut back once it has doubled, not on every chunk: each cut copies the whole replay.
-    if (record.backlog.length > 2 * MAX_BACKLOG) record.backlog = record.backlog.slice(-MAX_BACKLOG);
+    if (record.backlog.length > 2 * MAX_BACKLOG) record.backlog = sliceFrom(record.backlog, record.backlog.length - MAX_BACKLOG);
     record.offset += data.length;
     emit(record, { type: "output", data, offset: record.offset });
   });
@@ -226,6 +239,7 @@ export function createTerminal(cwd: string, cols: number, rows: number, id: stri
     record.cleanupAt = null;
     record.exited = true;
     record.exitCode = exitCode;
+    if (record.inputWriters) clearTerminalInputWriters(record.inputWriters);
     emit(record, { type: "exit", exitCode });
     scheduleCleanup(id, record);
   });
@@ -275,13 +289,13 @@ export function subscribeTerminal(
   if (record.cleanupTimer) clearTimeout(record.cleanupTimer);
   record.cleanupTimer = null;
   record.cleanupAt = null;
-  const backlog = record.backlog.slice(-MAX_BACKLOG);
+  const backlog = sliceFrom(record.backlog, record.backlog.length - MAX_BACKLOG);
   const start = record.offset - backlog.length;
   const reset = after === undefined || after < start || after > record.offset;
   return {
     output: {
       type: "output",
-      data: reset ? backlog : backlog.slice(after - start),
+      data: reset ? backlog : sliceFrom(backlog, after - start),
       offset: record.offset,
       reset,
     },
@@ -301,6 +315,16 @@ export function writeTerminal(id: string, data: string): boolean {
   return true;
 }
 
+/** `writeTerminal()` for input that waits its turn: false when it was refused, null when there is no shell to type into. */
+export async function writeTerminalInOrder(id: string, writerId: string, seq: number, data: string): Promise<boolean | null> {
+  const record = registry().get(id);
+  if (!record || record.exited) return null;
+  record.inputWriters ??= new Map();
+  if (await orderedTerminalInput(record.inputWriters, writerId, seq, data, (input) => record.pty.write(input))) return true;
+  // The shell may have ended, or the terminal been closed, while this was held.
+  return record.exited || !hasTerminal(id) ? null : false;
+}
+
 export function resizeTerminal(id: string, cols: number, rows: number): boolean {
   const record = registry().get(id);
   if (!record || record.exited) return false;
@@ -311,6 +335,7 @@ export function resizeTerminal(id: string, cols: number, rows: number): boolean 
 export function killTerminal(id: string, force = false): boolean {
   const record = registry().get(id);
   if (!record) return false;
+  if (record.inputWriters) clearTerminalInputWriters(record.inputWriters);
   if (record.cleanupTimer) clearTimeout(record.cleanupTimer);
   record.cleanupAt = null;
   registry().delete(id);

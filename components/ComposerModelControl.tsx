@@ -179,7 +179,7 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
         <span className="model-reasoning-level" data-labels={[t("i18n.default"), ...steps.map(label)].join("\n")}>{reasoningLabel}</span>
       </>}
       {modelSwitching
-        ? <svg className="chat-composer-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: "spin 0.8s linear infinite" }} aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /></svg>
+        ? <svg className="chat-composer-caret animate-spin motion-reduce:animate-none" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /></svg>
         : <UiIcon name="dropdown" size={12} className="chat-composer-caret" />}
     </button>
     {open && createPortal(<div ref={panelRef} id={id} role="dialog" aria-label={t("chat.modelReasoning")}

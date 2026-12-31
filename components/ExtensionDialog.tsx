@@ -39,10 +39,12 @@ function ExtensionSizeIcon({ expanded }: { expanded: boolean }) {
 
 export function ExtensionDialog({
   request,
+  sessionId,
   waitingCount,
   onRespond,
 }: {
   request: ExtensionDialogRequest;
+  sessionId?: string;
   /** Further dialogs queued behind this one; each opens after this one is answered. */
   waitingCount: number;
   onRespond: (request: ExtensionDialogRequest, response: { value: string } | { confirmed: boolean } | { cancelled: true }) => void;
@@ -228,7 +230,7 @@ export function ExtensionDialog({
                 multi-line text, tables and fences here. Markdown like the confirm message
                 and the options, with every line break and indent kept as pi's TUI shows them. */}
             <div ref={titleRef} style={{ color: "var(--text)", overflowWrap: "anywhere" }}>
-              <MarkdownBody className="extension-dialog-title" keepTextLayout>{stripAnsi(request.title)}</MarkdownBody>
+              <MarkdownBody sessionId={sessionId} className="extension-dialog-title" keepTextLayout>{stripAnsi(request.title)}</MarkdownBody>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               <span>{t("chat.extensionRequest")}</span>
@@ -289,7 +291,7 @@ export function ExtensionDialog({
           }}
         >
           {request.method === "confirm" && (
-            <MarkdownBody>{stripAnsi(request.message)}</MarkdownBody>
+            <MarkdownBody sessionId={sessionId}>{stripAnsi(request.message)}</MarkdownBody>
           )}
           {request.method === "select" && (
             <div
@@ -339,7 +341,7 @@ export function ExtensionDialog({
                   }}
                 >
                   <div inert>
-                    <MarkdownBody>{stripAnsi(option)}</MarkdownBody>
+                    <MarkdownBody sessionId={sessionId}>{stripAnsi(option)}</MarkdownBody>
                   </div>
                 </div>
               ))}

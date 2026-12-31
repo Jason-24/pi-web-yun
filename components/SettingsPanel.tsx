@@ -566,7 +566,8 @@ const NotificationSettings = memo(function NotificationSettings({ sessionId, onS
             </div>
           ))}
         </div>
-        <div className="settings-shell-option">
+        {/* The Android app has notifications and no push: nothing to register. */}
+        {!(typeof window !== "undefined" && "Notification" in window && !("PushManager" in window)) && <div className="settings-shell-option">
           <span>{t("settings.pushPermissionDescription")}</span>
           <button
             type="button"
@@ -576,7 +577,7 @@ const NotificationSettings = memo(function NotificationSettings({ sessionId, onS
           >
             {pushRegistering ? t("settings.pushRegisterLoading") : t("settings.pushRegister")}
           </button>
-        </div>
+        </div>}
         {pushStatus && (
           <p
             role="status"

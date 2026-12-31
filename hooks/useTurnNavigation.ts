@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { hasTurnRef, isHiddenMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
+import { isHiddenMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
+import { userMessageLabel } from "@/lib/session-reference-block";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 
 export interface AssistantPreview {
@@ -26,10 +27,10 @@ export interface NodeInfo {
 }
 
 export function getUserPreview(message: UserMessage | CustomMessage): string {
-  if (typeof message.content === "string") return message.content.trim();
+  if (typeof message.content === "string") return userMessageLabel(message.content).trim();
   return message.content
     .filter((block): block is TextContent => block.type === "text")
-    .map((block) => block.text)
+    .map((block) => userMessageLabel(block.text))
     .join("\n")
     .trim();
 }
@@ -74,14 +75,16 @@ interface PendingNavigation {
 
 export interface TurnNavigationOptions {
   messages: AgentMessage[];
-  /** ChatWindow's getTurnAnchors() over `messages`: the turns are grouped and refs read as it renders. */
+  /** ChatWindow's getTurnAnchors() over `messages`: the turns are grouped as it renders them. */
   turnAnchors: readonly boolean[];
-  messageRefs: RefObject<(HTMLDivElement | null)[]>;
+  /** Each message's React key, index for index with `messages`, and the rows on screen by it. */
+  messageKeys: readonly string[];
+  rowElements: ReadonlyMap<string, HTMLDivElement>;
   scrollContainer: RefObject<HTMLDivElement | null>;
+  /** Scrolls the transcript to where the reader asked to go (useTranscriptScroll's). */
+  jumpTo: (top: number, behavior: ScrollBehavior) => void;
   /** The reply being streamed, read when the turns are measured: it never re-renders navigation. */
   getStreamingMessage: () => Partial<AgentMessage> | null;
-  /** The target is outside the rendered window: render more messages so it can be measured. */
-  onRevealHistory: () => void;
   /** False while a phone's turn sheet is closed; a pending jump keeps measuring until it lands. */
   active?: boolean;
   /** Each message's entry labels, index for index with `messages` (lib/entry-labels.ts). */
@@ -105,10 +108,11 @@ export interface TurnNavigation {
 export function useTurnNavigation({
   messages,
   turnAnchors,
-  messageRefs,
+  messageKeys,
+  rowElements,
   scrollContainer,
+  jumpTo,
   getStreamingMessage,
-  onRevealHistory,
   active = true,
   messageLabels,
 }: TurnNavigationOptions): TurnNavigation {
@@ -126,6 +130,8 @@ export function useTurnNavigation({
   messagesRef.current = messages;
   const turnAnchorsRef = useRef(turnAnchors);
   turnAnchorsRef.current = turnAnchors;
+  const messageKeysRef = useRef(messageKeys);
+  messageKeysRef.current = messageKeys;
   const messageLabelsRef = useRef(messageLabels);
   messageLabelsRef.current = messageLabels;
 
@@ -175,10 +181,8 @@ export function useTurnNavigation({
     const scrollEl = scrollContainer.current;
     if (!scrollEl) return;
 
-    const refs = messageRefs.current;
     const containerRect = scrollEl.getBoundingClientRect();
     const turns: TurnInfo[] = [];
-    let refIndex = 0;
     let currentTurn: TurnInfo | null = null;
 
     const streamingMessage = getStreamingMessage();
@@ -194,12 +198,8 @@ export function useTurnNavigation({
         if (labels) currentTurn?.labels.push(...labels);
         continue;
       }
-      // ChatWindow's refs, in the same order: a hidden anchor renders nothing and has none.
-      let element: HTMLDivElement | null = null;
-      if (hasTurnRef(message, isAnchor)) {
-        element = refs?.[refIndex] ?? null;
-        refIndex++;
-      }
+      // A hidden anchor renders nothing, and a step folded into its turn has no row of its own.
+      const element = rowElements.get(messageKeysRef.current[messageIdx]) ?? null;
 
       if (isAnchor) {
         currentTurn = null;
@@ -271,9 +271,9 @@ export function useTurnNavigation({
       setPending(false);
       lockActiveNode(pendingNode.index);
       const targetOffset = scrollEl.clientHeight * 0.3;
-      scrollEl.scrollTo({ top: Math.max(0, targetTop - targetOffset), behavior: "smooth" });
+      jumpTo(targetTop - targetOffset, "smooth");
     }
-  }, [getStreamingMessage, lockActiveNode, messageRefs, scrollContainer, syncActiveNode]);
+  }, [getStreamingMessage, jumpTo, lockActiveNode, rowElements, scrollContainer, syncActiveNode]);
 
   const measureNodes = useCallback(() => {
     if (measureThrottleRef.current) return;
@@ -327,8 +327,7 @@ export function useTurnNavigation({
   const revealPending = useCallback((pendingNavigation: PendingNavigation) => {
     pendingNavigationRef.current = pendingNavigation;
     setPending(true);
-    onRevealHistory();
-  }, [onRevealHistory]);
+  }, []);
 
   const scrollToNode = useCallback((node: NodeInfo, behavior: ScrollBehavior) => {
     const scrollEl = scrollContainer.current;
@@ -338,12 +337,8 @@ export function useTurnNavigation({
       revealPending({ nodeIndex: node.index, target: "user" });
       return;
     }
-    const targetTop = Math.max(
-      0,
-      node.targetTurn.scrollTop - scrollEl.clientHeight * 0.3,
-    );
-    scrollEl.scrollTo({ top: targetTop, behavior });
-  }, [lockActiveNode, revealPending, scrollContainer]);
+    jumpTo(node.targetTurn.scrollTop - scrollEl.clientHeight * 0.3, behavior);
+  }, [jumpTo, lockActiveNode, revealPending, scrollContainer]);
 
   const scrollToAssistant = useCallback((node: NodeInfo, assistantIndex: number) => {
     const scrollEl = scrollContainer.current;
@@ -366,8 +361,8 @@ export function useTurnNavigation({
       - scrollEl.clientHeight * 0.3
     );
     lockActiveNode(node.index);
-    scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
-  }, [lockActiveNode, revealPending, scrollContainer]);
+    jumpTo(targetTop, "smooth");
+  }, [jumpTo, lockActiveNode, revealPending, scrollContainer]);
 
   const scrollToHeading = useCallback((
     node: NodeInfo,
@@ -397,8 +392,8 @@ export function useTurnNavigation({
       - scrollEl.clientHeight * 0.3
     );
     lockActiveNode(node.index);
-    scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
-  }, [lockActiveNode, revealPending, scrollContainer]);
+    jumpTo(targetTop, "smooth");
+  }, [jumpTo, lockActiveNode, revealPending, scrollContainer]);
 
   return {
     allNodes,

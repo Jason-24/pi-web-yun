@@ -62,7 +62,7 @@ export function ModelNoticeBanner({ tone, title, body, onClose, children }: { to
         display: "flex",
         alignItems: "flex-start",
         gap: 8,
-        maxHeight: 120,
+        maxHeight: children ? 200 : 120,
         marginBottom: 8,
         padding: "7px 10px",
         overflowY: "auto",
@@ -123,29 +123,40 @@ export function ModelNoticeBanner({ tone, title, body, onClose, children }: { to
  * The session's folder no longer exists: nothing was sent, and no model was asked (#1422).
  * `onFork` offers pi's Fork (pi 1.5.2): the session copied into a folder that exists.
  */
-export function MissingCwdBanner({ cwd, onFork }: { cwd?: string | null; onFork?: () => void }) {
+export function MissingCwdBanner({ cwd, onLink, onFork }: { cwd?: string | null; onLink?: () => void; onFork?: () => void }) {
   const { t } = useI18n();
   if (!cwd) return null;
+  const actions = [
+    { label: t("chat.cwdMissingLink"), onClick: onLink },
+    { label: t("sidebar.copyToProject"), onClick: onFork },
+  ].filter((action) => action.onClick);
   return (
-    <ModelNoticeBanner tone="error" title={t("chat.cwdMissingTitle")} body={t("chat.cwdMissingBody", { cwd })}>
-      {onFork && (
-        <button
-          type="button"
-          onClick={onFork}
-          style={{
-            display: "block",
-            marginTop: 6,
-            padding: "2px 8px",
-            border: "1px solid currentColor",
-            borderRadius: 5,
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          {t("chat.cwdMissingFork")}
-        </button>
+    <ModelNoticeBanner
+      tone="error"
+      title={t("chat.cwdMissingTitle")}
+      body={t(onLink ? "chat.cwdMissingLinkBody" : "chat.cwdMissingBody", { cwd })}
+    >
+      {actions.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+          {actions.map(({ label, onClick }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={onClick}
+              style={{
+                padding: "2px 8px",
+                border: "1px solid currentColor",
+                borderRadius: 5,
+                background: "transparent",
+                color: "inherit",
+                cursor: "pointer",
+                font: "inherit",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
     </ModelNoticeBanner>
   );

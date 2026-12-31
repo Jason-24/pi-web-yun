@@ -17,8 +17,10 @@ interface Props {
   /** The reply being streamed, read when the turns are measured. */
   getStreamingMessage: () => Partial<AgentMessage> | null;
   scrollContainer: RefObject<HTMLDivElement | null>;
-  messageRefs: RefObject<(HTMLDivElement | null)[]>;
-  onRevealHistory: () => void;
+  jumpTo: (top: number, behavior: ScrollBehavior) => void;
+  /** Each message's React key, index for index with `messages`, and the rows on screen by it. */
+  messageKeys: readonly string[];
+  rowElements: ReadonlyMap<string, HTMLDivElement>;
   /** Turns of the branch the server has not sent yet: numbers continue from it (#791). */
   turnsBefore: number;
   turnAnchors: readonly boolean[];
@@ -35,8 +37,9 @@ export const MobileMinimap = memo(function MobileMinimap({
   messages,
   getStreamingMessage,
   scrollContainer,
-  messageRefs,
-  onRevealHistory,
+  jumpTo,
+  messageKeys,
+  rowElements,
   turnsBefore,
   turnAnchors,
   messageLabels,
@@ -54,10 +57,11 @@ export const MobileMinimap = memo(function MobileMinimap({
   } = useTurnNavigation({
     messages,
     turnAnchors,
-    messageRefs,
+    messageKeys,
+    rowElements,
     scrollContainer,
+    jumpTo,
     getStreamingMessage,
-    onRevealHistory,
     active: open,
     messageLabels,
   });
@@ -123,7 +127,7 @@ export const MobileMinimap = memo(function MobileMinimap({
           activeIndex={activeIndex}
           emptyLabel={t("chatMinimap.empty")}
           onEarlier={() => {
-            scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+            jumpTo(0, "smooth");
             onClose();
           }}
           onSelectTurn={(node) => {

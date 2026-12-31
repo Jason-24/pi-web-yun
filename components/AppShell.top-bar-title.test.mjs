@@ -41,5 +41,5 @@ test("a narrow workspace keeps the desktop actions and usage outside the shrinki
   assert.match(header, /renderMainFileToggle\(false\)/);
   assert.doesNotMatch(header, /<BranchNavigator|renderSessionStatsButton\(false\)/);
   assert.match(source, /<BranchNavigator embedded/);
-  assert.match(source, /sessionStatsControl=\{!isMobile \? renderSessionStatsButton\(false\)/);
+  assert.match(source, /sessionStatsControl=\{!isMobile \? <ToolbarStateView feed=\{toolbarFeed\}>\{\(state\) => renderSessionStatsButton\(false, state\)/);
 });

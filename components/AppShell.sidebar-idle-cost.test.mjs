@@ -57,7 +57,7 @@ test("C: the file tree follows the dock when docked and defers refreshes while h
   assert.match(agentEnd, /\n    setExplorerRefreshKey\(\(k\) => k \+ 1\);/);
   assert.match(shell, /gitRefreshKey=\{explorerRefreshKey\}/);
   assert.ok(shell.includes("fileDockVisible={fileWorkspaceOpen && !expandedConversationVisible && !effectiveFileTreeHidden}"));
-  assert.ok(sidebar.includes("const explorerVisible = filesDocked ? fileDockVisible : visible;"));
+  assert.ok(sidebar.includes("const explorerVisible = (filesDocked ? fileDockVisible : visible) && !pageHidden;"));
   const deferred = between(sidebar, "const explorerKeySeenRef = useRef<number | undefined>(undefined);", "}, [explorerRefreshKey, explorerVisible]);");
   assert.match(deferred, /if \(explorerRefreshKey === undefined \|\| !explorerVisible\) return;/);
   assert.match(deferred, /if \(explorerKeySeenRef\.current === explorerRefreshKey\) return;/);

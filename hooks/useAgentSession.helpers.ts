@@ -61,10 +61,11 @@ export function delay(ms: number): Promise<void> {
 }
 
 /** How the run behind a `prompt_done` or `agent_settled` ended, as the wrapper marked it. */
-export function agentEndInfo(event: { aborted?: boolean; failed?: true; subagentsActive?: true }, failed = false): AgentEndInfo {
+export function agentEndInfo(event: { aborted?: boolean; failed?: true; reply?: string; subagentsActive?: true }, failed = false): AgentEndInfo {
   return {
     aborted: event.aborted === true,
     ...(!event.aborted && (failed || event.failed === true) ? { failed: true } : {}),
+    ...(event.reply ? { reply: event.reply } : {}),
     ...(event.subagentsActive === true ? { subagentsActive: true } : {}),
   };
 }

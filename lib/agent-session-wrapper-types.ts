@@ -55,7 +55,7 @@ export type RecalledPrompts = {
  * `sessionName`: the live session's own title (its newest `session_info`), read without a disk scan.
  * `failed`: the run ended on an error (`lastRunFailed`).
  */
-export type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined, failed: boolean) => void;
+export type AgentRunCompleteListener = (sessionId: string, sessionName: string | undefined, failed: boolean, reply?: string) => void;
 /** `message`: what the dialog asks, as pi's program status reports it; empty when it names nothing. */
 export type AwaitingInputListener = (sessionId: string, sessionName: string | undefined, requestId: string, message: string) => void;
 
@@ -254,6 +254,8 @@ const COMMAND_RULES: Readonly<Record<string, CommandRule>> = {
   get_tools: { readOnly: true },
   extension_ui_response: { readOnly: true },
   extension_ui_input: { readOnly: true },
+  dismiss_editor_suggestion: { readOnly: true },
+  custom_ui_inputs: { readOnly: true },
   extension_ui_resize: { readOnly: true },
   extension_footer_resize: { readOnly: true },
   custom_ui_result: { readOnly: true },

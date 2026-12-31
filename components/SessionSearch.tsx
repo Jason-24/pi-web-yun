@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { formatRelativeTime } from "@/lib/i18n/format";
 import { projectNameOf } from "@/lib/session-tree";
@@ -15,9 +15,12 @@ export function sessionSearchCount(t: Translate, count: number): string {
   return t(count === 1 ? "sidebar.sessionSearchCountOne" : "sidebar.sessionSearchCount", { count });
 }
 
-export function SessionSearch({ open, query, children, selectedSessionId, onSelectSession, onSelectSideChat, sessions, archivedSessionIds, projectNames }: {
+export function SessionSearch({ open, query, onQueryChange, onClose, sortControl, children, selectedSessionId, onSelectSession, onSelectSideChat, sessions, archivedSessionIds, projectNames }: {
   open: boolean;
   query: string;
+  onQueryChange: (query: string) => void;
+  onClose?: () => void;
+  sortControl?: ReactNode;
   children: ReactNode;
   selectedSessionId: string | null;
   onSelectSession: (session: SessionInfo, entryId?: string, blockIndex?: number) => void;
@@ -31,6 +34,8 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
   projectNames?: Readonly<Record<string, string>>;
 }) {
   const { t, locale } = useI18n();
+  const input = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<{ query: string; response?: SessionSearchResponse; failed?: boolean }>({ query: "" });
   const [retryNonce, setRetryNonce] = useState(0);
   const search = query.trim();
@@ -67,24 +72,72 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
     };
   }, [open, search, retryNonce]);
 
-  return !open || !search ? children : (
-    <div className="session-search-results min-h-20 flex-1 overflow-y-auto" aria-busy={!response && !failed}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-        const results = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-session-search-result]"));
-        const index = results.indexOf(event.target as HTMLButtonElement);
-        if (index < 0) return;
-        if (event.key === "Escape" || (event.key === "ArrowUp" && index === 0)) {
-          event.preventDefault();
-          event.stopPropagation();
-          document.getElementById("session-search-input")?.focus({ preventScroll: true });
-        } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-          event.preventDefault();
-          const next = event.key === "Home" ? 0 : event.key === "End" ? results.length - 1
-            : Math.max(0, Math.min(results.length - 1, index + (event.key === "ArrowUp" ? -1 : 1)));
-          results[next]?.focus();
-        }
-      }}>
+  // Use real button focus: Enter, Space, Tab and side-chat selection keep
+  // their native/click paths. Never move focus when a response arrives.
+  function navigate(event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>, index: number) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented
+      || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      if (index < 0 && !query) { event.preventDefault(); onClose?.(); return; }
+      event.preventDefault();
+      if (index < 0) onQueryChange("");
+      else input.current?.focus();
+      return;
+    }
+    const count = response?.results.length ?? 0;
+    if (!count) return;
+    let next: number;
+    switch (event.key) {
+      case "Enter":
+        if (index >= 0) return;
+        event.preventDefault();
+        results.current?.querySelector<HTMLButtonElement>('[data-search-hit="0"]')?.click();
+        return;
+      case "ArrowDown": next = Math.min(index + 1, count - 1); break;
+      case "ArrowUp": next = index < 0 ? count - 1 : index - 1; break;
+      case "Home":
+      case "End":
+        if (index < 0) return; // Move the caret in the search field.
+        next = event.key === "Home" ? 0 : count - 1;
+        break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (next < 0) {
+      input.current?.focus();
+      return;
+    }
+    const row = results.current?.querySelector<HTMLButtonElement>(`[data-search-hit="${next}"]`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+  }
+
+  const field = open && (
+    <div className="sidebar-search">
+      <input
+        ref={input}
+        id="session-search-input"
+        type="search"
+        dir="auto"
+        autoFocus
+        value={query}
+        maxLength={200}
+        aria-label={t("sidebar.searchSessions")}
+        aria-controls={search ? "session-search-results" : undefined}
+        placeholder={t("sidebar.searchSessions")}
+        onChange={(event) => onQueryChange(event.target.value)}
+        onKeyDown={(event) => navigate(event, -1)}
+        className="sidebar-search-input"
+      />
+      {sortControl}
+    </div>
+  );
+
+  if (!open || !search) return <>{field}{children}</>;
+  return <>{field}
+    <div ref={results} id="session-search-results" className="session-search-results min-h-20 flex-1 overflow-y-auto" aria-busy={!response && !failed}>
       <div role={failed ? "alert" : "status"} className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-text-muted">
         <span>
           {failed ? t("sidebar.sessionSearchFailed") : !response ? t("sidebar.sessionSearching")
@@ -104,7 +157,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
       {response?.truncated && (
         <div role="status" className="px-3 pb-2 text-xs text-text-muted">{t("sidebar.sessionSearchPartial")}</div>
       )}
-      {response?.results.map(({ session, entryId, blockIndex, titleMatch, before, match, after }) => {
+      {response?.results.map(({ session, entryId, blockIndex, titleMatch, before, match, after }, index) => {
         const side = session.relation?.kind === "side" ? session.relation : null;
         // A side chat's own title: its first message is the parent's question.
         const sideHit = side ? sideChatHit(session, sessions, t("agentSwitcher.sideChat")) : null;
@@ -114,6 +167,8 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
             key={session.id}
             data-session-search-result=""
             type="button"
+            data-search-hit={index}
+            onKeyDown={(event) => navigate(event, index)}
             onClick={() => {
               // A side chat is never picked as the main chat (ADR 0007). One an
               // Agents row already put there is a hit like any other: a tab of
@@ -122,7 +177,7 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
               onSelectSession(session, entryId, blockIndex);
             }}
             aria-current={session.id === selectedSessionId ? "true" : undefined}
-            className={`block w-full cursor-pointer border-b border-border px-3 py-2 text-start hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-accent ${session.id === selectedSessionId ? "bg-bg-selected" : ""}`}
+            className={`block w-full cursor-pointer border-b border-border px-3 py-2 text-start hover:bg-bg-hover focus-visible:bg-bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${session.id === selectedSessionId ? "bg-bg-selected" : ""}`}
           >
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate text-xs font-medium text-text" dir="auto">
@@ -153,5 +208,5 @@ export function SessionSearch({ open, query, children, selectedSessionId, onSele
         );
       })}
     </div>
-  );
+  </>;
 }

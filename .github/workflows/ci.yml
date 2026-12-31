@@ -28,6 +28,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      # Published on npm, with dependencies of its own.
+      - run: npm ci && npm test
+        working-directory: examples/pi-buddy
 
   e2e:
     runs-on: ubuntu-latest

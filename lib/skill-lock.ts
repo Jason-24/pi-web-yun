@@ -140,11 +140,13 @@ export function annotateSkillsWithInstallInfo(
   const isWithinAny = (path: string, roots: string[]) => roots.some((root) => isWithin(path, root));
 
   return skills.map((skill) => {
-    const install = isWithinAny(skill.filePath, globalSkillsRoots)
-      ? getInstallInfo(globalEntries, skill.name, "global")
-      : isWithinAny(skill.filePath, projectSkillsRoots)
-        ? getInstallInfo(projectEntries, skill.name, "project")
-        : undefined;
+    const inGlobal = isWithinAny(skill.filePath, globalSkillsRoots);
+    const inProject = isWithinAny(skill.filePath, projectSkillsRoots);
+    const fromGlobal = () => (inGlobal ? getInstallInfo(globalEntries, skill.name, "global") : undefined);
+    const fromProject = () => (inProject ? getInstallInfo(projectEntries, skill.name, "project") : undefined);
+    const install = skill.sourceInfo?.scope === "project"
+      ? (fromProject() ?? fromGlobal())
+      : (fromGlobal() ?? fromProject());
 
     return install && existsSync(skill.filePath) ? { ...skill, install } : skill;
   });

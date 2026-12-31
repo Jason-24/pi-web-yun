@@ -68,6 +68,7 @@ export type AgentStateResponse = {
   extensionWidgets?: ExtensionWidgetItem[];
   extensionFooter?: string[] | null;
   extensionHeader?: string[] | null;
+  editorSuggestion?: string | null;
   queuedMessages?: { steering?: string[]; followUp?: string[] } | null;
 };
 
@@ -126,6 +127,7 @@ export interface AgentEndInfo {
   aborted: boolean;
   /** The final attempt or extension prompt failed; consumers must not celebrate success. */
   failed?: boolean;
+  reply?: string;
   /**
    * Subagents of this session are still at work and will report back with a run of their own:
    * the task is not done yet, so nothing to announce either (#1434).
@@ -146,6 +148,7 @@ export interface ChatInputHandle {
 }
 
 export interface UseAgentSessionOptions {
+  onMissingFolderLinked?: () => void;
   session: SessionInfo | null;
   sessionRunning?: boolean;
   newSessionCwd: string | null;
@@ -206,7 +209,7 @@ export type UnconfirmedSend = {
   runId: number;
   sid: string;
   message: string;
-  images?: AttachedImage[];
+  images?: Pick<AttachedImage, "data" | "mimeType">[];
   draftKey: string | undefined;
   /** A fresh composer's: the cwd's parked draft, which the next fresh composer there takes back. */
   parkedDraftKey: string | null;

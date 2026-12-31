@@ -23,11 +23,15 @@ coverage in `app-update.mjs` and the update route's unit tests.
 
 CI runs lint, type checking, and unit tests in one job. A separate job builds
 the application in a clean checkout and runs the same browser tests with
-`E2E_SERVER_MODE=start` against `next start`. Do not build in a checkout used
+`E2E_SERVER_MODE=start` against `next start` (through `bin/next-server.js`). Do not build in a checkout used
 for development.
 
 Coverage:
 
+- A PDF link with `#page=` opens the viewer at that page, a plain link to the
+  same file clears it, and the first jumps again (`pdf-page-fragment.mjs`, run
+  after `run.mjs` with a server of its own: it needs the full Chromium, since
+  the headless shell has no PDF viewer).
 - A 5,000-message session opens with exactly the last 50 entries, bounded
   detail/context responses, and no browser errors.
 - Desktop and mobile scrolling load two consecutive older pages. Each response
@@ -52,6 +56,8 @@ Coverage:
   keyboard focus (a project header's, a session's) and skip the file rows'; a
   mouse click leaves them hidden.
 - Unknown sessions and paths outside the fixture project are rejected.
+- In a production build, no request that carries the build's public preview mode
+  id gets past `proxy.ts` (`proxy-bypass.mjs`).
 - Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
   widths, each in its own context): every theme applies its palette, class and
   `color-scheme`, is stored, and its name fits its swatch. The desktop run also
@@ -94,12 +100,23 @@ Coverage:
   collapse/expand draft preservation, countdown display, server-side expiry,
   and that `setEditorText` replaces the composer's draft while `pasteToEditor`
   inserts at the caret.
+- A next message suggested by a local extension's editor (`editor-suggestion.mjs`,
+  1280 and 390px) shows in the empty composer, whole when it wraps; typing hides
+  it; Tab (on a phone, the button) fills it in without sending; Esc dismisses
+  it; it survives a reload. No model is called.
 - A session whose folder is gone shows the "Project folder not found" banner
-  with Fork into another folder…; the directory picker's choice forks it there
+  with Copy to another project…; the directory picker's choice copies it there
   (pi 1.5.2's Fork), the copy opens with the refused prompt still in its
   composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px). A
   chat in a removed worktree, whose models load from its repository, shows the
   banner too, before any prompt.
+- A session's row menu copies it to a project of the sidebar's list, or to a
+  folder from the directory picker (its own is refused there); the source stays
+  open, and the toast opens the copy (`copy-to-project.mjs`, 1280 and 390px).
+- A renamed project's session links its old path to the new folder from that
+  banner (Link to new location…): the session keeps its id, draft and file, and
+  the project's other session is back too (`missing-cwd-link.mjs`, 1280 and
+  390px).
 - A new session never starts in a folder the sidebar knows is gone
   (`missing-cwd-new-session.mjs`, 1280 and 390px): from a removed
   `<repo>-worktrees/` worktree's session, New starts in the repository at

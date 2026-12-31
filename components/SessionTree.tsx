@@ -610,7 +610,6 @@ const SessionRowView = memo(function SessionRowView({
   const context = row.context;
   const root = family.root;
   const title = sessionRowTitle(root);
-  const nowDate = new Date(now);
   const className = [
     "session-tree-row session-tree-session",
     status.selected ? "is-selected" : "",
@@ -673,6 +672,7 @@ const SessionRowView = memo(function SessionRowView({
   const forkTitle = root.name && root.relation?.kind === "fork" ? splitForkSuffix(root.name) : null;
   const details = root.detailsPending ? "…" : t("sidebar.messagesCount", { count: root.messageCount });
   const modified = new Date(family.latestModified);
+  const nowDate = new Date(modified.getTime() > now ? modified.getTime() : now);
   const activity = Number.isNaN(modified.getTime()) ? "" : formatRelativeTime(modified, locale, nowDate);
   const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
   const tooltip = `${title}\n${projectPart}${[details, activity, branch && `⑂ ${branch}`].filter(Boolean).join(" · ")}`;

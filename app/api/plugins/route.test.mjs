@@ -216,6 +216,54 @@ test("enabling keeps an entry's own settings such as autoload", async () => {
   assert.deepEqual(await readPackages(), [{ source: alpha, autoload: false }, { source: beta, autoload: false }]);
 });
 
+test("single toggles report a settings file the SDK could not load instead of success", async () => {
+  const alpha = await makePackage("single-corrupt");
+  const broken = `{ "packages": ["${alpha}"]`;
+  await writeFile(settingsPath, broken);
+
+  for (const action of ["disable", "enable"]) {
+    const response = await postPlugins({ action, source: alpha, scope: "global" });
+    const body = await response.json();
+
+    assert.equal(response.status, 500);
+    assert.ok(body.error.startsWith(settingsPath), body.error);
+    assert.equal(await readFile(settingsPath, "utf8"), broken);
+  }
+  await writeFile(settingsPath, JSON.stringify({ packages: [] }));
+});
+
+test("single toggles report a package the scope does not configure", async () => {
+  const alpha = await makePackage("single-present");
+  await writeFile(settingsPath, JSON.stringify({ packages: [alpha] }));
+
+  for (const action of ["disable", "enable"]) {
+    const response = await postPlugins({ action, source: "npm:removed-since-load", scope: "global" });
+    const body = await response.json();
+
+    assert.equal(response.status, 404);
+    assert.match(body.error, /No matching package found/);
+  }
+  assert.deepEqual(await readPackages(), [alpha]);
+});
+
+test("single toggles match a package entry with surrounding whitespace", async () => {
+  const alpha = await makePackage("single-padded");
+  const padded = `  ${alpha}  `;
+  await writeFile(settingsPath, JSON.stringify({ packages: [padded] }));
+
+  const disabled = await postPlugins({ action: "disable", source: padded, scope: "global" });
+  const disabledBody = await disabled.json();
+  assert.equal(disabled.status, 200, disabledBody.error);
+  assert.deepEqual(await readPackages(), [{ source: padded, ...off }]);
+  assert.equal(disabledBody.packages.find((pkg) => pkg.source === padded)?.disabled, true);
+
+  const enabled = await postPlugins({ action: "enable", source: alpha, scope: "global" });
+  const enabledBody = await enabled.json();
+  assert.equal(enabled.status, 200, enabledBody.error);
+  assert.deepEqual(await readPackages(), [padded]);
+  assert.equal(enabledBody.packages.find((pkg) => pkg.source === padded)?.disabled, false);
+});
+
 test("removes a local package stored relative to the agent dir", async () => {
   const packageDir = await makePackage("local-relative");
   const other = await makePackage("local-kept");
@@ -289,6 +337,20 @@ test("switches a global standalone extension as pi config does", async () => {
     extensions: ["-extensions/other.ts", "+extensions/rtk.ts"],
   });
   assert.equal(listedExtension(enabledBody, path).enabled, true);
+});
+
+test("switches an extension back on however its entry spells the path", async () => {
+  const path = join(agentDir, "extensions", "rtk.ts");
+  for (const entry of ["-extensions/rtk.ts", `-${join("extensions", "rtk.ts")}`]) {
+    await writeFile(settingsPath, JSON.stringify({ packages: [], extensions: [entry] }));
+
+    const response = await postPlugins({ action: "enable-extension", path, scope: "global" });
+    const body = await response.json();
+
+    assert.equal(response.status, 200, body.error);
+    assert.equal(listedExtension(body, path).enabled, true, entry);
+    assert.deepEqual(JSON.parse(await readFile(settingsPath, "utf8")).extensions, ["+extensions/rtk.ts"]);
+  }
 });
 
 test("switches a project standalone extension in the project's settings", async () => {

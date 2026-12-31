@@ -16,7 +16,7 @@ ARCH=x64 REQUIRE_LAUNCHER=1 bash packaging/windows/build-app.sh
 # ARCH=arm64 bash packaging/macos/build-app.sh
 ```
 
-产物位于 `packaging/<平台>/out/`。两种平台都可指定 `ARCH=x64` 或 `ARCH=arm64`。解压后检查页面、托盘或菜单栏、退出后端口释放情况。手动运行桌面工作流只生成 Actions 构建产物。
+产物位于 `packaging/<平台>/out/`。每个桌面版 ZIP 都有一个同名 JSON 文件，记录版本、下载地址和 SHA-256 校验值。发布时需将两者一并上传，供客户端检查更新。两种平台都可指定 `ARCH=x64` 或 `ARCH=arm64`。解压后检查页面、托盘或菜单栏、退出后端口释放情况。手动运行桌面工作流只生成 Actions 构建产物。
 
 在 Windows 上运行 `PI-YUN.exe`，检查 WebView2 独立窗口、关闭后隐藏到托盘、单击托盘图标及再次启动时恢复窗口。缺少 WebView2 运行时或初始化失败时应打开默认浏览器。设置 `PI_WEB_NO_OPEN=1` 只能验证托盘服务，测试窗口前请先取消该设置。
 

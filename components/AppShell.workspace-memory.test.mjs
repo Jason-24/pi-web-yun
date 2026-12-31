@@ -86,7 +86,7 @@ test("a linked session that is gone gets no other session in its place (#1168)",
         newSessionCwd: null,
         newSessionDraftId: "initial",
         selectedSession: null,
-        sessionCatalog: [lastOpen, otherLastOpen],
+        sessionCatalog: [lastOpen, otherLastOpen], sessionCatalogRef: { current: [lastOpen, otherLastOpen] },
         sessionKey: 0,
       });
       context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;
@@ -172,7 +172,7 @@ test("New restores the draft after session navigation and workspace auto-restore
         newSessionCwd: cwd,
         newSessionDraftId: "initial",
         selectedSession: null,
-        sessionCatalog: [],
+        sessionCatalog: [], sessionCatalogRef: { current: [] },
         sessionKey: 0,
       });
       context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;
@@ -280,7 +280,7 @@ test("New in another project adopts it up front and parks the composer's draft",
     newSessionCwd: "/p1",
     newSessionDraftId: "first",
     selectedSession: null,
-    sessionCatalog: [],
+    sessionCatalog: [], sessionCatalogRef: { current: [] },
     sessionKey: 0,
   });
   context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;
@@ -369,7 +369,7 @@ test("the composer's bar moves the fresh composer's draft and model picks instea
     newSessionCwd: "/p1",
     newSessionDraftId: "first",
     selectedSession: null,
-    sessionCatalog: [],
+    sessionCatalog: [], sessionCatalogRef: { current: [] },
     sessionKey: 0,
   });
   context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;
@@ -552,7 +552,7 @@ test("a new session puts the caret in the fresh composer on desktop only (#1313)
     newSessionCwd: "/p1",
     newSessionDraftId: "first",
     selectedSession: null,
-    sessionCatalog: [],
+    sessionCatalog: [], sessionCatalogRef: { current: [] },
     sessionKey: 0,
   });
   context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;
@@ -621,7 +621,7 @@ test("switching to an empty project pins ?cwd= in the URL and never overwrites a
     newSessionCwd: null,
     newSessionDraftId: "initial",
     selectedSession: { id: "old", cwd: "/old", projectKey: "/old" },
-    sessionCatalog: [lastOpen],
+    sessionCatalogRef: { current: [lastOpen] },
     sessionKey: 0,
   });
   context.invalidateWorkspaceRestore = () => context.workspaceRestoreTokenRef.current++;

@@ -1,3 +1,6 @@
+# Tests read source files as text: a Windows checkout with core.autocrlf on gets LF too.
+* text=auto eol=lf
+*.cmd text eol=crlf
 .githooks/* text eol=lf
 packaging/*/build-app.sh text eol=lf
 packaging/**/*.sh text eol=lf

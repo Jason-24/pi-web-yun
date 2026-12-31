@@ -48,7 +48,7 @@ test("desktop updaters look for the release archives built by this repository", 
     const launcher = read(os === "macos" ? "macos/launcher/main.swift" : "windows/launcher/Program.cs");
     assert.ok(launcher.includes(`https://github.com/${repo}/releases`));
     const workflow = read(`../.github/workflows/${os}-app.yml`);
-    assert.ok(updater.includes(`https://api.github.com/repos/${repo}/releases/latest`));
+    assert.ok(updater.includes(`https://github.com/${repo}/releases/latest/download/`));
     assert.ok(workflow.includes(`github.repository == '${repo}'`));
     const prefix = `PI-YUN-${os}-`;
     assert.ok(updater.includes(prefix));
