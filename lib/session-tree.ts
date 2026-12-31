@@ -34,7 +34,7 @@ export type RecentSection = "today" | "yesterday" | "week" | "earlier";
 export const RECENT_SECTIONS: readonly RecentSection[] = ["today", "yesterday", "week", "earlier"];
 export type SidebarRowKind =
   | "pinned-header" | "session" | "pinned-more" | "group" | "group-more" | "group-empty"
-  | "recent-header" | "spacer" | "footer-open" | "footer-archived" | "archive-group" | "section" | "recent";
+  | "recent-header" | "spacer" | "footer-open" | "footer-archived" | "archive-group" | "section";
 
 /**
  * The sidebar's two row sizes, app/globals.css's --row-height and
@@ -47,14 +47,14 @@ export const ROW_SIZES: Record<SidebarLayout, { regular: number; compact: number
 };
 
 function rowHeightsFor({ regular, compact }: { regular: number; compact: number }): Record<SidebarRowKind, number> {
-  return { section: 44, recent: regular, "pinned-header": regular, session: regular, "pinned-more": compact, group: regular, "group-more": compact, "group-empty": regular, "recent-header": regular, spacer: 8, "footer-open": regular, "footer-archived": regular, "archive-group": regular };
+  return { section: 44, "pinned-header": regular, session: regular, "pinned-more": compact, group: regular, "group-more": compact, "group-empty": regular, "recent-header": regular, spacer: 8, "footer-open": regular, "footer-archived": regular, "archive-group": regular };
 }
 
 /**
  * Per-kind row heights: one rhythm. Session rows, the section headers (a
  * project's, the pinned section's, a date's, the archive's projects), the empty
- * group's note and the footer are the regular size; the Projects and Recents
- * headings get 44px; "show more" is compact. A spacer opens the list and parts
+ * group's note and the footer are the regular size; the Projects
+ * heading gets 44px; "show more" is compact. A spacer opens the list and parts
  * the pinned section from the groups, one group from the next and the groups
  * from the footer.
  */
@@ -82,8 +82,6 @@ export type SessionRowContext = "pinned" | "group" | "recent" | "archive";
 // input counts as awaiting, not running.
 export type SidebarRow =
   | { kind: "section"; key: "section-projects"; label: "projects" }
-  | { kind: "section"; key: "section-recents"; label: "recents"; collapsed: boolean; count: number; running: number; awaiting: number; unread: number }
-  | { kind: "recent"; key: string; family: SessionFamily; project: SidebarProject; status: SidebarFamilyStatus }
   | { kind: "pinned-header"; key: "pinned-header"; count: number; collapsed: boolean; running: number; awaiting: number; unread: number }
   | { kind: "session"; key: string; family: SessionFamily; context: SessionRowContext; project: SidebarProject; status: SidebarFamilyStatus }
   | { kind: "pinned-more"; key: "pinned-more"; hidden: number; canShowLess: boolean; nextShown: number }
@@ -97,10 +95,8 @@ export type SidebarRow =
   | { kind: "archive-group"; key: string; project: SidebarProject; count: number; expanded: boolean };
 
 export interface SessionTreeInput {
-  /** Show labelled project groups and the recent section. */
+  /** Show the Projects heading and its create button instead of a footer action. */
   sections?: boolean;
-  /** Explicit browser choice. Otherwise fold shortcuts for a single visible project. */
-  recentsCollapsed?: boolean;
   /** The full catalog (allSessions), subagents included. */
   sessions: readonly SessionInfo[];
   uiState: SessionUiState;
@@ -501,7 +497,6 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
 
   let archivedCount = 0;
   const pinnedFamilies: SessionFamily[] = [];
-  const recentFamilies: SessionFamily[] = [];
   // Live families outside the pinned section, newest first: the recent list's.
   const otherFamilies: SessionFamily[] = [];
   // Insertion order follows family activity (newest first).
@@ -517,7 +512,6 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
     }
     const key = familyProjectKey(family);
     if (isProjectRemoved(uiState, key)) continue;
-    if (!family.root.transient) recentFamilies.push(family);
     resolver.noteFamily(family);
     const activity = timeOf(family.latestModified);
     projectActivity.set(key, Math.max(projectActivity.get(key) ?? -Infinity, activity));
@@ -639,16 +633,6 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeModel {
   if (orderedProjects.length > 0) rows.push({ kind: "spacer", key: "footer-spacer" });
   // Sectioned navigation opens projects from its header's plus button.
   if (!input.sections) rows.push({ kind: "footer-open", key: "footer-open" });
-  if (input.sections) {
-    const recent = recentFamilies.slice(0, 10);
-    const { running, awaiting, unread } = activityCounts(recent, input);
-    // A project with only pinned sessions may have no group of its own.
-    const collapsed = input.recentsCollapsed ?? (orderedProjects.length === 1
-      && projectActivity.size === 1 && projectActivity.has(orderedProjects[0].key));
-    rows.push({ kind: "section", key: "section-recents", label: "recents", collapsed, count: recent.length, running, awaiting, unread });
-    if (!collapsed) for (const family of recent) rows.push({ kind: "recent", key: `recent:${family.root.id}`, family,
-      project: resolver.get(familyProjectKey(family)), status: familyStatus(family, input) });
-  }
   if (archivedCount > 0) rows.push({ kind: "footer-archived", key: "footer-archived", count: archivedCount });
 
   return { rows, projects: orderedProjects, archivedCount, unorderedKeysByBand, projectKeysToRecord };

@@ -267,6 +267,46 @@ test("a fresh composer shows the reasoning level a model will start on, not one 
   assert.equal(state.result().thinkingLevelOverrideRef.current, "minimal");
 });
 
+test("the default switch saves and clears future preferences independently of the current pick", async (t) => {
+  let saved = null;
+  let refuse = false;
+  const state = await setup(t, async (url, init) => {
+    if (url === "/api/models/default") {
+      if (refuse) return Response.json({ error: "Project override" }, { status: 409 });
+      saved = JSON.parse(init.body).thinkingLevel;
+      return Response.json({ ok: true });
+    }
+    return Response.json({
+      models: { "local:test": "Test" },
+      modelList: [{ provider: "local", id: "test", name: "Test" }],
+      defaultModel: { provider: "local", modelId: "test" },
+      defaultThinkingLevel: saved, savedDefaultThinkingLevel: saved,
+      thinkingLevels: { "local:test": ["off", "low", "high", "max"] },
+    });
+  });
+  assert.equal(state.result().displayThinkingLevel, "high", "pi clamps its built-in medium to high");
+  await state.result().handleThinkingLevelChange("off");
+  await state.step();
+  await state.result().handleSetDefaultThinkingLevel("off");
+  await state.step();
+  assert.equal(state.result().savedDefaultThinkingLevel, "off");
+  await state.result().handleThinkingLevelChange("auto");
+  await state.step();
+  assert.equal(state.result().displayThinkingLevel, "off");
+  refuse = true;
+  await state.result().handleSetDefaultThinkingLevel(null);
+  await state.step();
+  assert.equal(state.result().savedDefaultThinkingLevel, "off");
+  refuse = false;
+  await state.result().handleSetDefaultThinkingLevel(null);
+  await state.step();
+  assert.equal(state.result().savedDefaultThinkingLevel, null);
+  assert.equal(state.result().displayThinkingLevel, "off", "the current draft keeps its choice");
+  await state.result().handleThinkingLevelChange("auto");
+  await state.step();
+  assert.equal(state.result().displayThinkingLevel, "high");
+});
+
 test("a session started behind a fresh composer keeps the picked level across a model switch (#1986)", async (t) => {
   const levels = {
     "local:plain": ["off", "minimal", "low", "medium", "high"],

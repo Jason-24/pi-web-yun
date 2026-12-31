@@ -1,5 +1,6 @@
 "use client";
 
+import { UiIcon } from "./UiIcon";
 import { useRef, useState } from "react";
 import { getFileIcon } from "./FileIcons";
 import { useHorizontalStrip } from "@/hooks/useHorizontalStrip";
@@ -159,17 +160,11 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onCloseTabs
           >
             <span className="file-tab-icon">
               {tab.kind === "files" || tab.kind === "changes" || tab.kind === "launcher" ? <PanelToolIcon tool={tab.kind} size={17} /> : tab.kind === "terminal" ? (
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
-                </svg>
+                <UiIcon name="terminal" size={16} />
               ) : tab.kind === "agent" || tab.kind === "subagents" ? (
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" />
-                </svg>
+                <UiIcon name="agent" size={16} />
               ) : tab.kind === "side" ? (
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 12a8 8 0 0 1-8 8H5.5a2 2 0 0 1-1.4-3.4A8 8 0 1 1 21 12z" />
-                </svg>
+                <UiIcon name="side" size={16} />
               ) : tab.kind === "extension" ? (
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3h7z" />
@@ -193,10 +188,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onCloseTabs
                title={t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")}
                aria-label={`${t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")} ${tab.label}`}
             >
-              <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                <line x1="2" y1="2" x2="8" y2="8" />
-                <line x1="8" y1="2" x2="2" y2="8" />
-              </svg>
+              <UiIcon name="close" size={14} />
             </button>
           </div>
         );
@@ -204,7 +196,7 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onCloseTabs
     </div>
     {(onOpenTools || onOpenFiles) && <button type="button" className="file-tab-add" onClick={onOpenTools ?? onOpenFiles}
       title={t(onOpenTools ? "panel.newTab" : "files.chooseFile")} aria-label={t(onOpenTools ? "panel.newTab" : "files.chooseFile")}>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg>
+      <UiIcon name="plus" size={19} />
     </button>}
     {menu && menuTab && <SidebarMenu open anchor={menu.anchor} sheet={false} width={224}
       ariaLabel={menuTab.label} cancelLabel={t("chat.close")} returnFocusTo={menu.opener}

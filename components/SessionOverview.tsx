@@ -1,5 +1,6 @@
 "use client";
 
+import { UiIcon } from "./UiIcon";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
@@ -124,9 +125,7 @@ export function SessionOverview({ cwd, sessionId, leafId, mobile, covered, refre
     <button ref={trigger} type="button" className={styles.trigger} disabled={!cwd || covered} tabIndex={covered ? -1 : undefined}
       aria-label={t("overview.title")} title={t("overview.title")} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => { restoreFocus.current = true; setOpen(true); }}>
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-        <circle cx="5" cy="6" r="2" /><circle cx="5" cy="18" r="2" /><path d="M11 6h10M11 18h10M3 12h18" />
-      </svg>
+      <UiIcon name="overview" size={18} />
     </button>
     {open && createPortal(<dialog ref={dialog} id={id} className={styles.panel} data-sheet={mobile || undefined} aria-label={t("overview.title")} aria-modal="true"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
@@ -139,7 +138,7 @@ export function SessionOverview({ cwd, sessionId, leafId, mobile, covered, refre
             {cwd && <div className={styles.project}><FolderIcon size={14} /><span title={cwd} dir="auto">{getFileName(cwd) || cwd}</span></div>}
           </div>
           <button type="button" className={styles.icon} onClick={refresh} aria-busy={git.loading || sources.loading} aria-label={t("overview.refresh")} title={t("overview.refresh")}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" /></svg>
+            <UiIcon name="refresh" size={16} />
           </button>
           <button ref={closeButton} type="button" className={styles.icon} onClick={() => close()} aria-label={t("overview.close")} title={t("overview.close")}><CloseIcon size={18} /></button>
         </header>
@@ -163,15 +162,11 @@ export function SessionOverview({ cwd, sessionId, leafId, mobile, covered, refre
 type Activity = "changes" | "terminals" | "sources";
 
 function TerminalIcon({ size }: { size: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="3" y="4" width="18" height="16" rx="3" /><path d="m7 9 3 3-3 3m6 0h4" />
-  </svg>;
+  return <UiIcon name="terminal" size={size} />;
 }
 
 function SourcesIcon({ size }: { size: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="m20 12-8 8a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.9-2.8l8.2-8.2" />
-  </svg>;
+  return <UiIcon name="attachment" size={size} />;
 }
 
 /** Selection and the expanded lists live only for this opening of the dialog. */

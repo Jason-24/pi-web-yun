@@ -84,13 +84,8 @@
 .mobile-session-stats {
   container-type: inline-size;
 }
-@container (max-width: 158px) {
-  .mobile-session-stat-io {
-    display: none !important;
-  }
-}
-@container (max-width: 88px) {
-  .mobile-session-stat-cost {
-    display: none !important;
+@container (max-width: 62px) {
+  .mobile-session-stat-cost:not(:only-child) {
+    display: none;
   }
 }

@@ -1,12 +1,13 @@
 import { join } from "path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { SettingsManager } from "@earendil-works/pi-coding-agent";
+import { getGlobalSettingsPath, updateGlobalSettings } from "./global-settings-file";
 import { displaySettingsPath } from "./enabled-models-runtime";
 
 /** What the model and reasoning selectors' "save as default" action writes. */
 export interface DefaultPreferencesEdit {
   model?: { provider: string; modelId: string };
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: ThinkingLevel | null;
 }
 
 /**
@@ -27,7 +28,7 @@ export function shadowingProjectKeys(
     if (project.defaultProvider !== undefined) keys.push("defaultProvider");
     if (project.defaultModel !== undefined) keys.push("defaultModel");
   }
-  if (edit.thinkingLevel && project.defaultThinkingLevel !== undefined) keys.push("defaultThinkingLevel");
+  if (edit.thinkingLevel !== undefined && project.defaultThinkingLevel !== undefined) keys.push("defaultThinkingLevel");
   return keys;
 }
 
@@ -46,10 +47,19 @@ export function projectSettingsPath(cwd: string): string {
 export async function writeDefaultPreferences(
   settingsManager: SettingsManager,
   edit: DefaultPreferencesEdit,
+  agentDir?: string,
 ): Promise<void> {
   const loadErrors = settingsManager.drainErrors();
   const globalLoadError = loadErrors.find((entry) => entry.scope === "global");
   if (globalLoadError) throw globalLoadError.error;
+  if (edit.thinkingLevel === null) {
+    // The SDK setter only accepts concrete levels. Use its file lock and
+    // remove just this preference, retaining model-specific overrides.
+    await updateGlobalSettings(getGlobalSettingsPath(agentDir), settings => {
+      delete settings.defaultThinkingLevel;
+    });
+    return;
+  }
   if (edit.model) settingsManager.setDefaultModelAndProvider(edit.model.provider, edit.model.modelId);
   if (edit.thinkingLevel) settingsManager.setDefaultThinkingLevel(edit.thinkingLevel);
   await settingsManager.flush();

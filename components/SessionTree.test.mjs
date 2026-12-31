@@ -122,7 +122,7 @@ test("the pinned header toggles the section and shows activity dots only while c
   assert.match(collapsed, /^<div class="session-tree-row session-tree-pinned-header" style="top:0;height:28px" data-row-key="pinned-header">/);
   assert.match(collapsed, /<button type="button" class="session-tree-pinned-toggle" aria-expanded="false">/);
   // Its chevron leads, in the chevron column, decoration only; no pin icon.
-  assert.match(collapsed, /aria-expanded="false"><svg width="12" height="12"[^>]*stroke-width="3"[^>]*class="session-tree-chevron" aria-hidden="true">[\s\S]*?<\/svg><span class="session-tree-pinned-label">Pinned<\/span><span class="session-tree-pinned-count">· 3<\/span><span class="session-tree-pinned-dot is-running"/);
+  assert.match(collapsed, /aria-expanded="false"><svg width="12" height="12"[^>]*stroke-width="2.5"[^>]*class="session-tree-chevron" aria-hidden="true">[\s\S]*?<\/svg><span class="session-tree-pinned-label">Pinned<\/span><span class="session-tree-pinned-count">· 3<\/span><span class="session-tree-pinned-dot is-running"/);
   assert.doesNotMatch(collapsed, /session-tree-group-icon/);
   assert.match(collapsed, /class="session-tree-pinned-dot is-running" role="img" title="Agent running…" aria-label="Agent running… \(1\)"/);
   assert.match(collapsed, /class="session-tree-pinned-dot is-unread" role="img" title="New session activity" aria-label="New session activity \(2\)"/);
@@ -165,7 +165,7 @@ test("a collapsed group shows its running and unread counts and labelled actions
   assert.match(html, /<button type="button" class="session-tree-group-toggle" aria-expanded="false" title="\/work\/app">/);
   // The folder leads, hidden from the accessible name; the whole header
   // still toggles with its expansion arrow at the end.
-  assert.match(html, /title="\/work\/app"><svg width="14" height="14"[^>]*class="session-tree-group-icon" aria-hidden="true">[\s\S]*?<\/svg><span class="session-tree-group-name">app<\/span>/, "only the decorative folder precedes the name");
+  assert.match(html, /title="\/work\/app"><svg width="16" height="16"[^>]*class="session-tree-group-icon" aria-hidden="true">[\s\S]*?<\/svg><span class="session-tree-group-name">app<\/span>/, "only the decorative folder precedes the name");
   assert.match(html, /<span class="session-tree-group-name">app<\/span><span class="session-tree-summary">/);
   // Project decoration must not change the toggle's accessible name.
   assert.match(html, /class="session-tree-group-icon" aria-hidden="true"/);
@@ -651,10 +651,10 @@ test("project names and sessions share a content column, with section labels bef
   // One rhythm: session rows, every header (a project's, the pinned
   // section's, a date's, the archive's projects), the empty note and the
   // footer are the regular size, 28px (44px on touch); "show more" is compact.
-  assert.deepEqual(SIDEBAR_ROW_HEIGHTS.desktop, { section: 44, recent: 28, "pinned-header": 28, session: 28, "pinned-more": 24, group: 28, "group-more": 24, "group-empty": 28, "recent-header": 28, spacer: 8, "footer-open": 28, "footer-archived": 28, "archive-group": 28 });
+  assert.deepEqual(SIDEBAR_ROW_HEIGHTS.desktop, { section: 44, "pinned-header": 28, session: 28, "pinned-more": 24, group: 28, "group-more": 24, "group-empty": 28, "recent-header": 28, spacer: 8, "footer-open": 28, "footer-archived": 28, "archive-group": 28 });
   assert.equal(SIDEBAR_ROW_HEIGHTS.mobile.section, 44);
   for (const [layout, height] of [["desktop", 28], ["mobile", 44]]) {
-    for (const kind of ["session", "recent", "recent-header", "group", "pinned-header", "group-empty", "footer-open", "footer-archived", "archive-group"]) {
+    for (const kind of ["session", "recent-header", "group", "pinned-header", "group-empty", "footer-open", "footer-archived", "archive-group"]) {
       assert.equal(SIDEBAR_ROW_HEIGHTS[layout][kind], height, `${layout} ${kind}`);
     }
   }

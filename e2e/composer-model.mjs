@@ -19,10 +19,11 @@ const models = [
   { provider: "fixture", id: "mapped", name: "自定义推理模型" },
   { provider: "fixture", id: "plain", name: "无推理模型" },
   { provider: "fixture", id: "single", name: "单档推理模型" },
-  { provider: "fixture", id: "three", name: "三档推理模型" },
+  { provider: "fixture", id: "three", name: "Jfclaw-1.0" },
+  { provider: "fixture", id: "full", name: "完整推理模型" },
   ...Array.from({ length: 6 }, (_, i) => ({ provider: "fixture", id: `extra-${i}`, name: `Extra ${i}` })),
 ];
-const capabilities = { "fixture:base": ["off", "low", "medium", "high"], "fixture:mapped": ["off", "low", "high", "max"], "fixture:plain": ["off"], "fixture:single": ["off", "high"], "fixture:three": ["off", "low", "high", "max"] };
+const capabilities = { "fixture:full": ["off", "minimal", "low", "medium", "high", "xhigh", "max"], "fixture:base": ["off", "low", "medium", "high"], "fixture:mapped": ["off", "low", "high", "max"], "fixture:plain": ["off"], "fixture:single": ["off", "high"], "fixture:three": ["off", "low", "high", "max"] };
 let model = models[0];
 let level = "low";
 let defaultLevel = "medium";
@@ -37,7 +38,12 @@ await context.route("**/api/**", async route => {
   if (path === "/api/models") return reply({ models: Object.fromEntries(models.map(item => [`${item.provider}/${item.id}`, item.name])), modelList: models,
     defaultModel: { provider: "fixture", modelId: "base" }, defaultThinkingLevel: defaultLevel, savedDefaultThinkingLevel: defaultLevel,
     thinkingLevels: capabilities, thinkingLevelMaps: { "fixture:mapped": { low: "quick", high: "turbo", max: null } }, thinkingLevelPins: {} });
-  if (path === "/api/models/default") { const edit = request.postDataJSON(); writes.push(edit); if (edit.thinkingLevel) defaultLevel = edit.thinkingLevel; return reply({ success: true }); }
+  if (path === "/api/models/default") {
+    const edit = request.postDataJSON();
+    writes.push(edit);
+    if ("thinkingLevel" in edit) defaultLevel = edit.thinkingLevel;
+    return reply({ ok: true, defaultThinkingLevel: defaultLevel });
+  }
   if (path === "/api/sessions") return reply({ sessions: [session], sessionListVersion: 1, runningSessionIds: streaming ? [session.id] : [], awaitingInputSessionIds: [] });
   if (path === "/api/sessions/ui-state") return reply({ state: { version: 1, revision: 1, sessions: {}, projects: {}, projectOrder: [cwd] } });
   if (path === "/api/agent/running") return reply({ runningSessionIds: streaming ? [session.id] : [], awaitingInputSessionIds: [], sessionUiStateRevision: 1, sessionListVersion: 1 });
@@ -65,7 +71,19 @@ await context.route("**/api/**", async route => {
 
 const trigger = page.locator(".composer-model-trigger");
 const card = page.getByRole("dialog", { name: "模型与推理强度", exact: true });
-const slider = card.getByRole("slider", { name: "推理强度", exact: true });
+const choices = card.locator(".model-reasoning-choice");
+const choice = level => card.locator(`.model-reasoning-choice[data-level="${level}"]`);
+const preset = card.getByRole("switch", { name: "设为新会话默认值" });
+const expectLevel = async expected => {
+  await card.locator(`.model-reasoning-choice[data-level="${expected}"][aria-pressed="true"]`).waitFor();
+  assert.equal(level, expected, "the session matches the highlighted level");
+};
+const barsInMotion = () => choices.evaluateAll(buttons => buttons.map(button =>
+  [...button.querySelectorAll(".model-reasoning-wave i")].filter(bar => bar.getAnimations().some(effect => effect.playState === "running")).length));
+// Let the tiles settle without stopping the infinite animation on their bars.
+const settleTiles = () => choices.evaluateAll(buttons => Promise.all(
+  buttons.flatMap(button => button.getAnimations().map(animation => animation.finished.catch(() => {}))),
+));
 const modelPicker = card.getByRole("button", { name: "选择模型", exact: true });
 const chooseModel = async name => {
   await modelPicker.click();
@@ -85,66 +103,75 @@ try {
   await page.locator(".chat-composer-card").screenshot({ path: resolve(artifacts, "composer-footer.png") });
   await trigger.click();
   await card.waitFor();
-  assert.equal(await slider.getAttribute("max"), "2");
-  assert.deepEqual(await card.locator(".model-reasoning-scale span").allTextContents(), ["低", "中", "高"], "every configured stop has a visible label");
-  const track = await slider.boundingBox();
-  const requestsBeforeDrag = commands.filter(command => command.type === "set_thinking_level").length;
-  await page.mouse.move(track.x + 16, track.y + track.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(track.x + 16 + (track.width - 32) * .35, track.y + track.height / 2, { steps: 8 });
-  const previewValue = await slider.inputValue();
-  assert.ok(Number(previewValue) > .5 && Number(previewValue) < .9, "dragging follows a continuous position between stops");
-  assert.equal(commands.filter(command => command.type === "set_thinking_level").length, requestsBeforeDrag, "pointer motion only previews; it does not send model commands");
-  await page.mouse.up();
-  await page.waitForFunction(() => document.querySelector('.composer-model-trigger')?.textContent.includes("·中"));
-  assert.equal(level, "medium", "release commits the nearest supported stop");
-  assert.equal(await slider.inputValue(), "1", "release snaps to a discrete position");
-  assert.equal(commands.filter(command => command.type === "set_thinking_level").length, requestsBeforeDrag + 1);
-  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(track.x + track.width - 16, track.y + track.height / 2, { steps: 4 });
-  await slider.dispatchEvent("pointercancel");
-  await page.mouse.up();
-  assert.equal(await slider.inputValue(), "1", "cancelled drags restore the committed level");
-  assert.equal(commands.filter(command => command.type === "set_thinking_level").length, requestsBeforeDrag + 1, "cancellation sends no command");
-  await slider.press("ArrowRight");
-  await page.waitForFunction(() => document.querySelector('.composer-model-trigger')?.textContent.includes("·高"));
-  assert.equal(await slider.inputValue(), "2", "keyboard arrows keep selecting whole stops");
-  await card.getByRole("button", { name: "关闭", exact: true }).click();
-  await slider.press("Home");
-  await page.waitForFunction(() => document.querySelector('.composer-model-trigger')?.textContent.includes("·低"));
-  assert.equal(level, "low", "the first slider stop activates reasoning from Off");
-  await slider.press("End");
-  await page.waitForFunction(() => document.querySelector('.composer-model-trigger')?.textContent.includes("·高"));
-  assert.equal(level, "high");
+  assert.equal(await card.getByRole("slider").count(), 0);
+  assert.equal(await card.getByRole("button", { name: "自动", exact: true }).count(), 0);
+  assert.deepEqual(await choices.allTextContents(), ["关闭", "低", "中", "高"]);
+  await expectLevel("low");
+  assert.deepEqual(await barsInMotion(), [0, 11, 0, 0]);
+  const requestsBefore = commands.filter(c => c.type === "set_thinking_level").length;
+  await choice("high").hover();
+  assert.equal(commands.filter(c => c.type === "set_thinking_level").length, requestsBefore);
+  await choice("low").press("ArrowRight");
+  await expectLevel("medium");
+  assert.equal(commands.filter(c => c.type === "set_thinking_level").length, requestsBefore + 1);
+  assert.equal(await preset.isChecked(), true);
+  await choice("medium").press("Home");
+  await expectLevel("off");
+  assert.deepEqual(await barsInMotion(), [0, 0, 0, 0]);
+  await choice("off").press("End");
+  await expectLevel("high");
   await card.getByRole("button", { name: "恢复默认推理强度", exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('.composer-model-trigger')?.textContent.includes("·中"));
-  assert.equal(level, "medium", "reset updates the actual live session");
-  await slider.press("End");
-  await card.getByRole("button", { name: "使用并设为新会话默认推理级别", exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('.model-reasoning-saveDefault')?.textContent.includes("新会话默认推理级别"));
+  await expectLevel("medium");
+  assert.equal(writes.length, 0);
+  await choice("high").click();
+  await expectLevel("high");
+  await preset.click();
+  await card.locator('[role="switch"][aria-checked="true"]').waitFor();
   assert.equal(writes.at(-1).thinkingLevel, "high");
   await page.screenshot({ path: resolve(artifacts, "desktop.png") });
   await card.screenshot({ path: resolve(artifacts, "card.png") });
+  await preset.click();
+  await card.locator('[role="switch"][aria-checked="false"]').waitFor();
+  assert.equal(writes.at(-1).thinkingLevel, null);
+  await expectLevel("high");
   await chooseModel("自定义推理模型");
-  assert.equal(await slider.getAttribute("max"), "1", "null mapping and unsupported levels stay out");
-  assert.deepEqual(await card.locator(".model-reasoning-scale span").allTextContents(), ["quick", "turbo"]);
-  await slider.press("Home");
-  await page.waitForFunction(() => document.querySelector('.model-reasoning-heading')?.textContent.includes("quick"));
-  await slider.press("End");
-  await page.waitForFunction(() => document.querySelector('.model-reasoning-heading')?.textContent.includes("turbo"));
-  assert.equal(level, "high", "mapped labels retain canonical protocol values");
-  await chooseModel("三档推理模型");
-  assert.equal(await slider.getAttribute("max"), "2");
-  assert.deepEqual(await card.locator(".model-reasoning-scale span").allTextContents(), ["低", "高", "最高"]);
-  await slider.press("End");
-  assert.equal(level, "max", "an explicitly supported max remains selectable");
-  await card.screenshot({ path: resolve(artifacts, "three-levels.png"), animations: "disabled" });
+  assert.deepEqual(await choices.allTextContents(), ["关闭", "quick", "turbo"]);
+  await choice("low").click();
+  await expectLevel("low");
+  assert.match(await trigger.textContent(), /quick/);
+  await choice("high").click();
+  await expectLevel("high");
+  assert.match(await trigger.textContent(), /turbo/);
+  await chooseModel("Jfclaw-1.0");
+  assert.deepEqual(await choices.allTextContents(), ["关闭", "低", "高", "最高"]);
+  await choice("low").click();
+  await expectLevel("low");
+  await page.mouse.move(0, 0);
+  await settleTiles();
+  await card.screenshot({ path: resolve(artifacts, "four-levels.png") });
+  const heights = await choice("low").locator("i").evaluateAll(bars => bars.map(bar => bar.getBoundingClientRect().height));
+  await page.waitForFunction(previous => [...document.querySelectorAll('[data-level="low"] .model-reasoning-wave i')]
+    .some((bar, i) => Math.abs(bar.getBoundingClientRect().height - previous[i]) > 0.5), heights);
+  await choice("max").click();
+  await expectLevel("max");
+  assert.deepEqual(await barsInMotion(), [0, 0, 0, 11]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForFunction(() => [...document.querySelectorAll(".model-reasoning-wave i")].every(bar => !bar.getAnimations().length));
+  assert.deepEqual(await barsInMotion(), [0, 0, 0, 0]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await chooseModel("完整推理模型");
+  assert.deepEqual(await choices.allTextContents(), ["关闭", "低", "高", "最高"]);
+  await card.getByRole("button", { name: "更多档位" }).click();
+  assert.deepEqual(await choices.allTextContents(), ["关闭", "最低", "低", "中", "高", "超高", "最高"]);
+  await choice("minimal").click();
+  await expectLevel("minimal");
+  await card.getByRole("button", { name: "收起" }).click();
+  assert.equal(await choices.count(), 4);
+  await expectLevel("minimal");
   await chooseModel("单档推理模型");
-  assert.equal(await slider.count(), 0);
-  await card.locator(".model-reasoning-single button").waitFor();
+  assert.deepEqual(await choices.allTextContents(), ["关闭", "高"]);
   await chooseModel("无推理模型");
-  assert.equal(await slider.count(), 0);
+  assert.equal(await choices.count(), 0);
   await card.getByText("此模型不支持调节推理强度。", { exact: true }).waitFor();
   await chooseModel("DeepSeek V4.1 Flash");
   await modelPicker.click();
@@ -162,20 +189,31 @@ try {
   assert.equal(await modelPicker.isEnabled(), true, "models remain editable mid-run");
   await chooseModel("DeepSeek V4.1 Flash");
   assert.equal(commands.at(-1).type, "set_model");
-  assert.equal(await slider.isEnabled(), true, "reasoning remains editable mid-run");
-  await slider.press("End");
+  assert.equal(await choice("high").isEnabled(), true, "reasoning remains editable mid-run");
+  await choice("low").click();
+  await expectLevel("low");
   assert.equal(commands.at(-1).type, "set_thinking_level");
   await page.keyboard.press("Escape");
   assert.equal(commands.some(command => command.type === "abort"), false);
 
   streaming = false;
+  await page.evaluate(() => localStorage.setItem("pi-theme", "dark"));
+  model = models.find(item => item.id === "three");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: "domcontentloaded" });
   await trigger.click();
   const bounds = await card.boundingBox();
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0 && bounds.y + bounds.height <= 844);
-  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await choice("max").click();
+  await expectLevel("max");
+  await page.mouse.move(0, 0);
+  await settleTiles();
   await page.screenshot({ path: resolve(artifacts, "mobile-dark.png") });
+  await card.screenshot({ path: resolve(artifacts, "four-levels-dark.png") });
+  await page.setViewportSize({ width: 320, height: 660 });
+  await page.waitForFunction(() => document.querySelector(".composer-model-card")?.getBoundingClientRect().right <= 312);
+  assert.equal(await choices.evaluateAll(items => items.every(el => el.offsetWidth >= 44 && el.scrollWidth <= el.clientWidth)), true);
+  await page.setViewportSize({ width: 390, height: 844 });
   await modelPicker.click();
   const filter = page.getByRole("textbox", { name: "筛选模型…", exact: true });
   await filter.fill("DeepSeek");
@@ -203,7 +241,7 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.equal(commands.some(command => command.type === "prompt" || command.type === "abort"), false);
   assert.deepEqual(errors, []);
-  console.log("PASS: combined control, discrete/sparse/mapped/single/off reasoning, live reset and default save, model changes, draft and Escape focus, mid-run reasoning, mobile/dark/keyboard; no prompts/aborts or browser errors.");
+  console.log("PASS: animated four-level picker, reduced motion, sparse/mapped/extra levels, live reset and default save/clear, model changes, draft and Escape focus, mid-run reasoning, mobile/dark/keyboard; no prompts/aborts or browser errors.");
 } catch (error) {
   await page.screenshot({ path: resolve(artifacts, "failure.png") }).catch(() => {});
   console.error({ model, level, commands: commands.slice(-5), errors });

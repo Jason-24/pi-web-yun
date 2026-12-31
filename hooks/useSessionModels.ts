@@ -143,10 +143,9 @@ export function useSessionModels(options: SessionModelsOptions) {
   const displayModel = isNew
     ? (newSessionModel ?? newSessionDefaultModel)
     : currentModel ?? (context?.messageCount === 0 ? newSessionDefaultModel : null);
+  // An empty transcript reports "off" before it has an actual level.
   const contextThinkingLevel = asConcreteThinkingLevel(
-    context?.thinkingLevel && context.thinkingLevel !== "off"
-      ? context.thinkingLevel
-      : null,
+    context?.thinkingLevel === "off" && !context.messageCount ? null : context?.thinkingLevel,
   );
   const currentThinkingLevel = currentThinkingOverride ?? liveThinkingLevel ?? contextThinkingLevel;
   // A level the session has yet to start with shows as pi will run it on the shown
@@ -157,8 +156,9 @@ export function useSessionModels(options: SessionModelsOptions) {
     : undefined;
   const startingThinkingLevel = (level: ConcreteThinkingLevel | null) =>
     level && displayModelLevels ? clampThinkingLevel(level, displayModelLevels) : level;
+  // Without a configured preference pi starts at medium, clamped to the model.
   const displayThinkingLevel = isNew
-    ? startingThinkingLevel(newSessionThinkingLevel ?? newSessionDefaultThinkingLevel)
+    ? startingThinkingLevel(newSessionThinkingLevel ?? newSessionDefaultThinkingLevel ?? (displayModel ? "medium" : null))
     : currentThinkingLevel ?? (context?.messageCount === 0 ? startingThinkingLevel(newSessionDefaultThinkingLevel) : null);
 
   const syncLiveModel = useCallback((state?: LiveModelState, picks?: number) => {
@@ -360,11 +360,8 @@ export function useSessionModels(options: SessionModelsOptions) {
       // Like pi, apply it to the model a new session starts with.
       const startModel = kept ? picked : displayDefaultModel && { provider: displayDefaultModel.provider, modelId: displayDefaultModel.id };
       const pinned = startModel && d.thinkingLevelPins?.[`${startModel.provider}/${startModel.modelId}`];
-      if (thinkingLevelOverrideRef.current === null) {
-        setDefaultThinkingLevel(
-          asConcreteThinkingLevel(pinned) ?? defaultThinkingLevelRef.current,
-        );
-      }
+      // Keep Reset current even when a one-off selection hides the default.
+      setDefaultThinkingLevel(asConcreteThinkingLevel(pinned) ?? defaultThinkingLevelRef.current);
     }
   }, [isNew, newSessionCwd, session?.cwd, sessionIdRef, setDefaultThinkingLevel]);
 
@@ -402,7 +399,7 @@ export function useSessionModels(options: SessionModelsOptions) {
   // selectors' star is the explicit Ctrl+S equivalent: it saves the global
   // default new sessions start with and also selects it for this chat.
   const saveDefaultPreferences = useCallback(async (
-    edit: { provider: string; modelId: string } | { thinkingLevel: ConcreteThinkingLevel },
+    edit: { provider: string; modelId: string } | { thinkingLevel: ConcreteThinkingLevel | null },
   ) => {
     const cwd = newSessionCwd ?? session?.cwd;
     const res = await fetch("/api/models/default", {
@@ -450,7 +447,7 @@ export function useSessionModels(options: SessionModelsOptions) {
       // automatic level the composer now shows, as a start without a pick would (#1986).
       const sid = sessionIdRef.current ?? await ensuringNewSessionRef.current;
       const pinned = displayModel && thinkingLevelPinsRef.current[`${displayModel.provider}/${displayModel.modelId}`];
-      const automatic = isNew ? newSessionDefaultThinkingLevelRef.current
+      const automatic = isNew ? newSessionDefaultThinkingLevelRef.current ?? "medium"
         : asConcreteThinkingLevel(pinned) ?? defaultThinkingLevelRef.current ?? "medium";
       if (!sid || !automatic || !sessionHookMountedRef.current || sessionIdRef.current !== sid
         || thinkingLevelOverrideRef.current !== null) return;
@@ -486,18 +483,25 @@ export function useSessionModels(options: SessionModelsOptions) {
     }
   }, [isNew, displayModel, ensuringNewSessionRef, sessionHookMountedRef, sessionIdRef]);
 
-  const handleSetDefaultThinkingLevel = useCallback(async (level: ConcreteThinkingLevel) => {
+  const handleSetDefaultThinkingLevel = useCallback(async (level: ConcreteThinkingLevel | null) => {
     try {
       await saveDefaultPreferences({ thinkingLevel: level });
     } catch (e) {
       addNotice({ type: "error", message: `Failed to save default reasoning level: ${e instanceof Error ? e.message : String(e)}` });
       return;
     }
-    addNotice({ type: "success", message: `Default reasoning level: ${level}` });
     setSavedDefaultThinkingLevel(level);
-    if (displayThinkingLevel !== level) await handleThinkingLevelChange(level);
+    if (level) {
+      addNotice({ type: "success", message: `Default reasoning level: ${level}` });
+      if (displayThinkingLevel !== level) await handleThinkingLevelChange(level);
+    } else if (isNew && displayThinkingLevel && !thinkingLevelOverrideRef.current) {
+      // A fresh composer can still be following the preference being cleared.
+      // Keep the visible choice for this draft when the defaults reload.
+      thinkingLevelOverrideRef.current = displayThinkingLevel;
+      setNewSessionThinkingLevel(displayThinkingLevel);
+    }
     reloadModelsQuietly();
-  }, [addNotice, displayThinkingLevel, handleThinkingLevelChange, reloadModelsQuietly, saveDefaultPreferences]);
+  }, [addNotice, displayThinkingLevel, handleThinkingLevelChange, isNew, reloadModelsQuietly, saveDefaultPreferences]);
 
   // Load the model list with bounded retries; loadModels exposes each failure.
   useEffect(() => {

@@ -21,7 +21,7 @@ const {
   hasCustomMenuBody,
   SIDEBAR_MENU_FILTER_MIN_CHOICES,
 } = await jiti.import("./SidebarMenu.tsx");
-const { SpinnerIcon, MoreIcon, PinIcon, TrashIcon } = await jiti.import("./SidebarIcons.tsx");
+const { CheckIcon, SpinnerIcon, MoreIcon, PinIcon, TrashIcon } = await jiti.import("./SidebarIcons.tsx");
 const css = await readFile(new URL("../app/sidebar-menu.css", import.meta.url), "utf8");
 
 const h = React.createElement;
@@ -84,7 +84,7 @@ test("desktop menu markup: menu roles, check marks, shortcuts, notes and disable
   assert.match(main, /class="sidebar-menu-item is-choice is-checked"/);
   assert.match(main, /<span class="sidebar-menu-label is-mono">main<\/span>/);
   assert.match(main, /<span class="sidebar-menu-note">main<\/span>/);
-  assert.match(main, /<path d="M20 6 9 17l-5-5"><\/path>/, "a checked choice shows the check mark");
+  assert.ok(main.includes(renderToStaticMarkup(h(CheckIcon, { size: 13 }))), "a checked choice shows the check mark");
 
   const feature = html.match(/<button[^>]*aria-checked="false"[^>]*>.*?<\/button>/)?.[0] ?? "";
   assert.match(feature, /role="menuitemradio"/);
@@ -224,7 +224,7 @@ test("menu styles parse on Safari 16.2", () => {
 
 test("icons are decorative unless labelled, and the spinner turns through a class", () => {
   const more = renderToStaticMarkup(h(MoreIcon));
-  assert.match(more, /^<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">/);
+  assert.match(more, /^<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1\.96" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">/);
   const spinner = renderToStaticMarkup(h(SpinnerIcon, { size: 12, label: "Agent running", className: "row-status" }));
   assert.match(spinner, /width="12"/);
   assert.match(spinner, /stroke-width="2\.8"/);

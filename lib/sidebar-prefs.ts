@@ -24,7 +24,6 @@ const GROUP_EXPANSION_STORAGE_KEY = "pi-web:sidebar-groups-v2";
 const LEGACY_GROUP_EXPANSION_STORAGE_KEY = "pi-web:sidebar-groups";
 const ARCHIVE_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-archive-collapsed";
 const PINNED_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-pins-collapsed";
-const RECENTS_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-recents-collapsed";
 const LIST_MODE_STORAGE_KEY = "pi-web:sidebar-list-mode";
 const RECENT_COLLAPSED_STORAGE_KEY = "pi-web:sidebar-recent-collapsed";
 const SHOW_IGNORED_FILES_STORAGE_KEY = "pi-web:sidebar-files-show-ignored";
@@ -179,28 +178,6 @@ export function savePinnedCollapsed(
   if (!storage) return;
   try {
     storage.setItem(PINNED_COLLAPSED_STORAGE_KEY, String(collapsed));
-  } catch {
-    // Persistence is best-effort.
-  }
-}
-
-/** An explicit expansion must survive the single-project default. */
-export function loadRecentsCollapsed(storage: StorageLike | null = getBrowserStorage()): boolean | undefined {
-  try {
-    const value = storage?.getItem(RECENTS_COLLAPSED_STORAGE_KEY);
-    return value === "true" ? true : value === "false" ? false : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function saveRecentsCollapsed(
-  collapsed: boolean,
-  storage: StorageLike | null = getBrowserStorage(),
-): void {
-  if (!storage) return;
-  try {
-    storage.setItem(RECENTS_COLLAPSED_STORAGE_KEY, String(collapsed));
   } catch {
     // Persistence is best-effort.
   }

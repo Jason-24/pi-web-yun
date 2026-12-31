@@ -1,5 +1,7 @@
 "use client";
 
+import { ProjectBreadcrumb } from "./ProjectBreadcrumb";
+import { UiIcon } from "./UiIcon";
 import { startTransition, Suspense, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
 import { flushSync, preinit } from "react-dom";
 import dynamic from "next/dynamic";
@@ -48,7 +50,7 @@ import { SessionChatPanel } from "./SessionChatPanel";
 import { SessionExportButton } from "./SessionExportButton";
 import { newTerminalTab, nextTerminalNumber, restoreTerminalTabs, terminalTabLabel, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
 import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state";
-import { useTheme } from "@/hooks/useTheme";
+import { useGlassEffect, useTheme } from "@/hooks/useTheme";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import { useI18n } from "@/hooks/useI18n";
 import { useBackToClose } from "@/hooks/useBackToClose";
@@ -179,6 +181,10 @@ export function AppShell() {
   // Keep the system-theme subscription mounted for the lifetime of the app.
   const { theme } = useTheme();
   if (theme === "looseleaf") preinit("/themes/looseleaf.css", { as: "style", precedence: "theme" });
+  const glass = useGlassEffect();
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-glass", glass);
+  }, [glass]);
   // Restore fonts even when Settings and the chat composer have not been opened.
   useFontPreferences();
   const { locale, t: translate } = useI18n();
@@ -2339,6 +2345,11 @@ export function AppShell() {
   const headerSession = currentView !== "debug" && currentView !== "home" ? selectedSession : null;
   const headerTitle = headerSession ? sessionRowTitle(headerSession) : "";
   const fullHeaderTitle = headerSession ? sessionDisplayTitle(headerSession) : "";
+  const headerProjectRoot = selectedSession?.projectRoot || chatContext?.project.root || chatCwd;
+  const headerProject = currentView === "chat" && headerProjectRoot ? (
+    <ProjectBreadcrumb key={headerProjectRoot} root={headerProjectRoot}
+      alias={homeProjectAliases.get(chatProjectKey ?? headerProjectRoot) ?? homeProjectAliases.get(headerProjectRoot)} />
+  ) : null;
   const workspaceBackButton = (
     <button type="button" className="workspace-page-back" onClick={() => setActiveTopPanel(null)}>
       {translate(homeOpen ? "navigation.backHome" : "navigation.backChat")}
@@ -2525,25 +2536,7 @@ export function AppShell() {
           }}
           data-mobile-toolbar-action={mobile ? "history" : undefined}
         >
-          <svg
-            width={mobile ? 16 : 12}
-            height={mobile ? 16 : 12}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={{
-              color: selectedSession ? "var(--text-muted)" : "var(--text-dim)",
-              flexShrink: 0,
-            }}
-            aria-hidden="true"
-          >
-            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-            <path d="M3 3v5h5" />
-            <path d="M12 7v5l3 2" />
-          </svg>
+          <UiIcon name="history" size={mobile ? 16 : 14} style={{ color: selectedSession ? "var(--text-muted)" : "var(--text-dim)", flexShrink: 0 }} />
           {!iconOnly && <span>{translate("history.label")}</span>}
         </button>
         {(() => {
@@ -2609,15 +2602,9 @@ export function AppShell() {
                   <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                 </svg>
               ) : isSuccess ? (
-                <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
+                <UiIcon name="check" size={mobile ? 16 : 14} />
               ) : (
-                <svg width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="m15 4 5 5L7 22l-5-5Z" />
-                  <path d="m14 5 5 5" />
-                  <path d="M6 4V2M5 3H3M19 19v3M17.5 20.5h3" />
-                </svg>
+                <UiIcon name="spark" size={mobile ? 16 : 14} />
               )}
               {!iconOnly && <span>{label}</span>}
             </button>
@@ -2644,12 +2631,7 @@ export function AppShell() {
             }}
             data-mobile-toolbar-action={mobile ? "branches" : undefined}
           >
-            <svg width={mobile ? 16 : 12} height={mobile ? 16 : 12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: branchTree.length > 0 ? "var(--accent)" : "var(--text-dim)" }} aria-hidden="true">
-              <line x1="6" y1="3" x2="6" y2="15" />
-              <circle cx="18" cy="6" r="3" />
-              <circle cx="6" cy="18" r="3" />
-              <path d="M18 9a9 9 0 0 1-9 9" />
-            </svg>
+            <UiIcon name="branch" size={mobile ? 16 : 14} style={{ color: branchTree.length > 0 ? "var(--accent)" : "var(--text-dim)" }} />
           </button>
         )}
         <button
@@ -2683,12 +2665,7 @@ export function AppShell() {
           }}
           data-mobile-toolbar-action={mobile ? "system" : undefined}
         >
-          <svg width={mobile ? 16 : 12} height={mobile ? 16 : 12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: systemPrompt ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-            <line x1="8" y1="13" x2="16" y2="13" />
-            <line x1="8" y1="17" x2="13" y2="17" />
-          </svg>
+          <UiIcon name="system" size={mobile ? 16 : 14} style={{ color: systemPrompt ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} />
           {!iconOnly && <span>{translate("system.label")}</span>}
         </button>
         <button
@@ -2721,9 +2698,7 @@ export function AppShell() {
           }}
           data-mobile-toolbar-action={mobile ? "tools" : undefined}
         >
-          <svg width={mobile ? 16 : 12} height={mobile ? 16 : 12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: systemTools?.some((tool) => tool.active) ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
-            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z" />
-          </svg>
+          <UiIcon name="tools" size={mobile ? 16 : 14} style={{ color: systemTools?.some((tool) => tool.active) ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} />
           {!iconOnly && <span>{translate("tools.label")}</span>}
         </button>
       </div>
@@ -2784,9 +2759,8 @@ export function AppShell() {
           display: "flex", alignItems: "center", justifyContent: "flex-end",
           flex: mobile ? 1 : undefined,
           minWidth: 0,
-          gap: mobile ? 7 : 8,
-          paddingLeft: 6,
-          paddingRight: 6,
+          gap: mobile ? 5 : 8,
+          paddingInline: mobile ? 3 : 6,
           height: mobile ? "100%" : 30,
           overflow: "hidden",
           visibility: covered ? "hidden" : "visible",
@@ -2795,7 +2769,7 @@ export function AppShell() {
           border: "none",
           borderTop: mobile ? (activeTopPanel === "session" ? "2px solid var(--accent)" : "2px solid transparent") : undefined,
           borderRadius: mobile ? undefined : 7,
-          fontSize: 11, color: "var(--text-muted)",
+          fontSize: mobile ? 11 : "var(--ui-caption)", color: "var(--text-muted)",
           whiteSpace: "nowrap", cursor: showChat ? "pointer" : "default",
           fontVariantNumeric: "tabular-nums",
         }}
@@ -2809,7 +2783,7 @@ export function AppShell() {
         {mobile ? (
           <>
             {costText && (
-              <span className="mobile-session-stat-cost" style={{ color: "var(--text)", fontWeight: 500, flexShrink: 0 }}>
+              <span className="mobile-session-stat-cost" style={{ color: "var(--text)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis" }}>
                 {costText}
               </span>
             )}
@@ -2865,11 +2839,7 @@ export function AppShell() {
         } : undefined}
         data-mobile-toolbar-action={mobile ? "debug" : undefined}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M8 2l1.9 1.9M16 2l-1.9 1.9M9 7.1v-1a3 3 0 0 1 6 0v1" />
-          <path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6zM12 20v-9" />
-          <path d="M6.5 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M21 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4" />
-        </svg>
+        <UiIcon name="debug" size={18} />
       </button>
     );
   };
@@ -2924,7 +2894,7 @@ export function AppShell() {
         onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-muted)"; }}
       >
         <SidebarToggleIcon size={18} open={sidebarVisible} />
-      </button> : <span className="workspace-title-folder" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Z" /><path d="M3 10h18" /></svg></span>}
+      </button> : <span className="workspace-title-folder" aria-hidden="true"><UiIcon name="folder" size={18} /></span>}
     </>
   );
 
@@ -2970,12 +2940,7 @@ export function AppShell() {
           event.currentTarget.style.color = unavailable ? "var(--text-dim)" : mobileMinimapOpen ? "var(--text)" : "var(--text-muted)";
         }}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="4" cy="7" r="1" fill="currentColor" stroke="none" />
-          <circle cx="4" cy="12" r="1" fill="currentColor" stroke="none" />
-          <circle cx="4" cy="17" r="1" fill="currentColor" stroke="none" />
-          <path d="M8 7h12M8 12h12M8 17h12" />
-        </svg>
+        <UiIcon name="list" size={16} />
       </button>
     );
   };
@@ -2995,19 +2960,6 @@ export function AppShell() {
       {clipboardFailed && <div className="clipboard-notice">{translate("i18n.copyFailed")}</div>}
     </div>
     <style>{`
-      .mobile-session-stats {
-        container-type: inline-size;
-      }
-      @container (max-width: 158px) {
-        .mobile-session-stat-io {
-          display: none !important;
-        }
-      }
-      @container (max-width: 88px) {
-        .mobile-session-stat-cost {
-          display: none !important;
-        }
-      }
       @media (max-width: 640px) {
         .sidebar-overlay-backdrop.sidebar-mobile-pending {
           opacity: 0 !important;
@@ -3100,6 +3052,7 @@ export function AppShell() {
         {!inlineSettingsActions && <div ref={topBarRef} className="workspace-chat-header top-bar-actions" style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
         <div style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(var(--top-bar-height) + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}>
           {workspaceNavigationControls}
+          {!isMobile && headerProject}
           {currentView === "settings" ? <div className="workspace-location workspace-settings-location" data-view="settings">
             <button type="button" className="workspace-context-tab workspace-settings-heading"
               disabled={!canFocusWorkspace}
@@ -3161,18 +3114,15 @@ export function AppShell() {
                   }}
                 >
                   {mobileToolbarMoreOpen ? (
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                      <line x1="5" y1="5" x2="19" y2="19" /><line x1="19" y1="5" x2="5" y2="19" />
-                    </svg>
+                    <UiIcon name="close" size={16} />
                   ) : (
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" />
-                    </svg>
+                    <UiIcon name="more" size={17} />
                   )}
                 </button>
               )}
               {!isNarrowMobile && currentView === "chat" && renderChatToolbarActions(true)}
               {!isNarrowMobile && currentView === "chat" && renderDebugButton(true)}
+              {(!isNarrowMobile || !mobileToolbarMoreOpen) && headerProject}
               {currentView === "chat" && renderSessionStatsButton(true)}
               {currentView === "chat" && renderSessionOverview(true)}
               {currentView === "chat" && renderMinimapToggle(true)}
@@ -3216,13 +3166,9 @@ export function AppShell() {
                   data-state={autoNameStatus.kind} aria-busy={autoNameStatus.kind === "naming"}
                   onClick={() => void handleAutoName()} disabled={selectedSession.transient || autoNameStatus.kind === "naming" || !((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0)}
                   title={autoNameStatus.kind === "error" ? autoNameStatus.message : translate("title.generateSession")}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
-                    className={autoNameStatus.kind === "naming" ? "animate-spin motion-reduce:animate-none" : undefined}>
-                    {autoNameStatus.kind === "naming" ? <circle cx="12" cy="12" r="8" strokeDasharray="36 15" />
-                      : autoNameStatus.kind === "success" ? <path d="m5 12 4 4L19 6" />
-                      : autoNameStatus.kind === "error" ? <><circle cx="12" cy="12" r="9" /><path d="M12 7v6m0 4v.1" /></>
-                      : <path d="M10.5 4.5c1.2 5.9 2.6 7.3 8.5 8.5-5.9 1.2-7.3 2.6-8.5 8.5C9.3 15.6 7.9 14.2 2 13c5.9-1.2 7.3-2.6 8.5-8.5ZM19 2v5m-2.5-2.5h5" />}
-                  </svg>
+                  <UiIcon size={18}
+                    name={autoNameStatus.kind === "naming" ? "spinner" : autoNameStatus.kind === "success" ? "check" : autoNameStatus.kind === "error" ? "error" : "spark"}
+                    className={autoNameStatus.kind === "naming" ? "animate-spin motion-reduce:animate-none" : undefined} />
                   <span>{translate(autoNameStatus.kind === "naming" ? "title.generating" : autoNameStatus.kind === "success" ? "title.updated" : autoNameStatus.kind === "error" ? "title.failed" : "title.generate")}</span>
                 </button>}
                 {currentView === "chat" && renderDebugButton(false)}
@@ -3572,9 +3518,7 @@ export function AppShell() {
             title={translate(rightPanelReadingExpanded ? "files.restorePanelWidth" : "files.expandPanel")}
             aria-label={translate(rightPanelReadingExpanded ? "files.restorePanelWidth" : "files.expandPanel")}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d={rightPanelReadingExpanded ? "M20 4l-6 6m0-6v6h6M4 20l6-6m0 6v-6H4" : "M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6"} />
-            </svg>
+            <UiIcon name={rightPanelReadingExpanded ? "compact" : "expand"} size={18} />
           </button>}
           {isMobile && panelTabs.length > 0 && <PanelTabSwitcher tabs={panelTabs} activeId={activeFileTabId}
             mobile covered={false} onSelect={selectPanelTab} onNew={openPanelLauncher} onClose={handleCloseFileTab} onCloseTabs={handleCloseTabs} />}
@@ -3593,10 +3537,7 @@ export function AppShell() {
               color: "var(--text-muted)", cursor: "pointer", flexShrink: 0, transition: "color 0.12s, background 0.12s",
             }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="3.5" />
-              <path d="M15 4v16" />
-            </svg>
+            <UiIcon name="panel" size={18} />
           </button>
         </div>
 

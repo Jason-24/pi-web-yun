@@ -69,22 +69,22 @@ try {
   await page.keyboard.press("Tab");
   assert.ok(await focused(home.locator(".home-new-task")));
 
-  const toggle = page.locator(".session-tree-recents-toggle");
-  await toggle.scrollIntoViewIfNeeded();
-  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:sidebar-recents-collapsed")), null);
-  await toggle.press("Enter");
-  assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:sidebar-recents-collapsed")), "false");
+  const brand = page.locator(".sidebar-brand");
+  await page.locator('[data-row-key="section-projects"]').waitFor();
+  assert.equal(await page.locator(".session-tree-recents-toggle, .sidebar-list-mode-toggle").count(), 0);
+  await brand.press("ArrowDown");
+  await page.getByRole("menuitemradio", { name: "按时间排序" }).click();
+  await page.locator('[data-row-key^="session:recent:"]').first().waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:sidebar-list-mode")), "recent");
   await page.reload({ waitUntil: "domcontentloaded" });
-  await toggle.waitFor();
-  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
-  assert.equal(await toggle.locator(".session-tree-section-count").textContent(), "10");
-  assert.equal(await toggle.evaluate(el => el.lastElementChild.classList.contains("session-tree-chevron")), true);
-  assert.equal(await toggle.evaluate(el => el.firstElementChild.tagName.toLowerCase()), "svg");
-  assert.equal(await toggle.locator(".session-tree-section-count").innerText(), "10");
+  await page.locator('[data-row-key^="session:recent:"]').first().waitFor();
+  await brand.click();
+  assert.equal(await page.getByRole("menuitemradio", { name: "按时间排序" }).getAttribute("aria-checked"), "true");
+  await page.getByRole("menuitemradio", { name: "按项目分组" }).click();
   const projectToggle = page.locator(".session-tree-group > .session-tree-group-toggle").first();
   const projectRow = page.locator(`[data-row-key="session:group:${sessions[0].id}"]`);
-  const recentRow = page.locator(`[data-row-key="recent:${sessions[0].id}"]`);
+  const secondRow = page.locator(`[data-row-key="session:group:${sessions[1].id}"]`);
+  if (await projectToggle.getAttribute("aria-expanded") === "false") await projectToggle.click();
   const createProject = page.locator(".session-tree-section-action");
   const firstLink = projectRow.locator(".session-tree-main");
   const nextLink = page.locator(`[data-row-key="session:group:${sessions[1].id}"] .session-tree-main`);
@@ -111,8 +111,8 @@ try {
     if (await projectToggle.getAttribute("aria-expanded") === "false") await projectToggle.click();
     await page.mouse.move(0, 0);
     const project = await sessionColumns(projectRow);
-    assert.deepEqual(await sessionColumns(recentRow), project, "project and recent rows share the title column");
-    for (const row of [projectRow, recentRow]) {
+    assert.deepEqual(await sessionColumns(secondRow), project, "adjacent session rows share the title column");
+    for (const row of [projectRow, secondRow]) {
       assert.equal(await row.locator(".session-tree-meta").count(), 0, "an idle row leaves the trailing space to its title");
       assert.match(await row.locator(".session-tree-main").getAttribute("title"), / · .+(前|后)$/);
     }
@@ -121,11 +121,10 @@ try {
     const sessionsPanel = await page.locator("#session-sidebar-panel-sessions").boundingBox();
     const list = await page.locator(".sidebar-sessions-view .session-tree-scroll").boundingBox();
     assert.ok(Math.abs(list.y + list.height - sessionsPanel.y - sessionsPanel.height) < 2, "no archive footer below the list");
-    assert.equal(await recentRow.locator(".session-tree-actions").count(), 0, "the shortcut keeps its single session link");
   };
   const columns = async button => button.evaluate(el => {
     const icon = el.firstElementChild.getBoundingClientRect();
-    const label = el.querySelector(".session-tree-group-name, .session-tree-section-label").getBoundingClientRect();
+    const label = el.querySelector(".session-tree-group-name").getBoundingClientRect();
     const arrow = el.querySelector(".session-tree-disclosure-chevron")?.getBoundingClientRect();
     return { icon: Math.round(icon.x), label: Math.round(label.x), arrow: arrow && Math.round(arrow.x + arrow.width / 2) };
   });
@@ -133,7 +132,6 @@ try {
     const create = await createProject.boundingBox();
     assert.equal(Math.round(create.x + create.width / 2), (await columns(projectToggle)).arrow, "create button and disclosure chevrons share a column");
   };
-  assert.deepEqual(await columns(projectToggle), await columns(toggle), "project and recent icon, label and arrow columns align");
   await checkCreateProjectColumn();
   const projectArrow = (await columns(projectToggle)).arrow;
   await projectToggle.hover();
@@ -146,18 +144,6 @@ try {
   assert.equal(await projectToggle.getAttribute("aria-expanded"), initialProjectExpanded === "true" ? "false" : "true");
   await projectToggle.press("Space");
   assert.equal(await projectToggle.getAttribute("aria-expanded"), initialProjectExpanded);
-  await toggle.hover();
-  await page.waitForFunction(() => getComputedStyle(document.querySelector(".session-tree-recents-toggle")).backgroundColor !== "rgba(0, 0, 0, 0)");
-  await toggle.click({ position: { x: 200, y: 12 } });
-  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-  assert.equal(await page.evaluate(() => localStorage.getItem("pi-web:sidebar-recents-collapsed")), "true");
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => document.querySelector(".session-tree-recents-toggle")?.getAttribute("aria-expanded") === "false");
-  await toggle.press("Enter");
-  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
-  await toggle.press("Space");
-  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-  await toggle.press("Enter");
   await checkSessionColumns();
   await page.screenshot({ path: resolve(artifacts, "desktop.png") });
 
@@ -175,15 +161,22 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await page.locator(".workspace-sidebar-toggle").click();
-  await toggle.waitFor({ state: "visible" });
+  await projectToggle.waitFor({ state: "visible" });
   assert.ok(await page.locator(".workbench-settings-label").evaluateAll(labels =>
     labels.length === 5 && labels.every(label => parseFloat(getComputedStyle(label).fontSize) >= 12)));
   assert.equal(await home.locator(".home-session-time").first().evaluate(el => getComputedStyle(el).fontSize), "12px");
   await page.screenshot({ path: resolve(artifacts, "mobile-sidebar-dark.png"), animations: "disabled" });
-  assert.deepEqual(await columns(projectToggle), await columns(toggle), "mobile disclosure columns align");
   await checkCreateProjectColumn();
-  assert.ok((await toggle.boundingBox()).x >= 0, "mobile disclosure stays inside the viewport");
+  assert.ok((await projectToggle.boundingBox()).x >= 0, "mobile disclosure stays inside the viewport");
   await checkSessionColumns();
+  const search = page.locator(".sidebar-header .sidebar-search-toggle");
+  await search.click();
+  const sort = page.locator(".sidebar-search-sort");
+  await sort.click();
+  await page.locator('[data-row-key^="session:recent:"]').first().waitFor();
+  await sort.click();
+  await projectToggle.waitFor();
+  await search.click();
   await page.locator(".sidebar-overlay-backdrop").click({ position: { x: 380, y: 450 } });
   await more.click();
   assert.equal(await home.locator(".home-session").count(), 16);
@@ -210,7 +203,7 @@ try {
     weight: getComputedStyle(el.querySelector(".session-tree-title")).fontWeight,
   }));
   assert.notEqual(selectedAppearance.background, "rgba(0, 0, 0, 0)");
-  assert.equal(selectedAppearance.weight, "500");
+  assert.equal(selectedAppearance.weight, "600");
   await page.locator(".session-tree-inner").screenshot({ path: resolve(artifacts, "sidebar-breeze.png"), animations: "disabled" });
   await selectedRow.hover();
   assert.equal(await isClipped(quickArchive), false);
@@ -237,11 +230,10 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await home.locator(".home-empty").waitFor();
   assert.equal(await home.locator(".home-recent-more").count(), 0);
-  assert.equal(await toggle.locator(".session-tree-section-count").textContent(), "0");
-  assert.equal(await toggle.isDisabled(), true);
+  assert.equal(await page.locator('[data-row-key="section-recents"]').count(), 0);
   assert.equal(commands.some(type => type === "prompt" || type === "abort"), false);
   assert.deepEqual(errors, []);
-  console.log("PASS: full-row hover/disclosure, keyboard and persisted collapse; 8/16/17 recent tasks, stable focus, session links, short/empty lists and mobile/dark; no prompts/aborts or browser errors.");
+  console.log("PASS: project disclosure, keyboard and persisted sort; 8/16/17 recent tasks, stable focus, session links, short/empty lists and mobile/dark; no prompts/aborts or browser errors.");
 } catch (error) {
   await page.screenshot({ path: resolve(artifacts, "failure.png") }).catch(() => {});
   console.error({ errors });

@@ -1,5 +1,6 @@
 "use client";
 
+import { UiIcon } from "./UiIcon";
 import type { MessageKey } from "@/lib/i18n/types";
 import React, {
   memo,
@@ -174,8 +175,8 @@ interface Props {
   thinkingLevelMap?: Record<string, string | null> | null;
   /** `defaultThinkingLevel` saved in settings, starred in the reasoning menu. */
   savedDefaultThinkingLevel?: string | null;
-  /** Saves a reasoning level as the default for new sessions and selects it here. */
-  onSetDefaultThinkingLevel?: (level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max") => void;
+  /** A null level clears the saved default without changing this chat. */
+  onSetDefaultThinkingLevel?: (level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | null) => void | Promise<void>;
   retryInfo?: { attempt: number; maxAttempts: number; errorMessage?: string } | null;
   queuedMessages?: QueuedMessages | null;
   inputHistory?: string[];
@@ -1792,9 +1793,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         transition: "background 0.15s, box-shadow 0.15s",
       }}
     >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M7 12V2M3 6l4-4 4 4" />
-      </svg>
+      <UiIcon name="up" size={17} strokeWidth={2.35} />
       {compact && !isMobile && t("chat.send")}
     </button>
   );
@@ -1806,7 +1805,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           <button type="button" className="chat-composer-run-button chat-composer-side-chat" onClick={sendToSideChat} disabled={attaching || !value.trim() || attachedImages.length > 0}
             title={t("chat.sideChatHint")} aria-label={t("chat.sideChat")}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.5-4A8.5 8.5 0 1 1 21 11.5Z" /><path d="M12.5 7.5v8M8.5 11.5h8" /></svg>
+            <UiIcon name="side" size={16} />
           </button>
         )}
         {onSteer && (
@@ -2116,9 +2115,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     color: "var(--text-dim)", cursor: "pointer",
                   }}
                 >
-                  <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                    <line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" />
-                  </svg>
+                  <UiIcon name="close" size={10} />
                 </button>
               </span>
             ))}
@@ -2153,9 +2150,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     cursor: "pointer", padding: 0, color: "var(--text-muted)",
                   }}
                 >
-                  <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                    <line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" />
-                  </svg>
+                  <UiIcon name="close" size={10} />
                 </button>
               </div>
             ))}
@@ -2733,9 +2728,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 e.currentTarget.style.color = attachedImages.length ? "var(--accent)" : "var(--text-muted)";
               }}
             >
-              <svg width={isMobile ? 18 : 15} height={isMobile ? 18 : 15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-              </svg>
+              <UiIcon name="attachment" size={18} />
             </button>
             {(onThinkingLevelChange || ((modelOptions.length > 0 || model || modelError) && onModelChange)) && (
               <ComposerModelControl
@@ -2848,7 +2841,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     borderRadius: 9,
                     color: "var(--text-muted)",
                     cursor: isStreaming ? "not-allowed" : "pointer",
-                    fontSize: 12,
+                    fontSize: "var(--ui-control)",
                     opacity: isStreaming ? 0.5 : 1,
                   }}
                   onMouseEnter={(e) => {
@@ -2861,11 +2854,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                     e.currentTarget.style.color = "var(--text-muted)";
                   }}
                 >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-                  </svg>
+                  <UiIcon name="tools" size={15} />
                   {(!isMobile || controlsMenuOpen) && <span style={{ whiteSpace: "nowrap" }}>{rawToolPresetLabel === "configured" ? t("chat.toolsButton") : toolPresetLabel}</span>}
-                  <span className="chat-composer-caret" aria-hidden="true" />
+                  <UiIcon name="dropdown" size={12} className="chat-composer-caret" />
                 </button>
                 {toolDropdownOpen && (
                   <div className="motion-open-up" style={{
@@ -2946,10 +2937,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                    title={t("chat.compactContext")}
                    aria-label={t("chat.compactContext")}
                 >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" />
-                    <line x1="10" y1="14" x2="3" y2="21" /><line x1="21" y1="3" x2="14" y2="10" />
-                  </svg>{isMobile && controlsMenuOpen && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span>}
+                  <UiIcon name="compact" size={16} />{isMobile && controlsMenuOpen && <span style={{ whiteSpace: "nowrap" }}>{t("chat.compact")}</span>}
                 </button>
               </div>
             )}
@@ -2984,17 +2972,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 }}
               >
                 {soundEnabled ? (
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                  </svg>
+                  <UiIcon name="volume" size={16} />
                 ) : (
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                    <line x1="23" y1="9" x2="17" y2="15" />
-                    <line x1="17" y1="9" x2="23" y2="15" />
-                  </svg>
+                  <UiIcon name="muted" size={16} />
                 )}
               </button>
             )}
@@ -3030,10 +3010,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   e.currentTarget.style.background = "var(--bg-hover)";
                 }}
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
+                <UiIcon name="close" size={14} />
               </button>
             )}
             </div>

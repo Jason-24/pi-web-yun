@@ -46,7 +46,6 @@ import {
   ChevronIcon,
   FolderIcon,
   FolderPlusIcon,
-  HistoryIcon,
   MoreIcon,
   PlusIcon,
   RestoreIcon,
@@ -134,7 +133,6 @@ export interface SessionTreeProps {
   /** Back to the base limit; key is a projectKey or PINNED_MORE_KEY. */
   onShowLess(key: string): void;
   onTogglePinned(): void;
-  onToggleRecents?(collapsed: boolean): void;
   /** A recent list's date section header. */
   onToggleRecentSection?(section: RecentSection): void;
   onArchiveFamily(family: SessionFamily): void;
@@ -370,7 +368,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
     const step = event.key === "ArrowUp" ? -1 : 1;
     for (let index = start + step; index >= 0 && index < rows.length; index += step) {
       const row = rows[index];
-      if (row.kind !== "session" && row.kind !== "recent") continue;
+      if (row.kind !== "session") continue;
       if (row.family.root.id === renamingRootId || row.family.root.id === confirmDeleteRootId) continue;
       event.preventDefault();
       const viewport = event.currentTarget;
@@ -499,7 +497,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
               const top = offsets[index];
               const height = offsets[index + 1] - top;
               const menuOpen = row.key === activeMenuRowKey;
-              if (row.kind === "session" || row.kind === "recent") {
+              if (row.kind === "session") {
                 return (
                   <SessionRowView
                     key={row.key}
@@ -508,8 +506,8 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
                     top={top}
                     height={height}
                     now={now}
-                    renaming={row.kind === "session" && row.family.root.id === renamingRootId}
-                    confirming={row.kind === "session" && row.family.root.id === confirmDeleteRootId}
+                    renaming={row.family.root.id === renamingRootId}
+                    confirming={row.family.root.id === confirmDeleteRootId}
                     menuOpen={menuOpen}
                     handlers={handlersRef}
                   />
@@ -552,7 +550,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
       {ghostRow && ghostProject && (
         <div ref={ghostRef} className="session-tree-row session-tree-group session-tree-drag-ghost" aria-hidden="true">
           <span className="session-tree-group-toggle">
-            <FolderIcon size={14} open={ghostRow.expanded} className={`session-tree-group-icon${ghostRow.expanded ? " is-open" : ""}`} />
+            <FolderIcon size={16} open={ghostRow.expanded} className={`session-tree-group-icon${ghostRow.expanded ? " is-open" : ""}`} />
             <span className="session-tree-group-name">{ghostProject.name}</span>
             <ChevronIcon size={12} className={`session-tree-chevron session-tree-disclosure-chevron${ghostRow.expanded ? " is-open" : ""}`} />
           </span>
@@ -597,7 +595,7 @@ const SessionRowView = memo(function SessionRowView({
   menuOpen,
   handlers,
 }: {
-  row: SessionRow | Extract<SidebarRow, { kind: "recent" }>;
+  row: SessionRow;
   layout: SidebarLayout;
   top: number;
   height: number;
@@ -609,12 +607,12 @@ const SessionRowView = memo(function SessionRowView({
 }) {
   const { locale, t } = useI18n();
   const { family, status } = row;
-  const context = row.kind === "session" ? row.context : "recent";
+  const context = row.context;
   const root = family.root;
   const title = sessionRowTitle(root);
   const nowDate = new Date(now);
   const className = [
-    row.kind === "recent" ? "session-tree-row session-tree-recent" : "session-tree-row session-tree-session",
+    "session-tree-row session-tree-session",
     status.selected ? "is-selected" : "",
     status.running ? "is-running" : "",
     context === "archive" ? "is-archived" : "",
@@ -673,11 +671,10 @@ const SessionRowView = memo(function SessionRowView({
   // A fork named by the sidebar's Fork: the ellipsis cuts its title before
   // the suffix that tells it from its source, never the suffix.
   const forkTitle = root.name && root.relation?.kind === "fork" ? splitForkSuffix(root.name) : null;
-  const details = row.kind === "recent" ? row.project.name
-    : root.detailsPending ? "…" : t("sidebar.messagesCount", { count: root.messageCount });
+  const details = root.detailsPending ? "…" : t("sidebar.messagesCount", { count: root.messageCount });
   const modified = new Date(family.latestModified);
   const activity = Number.isNaN(modified.getTime()) ? "" : formatRelativeTime(modified, locale, nowDate);
-  const projectPart = row.kind === "session" && (context === "pinned" || context === "recent") ? `${row.project.name} · ` : "";
+  const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
   const tooltip = `${title}\n${projectPart}${[details, activity, branch && `⑂ ${branch}`].filter(Boolean).join(" · ")}`;
 
   // Live rows reserve the trailing space for activity. Pins name their project.
@@ -700,7 +697,7 @@ const SessionRowView = memo(function SessionRowView({
     meta = <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} />;
     metaState = " is-unread";
     metaTitle = t("sidebar.newActivity");
-  } else if (row.kind === "session" && (context === "pinned" || context === "recent")) {
+  } else if (context === "pinned" || context === "recent") {
     meta = <span className="session-tree-project">{row.project.name}</span>;
   } else if (context === "archive") {
     meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
@@ -739,7 +736,7 @@ const SessionRowView = memo(function SessionRowView({
       draggable={!status.transient}
       onDragStart={(event) => startSessionDrag(event, root)}
       onClick={() => handlers.current.onSelectFamily(family)}
-      onContextMenu={row.kind === "session" ? (event) => handlers.current.onRowContextMenu(row, event) : undefined}
+      onContextMenu={(event) => handlers.current.onRowContextMenu(row, event)}
       // Read ahead for a mouse or pen only: a finger lands on a row at the
       // start of every scroll, and its tap still reads before switching.
       onPointerEnter={status.transient ? undefined : (event) => { if (event.pointerType !== "touch") handlers.current.onPrefetchFamily(family, false); }}
@@ -760,7 +757,7 @@ const SessionRowView = memo(function SessionRowView({
           className="session-tree-main"
           href={sessionDeepLink(root.id)}
           title={tooltip}
-          aria-current={status.selected ? (row.kind === "recent" ? "page" : "true") : undefined}
+          aria-current={status.selected ? "true" : undefined}
           onClick={(event) => {
             // The row's handler must not select it again, nor on a modified click.
             event.stopPropagation();
@@ -772,7 +769,7 @@ const SessionRowView = memo(function SessionRowView({
           {mainContent}
         </a>
       )}
-      {row.kind === "session" && !status.transient && (
+      {!status.transient && (
         <span className="session-tree-actions">
           {quickAction && (context === "archive" ? (
             <button
@@ -798,7 +795,7 @@ const SessionRowView = memo(function SessionRowView({
                 handlers.current.onArchiveFamily(family);
               }}
             >
-              <ArchiveIcon size={13} />
+              <ArchiveIcon size={15} />
             </button>
           ))}
           <button
@@ -814,7 +811,7 @@ const SessionRowView = memo(function SessionRowView({
               handlers.current.onOpenRowMenu(row, anchorOf(button), button);
             }}
           >
-            <MoreIcon size={14} />
+            <MoreIcon size={16} />
           </button>
         </span>
       )}
@@ -1049,8 +1046,7 @@ const GroupRowView = memo(function GroupRowView({
         title={project.root}
         onClick={(event) => handlers.current.onToggleGroup(project.key, event.altKey)}
       >
-        {/* Both project and recent disclosures use an icon, label and trailing chevron. */}
-        <FolderIcon size={14} open={expanded} className={`session-tree-group-icon${expanded ? " is-open" : ""}`} />
+        <FolderIcon size={16} open={expanded} className={`session-tree-group-icon${expanded ? " is-open" : ""}`} />
         <span className="session-tree-group-name">{project.name}</span>
         {!expanded && <ActivitySummary running={row.running} awaiting={row.awaiting} unread={row.unread} t={t} />}
         <ChevronIcon size={12} className={`session-tree-chevron session-tree-disclosure-chevron${expanded ? " is-open" : ""}`} />
@@ -1080,7 +1076,7 @@ const GroupRowView = memo(function GroupRowView({
             handlers.current.onGroupMenu(project, event.currentTarget);
           }}
         >
-          <MoreIcon size={13} />
+          <MoreIcon size={16} />
         </button>
       </span>
     </div>
@@ -1102,7 +1098,7 @@ const PlainRowView = memo(function PlainRowView({
   handlers,
   onMoreAction,
 }: {
-  row: Exclude<SidebarRow, { kind: "session" | "recent" | "group" | "archive-group" | "spacer" }>;
+  row: Exclude<SidebarRow, { kind: "session" | "group" | "archive-group" | "spacer" }>;
   top: number;
   height: number;
   handlers: Handlers;
@@ -1113,48 +1109,13 @@ const PlainRowView = memo(function PlainRowView({
 
   switch (row.kind) {
     case "section":
-      return <div className={`session-tree-row session-tree-section${row.label === "projects" ? " is-projects" : ""}`} style={style} data-row-key={row.key}
-        role={row.label !== "projects" ? "heading" : undefined} aria-level={row.label !== "projects" ? 2 : undefined}>
-        {row.label !== "projects" ? <button type="button" className={`session-tree-section-toggle${row.label === "recents" ? " session-tree-recents-toggle" : ""}`}
-          disabled={row.count === 0} aria-expanded={row.count > 0 ? !row.collapsed : undefined} onClick={() => {
-            handlers.current.onToggleRecents?.(!row.collapsed);
-          }}>
-          <HistoryIcon size={14} strokeWidth={2} className="session-tree-section-icon" />
-          <span className="session-tree-section-label">{t("sidebar.recents")}</span>
-          <span className="session-tree-section-count">{row.count}</span>
-          {row.collapsed && row.running > 0 && (
-            <span
-              className="session-tree-pinned-dot is-running"
-              role="img"
-              title={t("sidebar.agentRunning")}
-              aria-label={`${t("sidebar.agentRunning")} (${row.running})`}
-            />
-          )}
-          {row.collapsed && row.awaiting > 0 && (
-            <span
-              className="session-tree-pinned-dot is-awaiting"
-              role="img"
-              title={t("sidebar.agentAwaitingInput")}
-              aria-label={`${t("sidebar.agentAwaitingInput")} (${row.awaiting})`}
-            />
-          )}
-          {row.collapsed && row.unread > 0 && (
-            <span
-              className="session-tree-pinned-dot is-unread"
-              role="img"
-              title={t("sidebar.newSessionActivity")}
-              aria-label={`${t("sidebar.newSessionActivity")} (${row.unread})`}
-            />
-          )}
-          {row.count > 0 && <ChevronIcon size={12} className={`session-tree-chevron session-tree-disclosure-chevron${row.collapsed ? "" : " is-open"}`} />}
-        </button> : <>
-          <span role="heading" aria-level={2}>{t("sidebar.projects")}</span>
-          <button type="button" className="session-tree-section-action" aria-label={t("projectCreate.title")}
-            title={t("projectCreate.title")} aria-haspopup="dialog"
-            onClick={(event) => handlers.current.onOpenOtherProject(event.currentTarget)}>
-            <PlusIcon size={16} />
-          </button>
-        </>}
+      return <div className="session-tree-row session-tree-section is-projects" style={style} data-row-key={row.key}>
+        <span role="heading" aria-level={2}>{t("sidebar.projects")}</span>
+        <button type="button" className="session-tree-section-action" aria-label={t("projectCreate.title")}
+          title={t("projectCreate.title")} aria-haspopup="dialog"
+          onClick={(event) => handlers.current.onOpenOtherProject(event.currentTarget)}>
+          <PlusIcon size={16} />
+        </button>
       </div>;
     case "pinned-header":
     case "recent-header": {
@@ -1171,7 +1132,7 @@ const PlainRowView = memo(function PlainRowView({
               else handlers.current.onToggleRecentSection?.(row.section);
             }}
           >
-            <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${row.collapsed ? "" : " is-open"}`} />
+            <ChevronIcon size={12} strokeWidth={2.5} className={`session-tree-chevron${row.collapsed ? "" : " is-open"}`} />
             <span className="session-tree-pinned-label">{label}</span>
             <span className="session-tree-pinned-count">· {row.count}</span>
             {row.collapsed && row.running > 0 && (
@@ -1311,8 +1272,8 @@ const ArchiveGroupRowView = memo(function ArchiveGroupRowView({
         title={project.root}
         onClick={(event) => handlers.current.onToggleArchiveGroup?.(project.key, event.altKey)}
       >
-        <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
-        <FolderIcon size={14} open={expanded} className={`session-tree-group-icon${expanded ? " is-open" : ""}`} />
+        <ChevronIcon size={12} strokeWidth={2.5} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
+        <FolderIcon size={16} open={expanded} className={`session-tree-group-icon${expanded ? " is-open" : ""}`} />
         <span className="session-tree-group-name">{project.name}</span>
         <span className="session-tree-archive-group-count">· {row.count}</span>
       </button>
@@ -1329,7 +1290,7 @@ const ArchiveGroupRowView = memo(function ArchiveGroupRowView({
             handlers.current.onArchiveGroupMenu?.(project, event.currentTarget);
           }}
         >
-          <MoreIcon size={13} />
+          <MoreIcon size={16} />
         </button>
       </span>
     </div>

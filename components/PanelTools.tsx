@@ -9,18 +9,13 @@ import type { GitStatusResponse } from "@/lib/git-types";
 import type { PanelTool } from "@/lib/panel-tools";
 import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem, type SidebarMenuSelectEvent } from "./SidebarMenu";
 import { getFileIcon } from "./FileIcons";
+import { UiIcon } from "./UiIcon";
 import { PlusIcon } from "./SidebarIcons";
 import type { Tab } from "./TabBar";
 
 export function PanelToolIcon({ tool, size = 20 }: { tool: PanelTool | "launcher"; size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {tool === "files" ? <path d="M3 8V6q0-2 2-2h5l2 2h7q2 0 2 2v10q0 2-2 2H5q-2 0-2-2ZM3 9h18" />
-      : tool === "side" ? <path d="M20.8 11.5c0 5.1-4 8.7-9 8.7a10 10 0 0 1-4.4-1L3 20.7l1.2-4.5A8.8 8.8 0 1 1 20.8 11.5ZM8 10h8m-8 4h5" />
-        : tool === "terminal" ? <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m7 9 3 3-3 3m6 0h4" /></>
-          : tool === "changes" ? <><rect x="5" y="3" width="14" height="18" rx="3" /><path d="M9 9h6m-3-3v6m-3 4h6" /></>
-            : <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
-              <rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>}
-  </svg>;
+  const name = tool === "launcher" ? "grid" : tool === "changes" ? "diff" : tool;
+  return <UiIcon name={name} size={size} />;
 }
 
 const TOOLS: { tool: PanelTool; label: MessageKey }[] = [
@@ -81,7 +76,7 @@ export function PanelToolLauncher({ cwd, sideDisabled, isMac, onOpen }: {
       <div className="panel-tool-grid">
         {TOOLS.map(({ tool, label }) => <div key={tool}>
           <button type="button" data-panel-tool={tool} disabled={pending || !cwd || (tool === "side" && Boolean(sideDisabled))} onClick={() => void open(tool)}>
-            <PanelToolIcon tool={tool} size={21} /><span>{t(label)}</span><PanelShortcut tool={tool} isMac={isMac} />
+            <PanelToolIcon tool={tool} size={20} /><span>{t(label)}</span><PanelShortcut tool={tool} isMac={isMac} />
           </button>
           {tool === "side" && sideDisabled && <p className="panel-tool-unavailable">{sideDisabled}</p>}
         </div>)}
@@ -160,7 +155,7 @@ export function PanelTabSwitcher({ tabs, activeId, mobile, covered, onSelect, on
           secondary: {
             label: `${t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")} ${tab.label}`,
             disabled: tab.closing, revealOnHover: true,
-            icon: <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="m3 3 6 6m0-6-6 6" /></svg>,
+            icon: <UiIcon name="close" size={14} />,
             onSelect: (event: SidebarMenuSelectEvent) => {
               if (tabs.length > 1) event.keepOpen();
               onClose(tab.id);

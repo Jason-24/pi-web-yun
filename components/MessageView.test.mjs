@@ -600,7 +600,8 @@ test("a reply's usage line reads like pi's TUI footer, then the turn's time", ()
   );
   // The arrows and the clock are drawn as SVG; their characters and words stay
   // as font-size 0 text, so a copied selection reads like the footer.
-  assert.equal(html.match(/<svg[^>]*aria-hidden="true"/g)?.length, 3);
+  const statIcons = html.match(/<span style="font-size:0">(?:↑|↓|took )<\/span><svg[^>]*aria-hidden="true"/g);
+  assert.equal(statIcons?.length, 3);
   const text = html.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<span style="font-size:0">([^<]*)<\/span>/g, "$1");
   // Each count is its own span; the spaces between them stay in the text.
   assert.match(text, /<span>↑1\.2k<\/span> <span>↓567<\/span> <span>R85k<\/span> <span>W12<\/span> <span>\$0\.0036<\/span> <span>·<\/span> <span>took 10s<\/span>/);

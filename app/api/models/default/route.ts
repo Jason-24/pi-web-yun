@@ -31,6 +31,9 @@ function parseEdit(body: DefaultPreferencesRequest): DefaultPreferencesEdit | nu
     if (typeof body.modelId !== "string" || !body.modelId) return null;
     edit.model = { provider: body.provider, modelId: body.modelId };
   }
+  // Clearing the reasoning preference is a standalone edit. A missing field
+  // still leaves the preference intact when saving a model.
+  if (body.thinkingLevel === null) return edit.model ? null : { thinkingLevel: null };
   if (body.thinkingLevel !== undefined) {
     if (!isThinkingLevel(body.thinkingLevel)) return null;
     edit.thinkingLevel = body.thinkingLevel;
@@ -107,12 +110,12 @@ export async function PUT(req: Request) {
       }
     }
 
-    await writeDefaultPreferences(settingsManager, edit);
+    await writeDefaultPreferences(settingsManager, edit, agentDir);
     invalidateModelsCache();
     return Response.json({
       ok: true,
       ...(edit.model ? { defaultModel: edit.model } : {}),
-      ...(edit.thinkingLevel ? { defaultThinkingLevel: edit.thinkingLevel } : {}),
+      ...(edit.thinkingLevel !== undefined ? { defaultThinkingLevel: edit.thinkingLevel } : {}),
     });
   } catch (error) {
     return Response.json({ error: errorMessage(error) }, { status: 500 });

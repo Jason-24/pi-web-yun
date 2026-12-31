@@ -53,16 +53,6 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         await showSidebarSessions(page);
         await page.locator("#session-sidebar-panel-sessions .session-tree-scroll").evaluate((element) => element.scrollTo(0, 0));
       };
-      const showRecents = async () => {
-        await showSessions();
-        const scroller = page.locator("#session-sidebar-panel-sessions .session-tree-scroll");
-        const heading = page.locator('[data-row-key="section-recents"]');
-        // Touch rows are taller than desktop rows, so Recents sits below the virtualized viewport at scrollTop = 0.
-        await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
-        await heading.waitFor();
-        await heading.evaluate((element) => element.scrollIntoView({ block: "start" }));
-        await page.locator('#session-sidebar-panel-sessions [data-row-key^="recent:"]').first().waitFor();
-      };
       const waitForWrite = (action, key) => page.waitForResponse((response) => {
         const request = response.request();
         return new URL(response.url()).pathname === "/api/sessions/ui-state"
@@ -88,9 +78,9 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         await page.waitForFunction(() => Boolean(document.activeElement?.closest(".session-sidebar")));
         const removedSessions = initialSessions.filter((entry) => entry.projectKey === key);
         if (removedSessions.length > 0) {
-          await showRecents();
+          await showSessions();
           for (const entry of removedSessions) {
-            await page.locator(`[data-row-key=${JSON.stringify(`recent:${entry.id}`)}]`).waitFor({ state: "detached" });
+            await page.locator(`[data-row-key=${JSON.stringify(`session:group:${entry.id}`)}]`).waitFor({ state: "detached" });
           }
         }
       };
@@ -117,8 +107,8 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         await page.getByText("E2E linked-worktree answer", { exact: true }).waitFor();
         await showSessions();
         assert.equal(await group(session.projectKey).count(), 0, "a reload with the session still selected does not resurrect its project");
-        await showRecents();
-        assert.equal(await page.locator(`[data-row-key=${JSON.stringify(`recent:${fixture.id}`)}]`).count(), 0, "its recent shortcut stays hidden after reload too");
+        await showSessions();
+        assert.equal(await page.locator(`[data-row-key=${JSON.stringify(`session:group:${fixture.id}`)}]`).count(), 0, "its project row stays hidden after reload too");
 
         // A second page's Home reads the same visibility state without losing
         // the underlying catalog. A later explicit reopen must restore both UIs.
@@ -145,8 +135,9 @@ export async function checkProjectRemoval({ browser, base, artifacts, fixture, a
         assert.equal((await api("/api/sessions/ui-state")).state.removedProjects?.[session.projectKey], undefined);
         await showSessions();
         await group(session.projectKey).waitFor();
-        await showRecents();
-        await page.locator(`[data-row-key=${JSON.stringify(`recent:${fixture.id}`)}]`).waitFor();
+        const toggle = group(session.projectKey).locator(".session-tree-group-toggle");
+        if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+        await page.locator(`[data-row-key=${JSON.stringify(`session:group:${fixture.id}`)}]`).waitFor();
         await homeSession.waitFor();
         await homePage.close();
         assert.equal(new URL(page.url()).searchParams.get("session"), fixture.id);

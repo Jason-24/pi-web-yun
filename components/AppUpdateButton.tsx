@@ -1,5 +1,6 @@
 "use client";
 
+import { UiIcon } from "./UiIcon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { getPiWebReleaseUrl, isNewerStableVersion } from "@/lib/app-update";
@@ -96,9 +97,7 @@ export function AppUpdateButton({ mobile }: { mobile: boolean }) {
         if (rect) setAnchor({ kind: "rect", rect, align: "start" });
         if (failed || Date.now() - lastCheckRef.current >= RECHECK_MS) void check();
       }}>
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" />
-      </svg>
+      <UiIcon name="download" size={20} />
       <span className="workbench-settings-label">{t("i18n.update")}</span>
     </button>
     <SidebarMenu open={Boolean(anchor)} anchor={anchor} sheet={mobile} ariaLabel={label} title={label}

@@ -267,7 +267,7 @@ test("below the sessions the section's header row holds the files' keys in the f
   // Their icons are 13px, a size under the files tab's 14px, in the sidebar
   // icons' one stroke (the files tab's keys keep 14px:
   // SessionSidebar.tabs.test.mjs).
-  assert.deepEqual([...keys.matchAll(/<svg width="(\d+)" height="(\d+)"[^>]*stroke-width="(\d+)"/g)].map((match) => match.slice(1).join(",")), Array(7).fill("13,13,2"));
+  assert.deepEqual([...keys.matchAll(/<svg width="(\d+)" height="(\d+)"[^>]*stroke-width="([\d.]+)"/g)].map((match) => match.slice(1).join(",")), Array(7).fill("13,13,1.96"));
   // The head under the row is the picker alone: no second row of keys, no
   // search in the toolbar row's place.
   const head = html.slice(html.indexOf('<div class="sidebar-files-head">'), html.indexOf('<div class="sidebar-files-scroll'));
@@ -539,7 +539,7 @@ test("every way of opening a session reveals its row through one effect keyed on
 });
 
 test("docked desktop files reveal through onRevealFiles without flipping sidebarTab and keep list mode in view", () => {
-  const toggleList = between("const handleToggleListMode = () => {", "\n  const handleToggleRecentSection");
+  const toggleList = between("const handleListModeChange = (next: SidebarListMode) => {", "\n  const handleToggleRecentSection");
   assert.match(toggleList, /const listInView = sessionsShown && !archiveView;/);
   const reveal = callbackBody("revealFiles");
   assert.match(reveal, /if \(filesDocked\)/);

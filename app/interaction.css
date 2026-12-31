@@ -24,18 +24,18 @@
 .workspace-frame > .sidebar-container.is-peeking { animation: ui-content-ready var(--ui-motion-content) var(--ui-ease-out); }
 
 :is(.tool-call-toggle, .process-details-toggle, .session-tree-group-toggle,
-  .session-tree-section-toggle, .session-tree-recents-toggle, .custom-message-toggle) svg, .file-tree-chevron {
+  .custom-message-toggle) svg, .file-tree-chevron {
   transition: transform var(--ui-motion-panel) var(--ui-ease-out) !important;
 }
 
 :is(.workbench-settings-navigation button, .workspace-return-session, .workspace-title-action,
   .workspace-page-back, .workspace-page-export, .session-tree-session, .session-tree-group-toggle,
-  .session-tree-recents-toggle, .session-tree-group-action, .session-tree-section-action,
+  .session-tree-group-action, .session-tree-section-action,
   .sidebar-menu-item, .sidebar-menu-secondary, .sidebar-sheet-cancel,
   .file-tab, .file-tab-close, .file-tab-add, .panel-tab-switcher,
   .file-viewer-mode-button, .file-viewer-icon-button, .file-find-row button,
   .custom-message-toggle, .custom-message-details-toggle,
-  .model-reasoning-trigger, .model-reasoning-reset, .model-reasoning-modes button, .model-selector-panel button,
+  .model-reasoning-trigger, .model-reasoning-reset, .model-selector-panel button,
   .panel-tool-grid button, .panel-changes button, .home-view button) {
   transition: background-color var(--ui-motion-fast) ease, border-color var(--ui-motion-fast) ease,
     color var(--ui-motion-fast) ease, box-shadow var(--ui-motion-fast) ease,
@@ -110,16 +110,16 @@
   .workspace-frame > .sidebar-container.is-sidebar-toggling:not(.is-peeking):not(.sidebar-resizing),
   .right-panel-container, .right-panel-overlay-backdrop { transition: none; animation: none; }
   :is(.tool-call-toggle, .process-details-toggle, .session-tree-group-toggle,
-    .session-tree-section-toggle, .session-tree-recents-toggle, .custom-message-toggle) svg, .file-tree-chevron { transition: none !important; }
+    .custom-message-toggle) svg, .file-tree-chevron { transition: none !important; }
   .selector-row, .selector-row button { transition: none !important; }
   :is(.workbench-settings-navigation button, .workspace-return-session, .workspace-title-action,
     .workspace-page-back, .workspace-page-export, .session-tree-session, .session-tree-group-toggle,
-    .session-tree-recents-toggle, .session-tree-group-action, .session-tree-section-action,
+    .session-tree-group-action, .session-tree-section-action,
     .sidebar-menu-item, .sidebar-menu-secondary, .sidebar-sheet-cancel,
     .file-tab, .file-tab-close, .file-tab-add, .panel-tab-switcher,
     .file-viewer-mode-button, .file-viewer-icon-button, .file-find-row button,
     .custom-message-toggle, .custom-message-details-toggle,
-    .model-reasoning-trigger, .model-reasoning-reset, .model-reasoning-modes button, .model-selector-panel button,
+    .model-reasoning-trigger, .model-reasoning-reset, .model-selector-panel button,
     .panel-tool-grid button, .panel-changes button, .home-view button) { transition: none; }
   :is(.workbench-settings-navigation button, .workspace-return-session, .workspace-page-back,
     .file-tab-close, .file-tab-add, .file-viewer-icon-button,

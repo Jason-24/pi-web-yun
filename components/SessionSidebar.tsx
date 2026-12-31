@@ -40,7 +40,6 @@ import {
   loadGroupExpansion,
   loadListMode,
   loadPinnedCollapsed,
-  loadRecentsCollapsed,
   loadRecentCollapsed,
   loadShowIgnoredFiles,
   loadSidebarTab,
@@ -49,7 +48,6 @@ import {
   saveGroupExpansion,
   saveListMode,
   savePinnedCollapsed,
-  saveRecentsCollapsed,
   saveRecentCollapsed,
   saveShowIgnoredFiles,
   saveSidebarTab,
@@ -135,7 +133,6 @@ import {
   ChangesIcon,
   CheckIcon,
   ChevronIcon,
-  ClockIcon,
   EyeIcon,
   FolderIcon,
   FolderPlusIcon,
@@ -377,7 +374,6 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
   const [keptOpenGroups, setKeptOpenGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [moreShown, setMoreShown] = useState<Readonly<Record<string, number>>>({});
   const [pinnedCollapsed, setPinnedCollapsed] = useState(() => loadPinnedCollapsed());
-  const [recentsCollapsed, setRecentsCollapsed] = useState(() => loadRecentsCollapsed());
   // The list by project (groups) or by date across projects, and the date
   // sections folded there; both per browser.
   const [listMode, setListMode] = useState<SidebarListMode>(() => loadListMode());
@@ -1219,7 +1215,6 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
   );
   const model = useMemo(() => buildSessionTree({
     sections: true,
-    recentsCollapsed,
     sessions: allSessions,
     uiState,
     runningIds: runningSessionIds,
@@ -1232,7 +1227,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     pinnedCollapsed,
     listMode,
     recent: recentList,
-  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, recentsCollapsed, listMode, recentList]);
+  }), [allSessions, uiState, runningSessionIds, awaitingInputSessionIds, unreadSessionIds, selectedSessionId, currentProject, shownGroupExpansion, moreShown, pinnedCollapsed, listMode, recentList]);
   const mainRows = useMemo(() => onOpenArchive ? model.rows.filter((row) => row.kind !== "footer-archived") : model.rows, [model.rows, onOpenArchive]);
   // Built while the archive view is rendered, its way out included: it
   // leaves as it was, not empty.
@@ -2191,15 +2186,10 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     setMoreShown((prev) => showLessFamilies(prev, key));
   }, []);
 
-  // The toolbar's Sort by date: the list switches between project groups and
-  // the recent list, and the open session's row is brought into view in the
-  // list it switched to, as when it was opened. Its cell is always there, so
-  // the row's widths never change with the view: on the files tab or over
-  // the archive view it shows the session list, as the recent one (as the
-  // search opens the sessions' where the files have none to offer).
-  const handleToggleListMode = () => {
+  // Preserve the active session when switching between project and date groups.
+  const handleListModeChange = (next: SidebarListMode) => {
     const listInView = sessionsShown && !archiveView;
-    const next: SidebarListMode = listInView && listMode === "recent" ? "projects" : "recent";
+    if (listInView && next === listMode) return;
     if (!listInView) {
       switchTab("sessions");
       if (archiveView) setArchiveView(false);
@@ -2222,11 +2212,6 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     savePinnedCollapsed(next);
     // Folded, the pinned section drops its "show more" window as a group does.
     if (next) setMoreShown((shown) => showLessFamilies(shown, PINNED_MORE_KEY));
-  };
-
-  const handleToggleRecents = (next: boolean) => {
-    setRecentsCollapsed(next);
-    saveRecentsCollapsed(next);
   };
 
   // Everything that goes to the files goes through here: the files tab, or
@@ -2458,7 +2443,6 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     onShowMore: handleShowMore,
     onShowLess: handleShowLess,
     onTogglePinned: handleTogglePinned,
-    onToggleRecents: handleToggleRecents,
     onToggleRecentSection: handleToggleRecentSection,
     onArchiveFamily: archiveFamily,
     onRestoreFamily: restoreFamily,
@@ -2519,9 +2503,6 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
     });
   };
   const searchesFiles = !filesDocked && !stacked && sidebarTab === "files" && explorerCwd !== null;
-  // Sort by date is pressed while the recent list is in view: not on the
-  // files tab, nor under the archive view.
-  const listModePressed = listMode === "recent" && sessionsShown && !archiveView;
   // What the toolbar row's widths depend on: New's label, and the tabs (the
   // chosen tab's label is bolder, the files tab carries the count).
   useHeaderFit(headerRef, (stacked
@@ -2670,7 +2651,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
           opens the application menu, and
           the search is the sessions'. */}
       <div ref={headerRef} className="sidebar-header">
-        {(stacked || filesDocked) && <PiWebTitle canCreate onNewSession={(opener) => handleNewSession(opener)}
+        {(stacked || filesDocked) && <PiWebTitle canCreate listMode={listMode} onListModeChange={handleListModeChange} onNewSession={(opener) => handleNewSession(opener)}
           onOpenProject={handleCustomPathClick} onOpenSettings={onOpenSettings} />}
         {!stacked && !filesDocked && (
           <div className="sidebar-tabs-list" role="tablist" aria-label={t("sidebar.tabsLabel")}>
@@ -2720,7 +2701,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
             : t("sidebar.selectProject")}
           aria-keyshortcuts="Control+Alt+N"
         >
-          <ComposeIcon size={15} />
+          <ComposeIcon size={16} />
           <span className="sidebar-new-label">{t("sidebar.newChat")}</span>
         </button>
         <button
@@ -2746,17 +2727,7 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
           aria-controls={searchesFiles ? "file-search-input" : "session-search-input"}
           className={`sidebar-search-toggle${(searchesFiles ? fileSearchOpen : sessionSearchOpen) ? " is-active" : ""}`}
         >
-          <SearchIcon size={16} />
-        </button>
-        <button
-          type="button"
-          className={`sidebar-search-toggle sidebar-list-mode-toggle${listModePressed ? " is-active" : ""}`}
-          aria-pressed={listModePressed}
-          aria-label={t("sidebar.listRecent")}
-          title={t("sidebar.listRecent")}
-          onClick={handleToggleListMode}
-        >
-          <ClockIcon size={15} />
+          <SearchIcon size={17} />
         </button>
       </div>
 
@@ -2805,6 +2776,14 @@ export function SessionSidebar({ onOpenArchive, onArchiveStateChange, fileExplor
               }}
               className="sidebar-search-input"
             />
+            {!stacked && !filesDocked && !sessionSearchQuery && (
+              <button type="button" className="sidebar-search-sort"
+                aria-pressed={listMode === "recent"}
+                onClick={() => handleListModeChange(listMode === "projects" ? "recent" : "projects")}>
+                {listMode === "recent" && <CheckIcon size={14} />}
+                {t("sidebar.listRecent")}
+              </button>
+            )}
           </div>
         )}
         <SessionSearch

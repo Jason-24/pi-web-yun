@@ -1,17 +1,33 @@
 "use client";
 
+import { UiIcon } from "./UiIcon";
+import { ReasoningWave } from "./ReasoningWave";
+import { THINKING_LEVELS } from "@/lib/thinking-levels";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 
-const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-type ExplicitLevel = typeof LEVELS[number];
+type ExplicitLevel = typeof THINKING_LEVELS[number];
 export type ComposerThinkingLevel = "auto" | ExplicitLevel;
 type ModelValue = { provider: string; modelId: string };
 
 export function getReasoningSteps(available?: string[] | null, mapping?: Record<string, string | null> | null): ExplicitLevel[] {
-  return LEVELS.filter(level => level !== "off" && (!available || available.includes(level)) && mapping?.[level] !== null);
+  return THINKING_LEVELS.filter(level => (!available || available.includes(level)) && mapping?.[level] !== null);
+}
+
+// Keep four quick choices while retaining the current level and the full
+// provider list. No synthetic levels or remapped protocol values.
+export function compactReasoningSteps(steps: ExplicitLevel[], current: ExplicitLevel | null) {
+  if (steps.length <= 4) return steps;
+  const priority = ["off", "low", "high", "max", "xhigh", "medium", "minimal"] as const;
+  const keep = new Set<ExplicitLevel>();
+  if (current && steps.includes(current)) keep.add(current);
+  for (const level of priority) {
+    if (steps.includes(level)) keep.add(level);
+    if (keep.size === 4) break;
+  }
+  return steps.filter(level => keep.has(level));
 }
 
 interface Props {
@@ -31,7 +47,7 @@ interface Props {
   thinkingLevelMap?: Record<string, string | null> | null;
   onThinkingLevelChange?: (level: ComposerThinkingLevel) => void;
   savedDefaultThinkingLevel?: string | null;
-  onSetDefaultThinkingLevel?: (level: ExplicitLevel) => void;
+  onSetDefaultThinkingLevel?: (level: ExplicitLevel | null) => void | Promise<void>;
 }
 
 export function ComposerModelControl({ options, allOptions, onShowAll, model, isAutoModelSelection, onModelChange,
@@ -41,37 +57,33 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties | null>(null);
-  const [drag, setDrag] = useState<{ key: string; value: number } | null>(null);
+  const [expandedModel, setExpandedModel] = useState<string | null>(null);
+  const [savingDefault, setSavingDefault] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const modelRef = useRef<HTMLDivElement>(null);
-  const sliderRef = useRef<HTMLInputElement>(null);
   const wasSwitchingRef = useRef(Boolean(modelSwitching));
   const id = useId();
   const steps = getReasoningSteps(availableThinkingLevels, thinkingLevelMap);
   const explicit = thinkingLevel && thinkingLevel !== "auto" ? thinkingLevel : null;
   const automatic = isAutoThinkingSelection || thinkingLevel === "auto" || !thinkingLevel;
-  const label = (level: ComposerThinkingLevel) => {
-    const mapped = level !== "auto" ? thinkingLevelMap?.[level] : null;
+  const label = (level: ExplicitLevel) => {
+    const mapped = thinkingLevelMap?.[level];
     return mapped != null && mapped !== level ? mapped : t(`chat.reasoningShort.${level}`);
   };
-  const reasoningLabel = label(explicit ?? "auto");
+  const reasoningLabel = explicit ? label(explicit) : t("i18n.default");
   const modelName = model ? (options.find(item => item.provider === model.provider && item.modelId === model.modelId)
     ?? allOptions?.find(item => item.provider === model.provider && item.modelId === model.modelId))?.name ?? model.modelId
     : options.length ? t("chat.selectModel") : t("chat.noModels");
-  const selectedIndex = explicit ? steps.indexOf(explicit) : -1;
-  const sliderIndex = Math.max(0, selectedIndex);
-  const sliderKey = `${model?.provider}:${model?.modelId}:${steps.join(",")}`;
-  const dragging = drag?.key === sliderKey;
-  const sliderValue = dragging ? drag.value : sliderIndex;
-  const previewLevel = dragging ? steps[Math.round(sliderValue)] : null;
-  const activeIndex = dragging ? Math.round(sliderValue) : selectedIndex;
+  const modelKey = JSON.stringify([model?.provider, model?.modelId]);
+  const expanded = expandedModel === modelKey;
+  const visibleSteps = expanded ? steps : compactReasoningSteps(steps, explicit);
+  const hasReasoning = steps.some(level => level !== "off");
   const canChangeReasoning = Boolean(onThinkingLevelChange) && !modelSwitching;
-  const offAvailable = !availableThinkingLevels || availableThinkingLevels.includes("off");
   const locked = Boolean(modelSwitching);
   const close = useCallback((restore = false) => {
     setOpen(false);
-    setDrag(null);
+    setExpandedModel(null);
     if (restore) triggerRef.current?.focus({ preventScroll: true });
   }, []);
 
@@ -104,7 +116,7 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
       const width = viewport?.width ?? window.innerWidth;
       const height = viewport?.height ?? window.innerHeight;
       const rect = trigger.getBoundingClientRect();
-      const cardWidth = Math.min(332, width - 16);
+      const cardWidth = Math.min(354, width - 16);
       const cardHeight = Math.min(panel.getBoundingClientRect().height, height - 16);
       const above = rect.top - top - 8;
       const below = top + height - rect.bottom - 8;
@@ -124,7 +136,8 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
     window.visualViewport?.addEventListener("resize", update);
     window.visualViewport?.addEventListener("scroll", update);
     const focusFrame = requestAnimationFrame(() => {
-      (sliderRef.current ?? panelRef.current?.querySelector<HTMLElement>("button:not(:disabled)") ?? panelRef.current)?.focus({ preventScroll: true });
+      const current = panelRef.current?.querySelector<HTMLElement>('.model-reasoning-choice[aria-pressed="true"]:enabled');
+      (current ?? panelRef.current?.querySelector<HTMLElement>("button:enabled") ?? panelRef.current)?.focus({ preventScroll: true });
     });
     return () => {
       cancelAnimationFrame(focusFrame);
@@ -141,18 +154,27 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
     if (level === "auto" ? !automatic : automatic || level !== explicit) onThinkingLevelChange?.(level);
   };
   const focusModel = () => modelRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-  const isSavedDefault = explicit === savedDefaultThinkingLevel;
+  const isSavedDefault = explicit !== null && explicit === savedDefaultThinkingLevel;
+  const toggleDefault = async () => {
+    if (!explicit || !onSetDefaultThinkingLevel || savingDefault) return;
+    setSavingDefault(true);
+    try {
+      await onSetDefaultThinkingLevel(isSavedDefault ? null : explicit);
+    } finally {
+      setSavingDefault(false);
+    }
+  };
   return <div className="model-reasoning-root">
     <button ref={triggerRef} type="button" className="model-reasoning-trigger composer-model-trigger"
       aria-label={t("chat.modelReasoning")} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       aria-busy={modelSwitching || undefined} disabled={locked}
       title={modelSwitching ? t("chat.switchingModel") : !options.length && !model ? t("chat.noAvailableModels")
         : `${modelName}${onThinkingLevelChange ? ` · ${reasoningLabel}` : ""}`}
-      onClick={() => { setPosition(null); setDrag(null); setOpen(value => !value); }}>
+      onClick={() => { setPosition(null); setExpandedModel(null); setOpen(value => !value); }}>
       {modelSwitching && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: "spin 0.8s linear infinite" }} aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /></svg>}
       <span className="model-reasoning-name">{modelName}</span>
       {onThinkingLevelChange && <><span aria-hidden="true">·</span><span className="model-reasoning-level">{reasoningLabel}</span></>}
-      <span className="chat-composer-caret" aria-hidden="true" />
+      <UiIcon name="dropdown" size={12} className="chat-composer-caret" />
     </button>
     {open && createPortal(<div ref={panelRef} id={id} role="dialog" aria-label={t("chat.modelReasoning")}
       tabIndex={-1} className="model-reasoning-card composer-model-card" style={{ ...position, visibility: position ? "visible" : "hidden" }}
@@ -167,72 +189,64 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
         }
       }}>
       <div className="model-reasoning-heading">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z" /></svg>
-        <strong>{onThinkingLevelChange ? label(previewLevel ?? explicit ?? "auto") : t("chat.selectModel")}</strong>
-        {onThinkingLevelChange && <button type="button" className="model-reasoning-reset" aria-label={t("chat.resetReasoning")}
+        <UiIcon name="layers" size={24} className="model-reasoning-mark" />
+        <div ref={modelRef} className="model-reasoning-model">
+          {onModelChange ? <ModelSelector options={options} allOptions={allOptions} onShowAll={onShowAll} value={model} variant="field" placement="auto" ariaLabel={t("chat.selectModel")}
+            isAutoSelection={isAutoModelSelection} busy={modelSwitching}
+            onChange={(provider, modelId) => { onModelChange(provider, modelId); focusModel(); }}
+            onReselect={(provider, modelId) => { onModelChange(provider, modelId); focusModel(); }}
+            defaultValue={defaultModel} onSetDefault={onSetDefaultModel ? (provider, modelId) => { onSetDefaultModel(provider, modelId); focusModel(); } : undefined} />
+            : <strong title={modelName}>{modelName}</strong>}
+        </div>
+        {onThinkingLevelChange && hasReasoning && <button type="button" className="model-reasoning-reset" aria-label={t("chat.resetReasoning")}
           title={t("chat.resetReasoning")} disabled={!canChangeReasoning || automatic} onClick={() => chooseLevel("auto")}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2.5 8M3 4v6h6" /></svg>
+          <UiIcon name="reset" size={18} />
         </button>}
       </div>
-      {onModelChange && <div ref={modelRef} className="model-reasoning-model">
-        <ModelSelector options={options} allOptions={allOptions} onShowAll={onShowAll} value={model} variant="field" placement="auto" ariaLabel={t("chat.selectModel")}
-          isAutoSelection={isAutoModelSelection} busy={modelSwitching}
-          onChange={(provider, modelId) => { onModelChange(provider, modelId); focusModel(); }}
-          onReselect={(provider, modelId) => { onModelChange(provider, modelId); focusModel(); }}
-          defaultValue={defaultModel} onSetDefault={onSetDefaultModel ? (provider, modelId) => { onSetDefaultModel(provider, modelId); focusModel(); } : undefined} />
-      </div>}
       {onThinkingLevelChange && <>
-        <div className="model-reasoning-modes">
-          <button type="button" aria-pressed={automatic} disabled={!canChangeReasoning} onClick={() => chooseLevel("auto")}>{t("chat.reasoningShort.auto")}</button>
-          {offAvailable && <button type="button" aria-pressed={!automatic && explicit === "off"} disabled={!canChangeReasoning} onClick={() => chooseLevel("off")}>{t("chat.reasoningShort.off")}</button>}
+        <div className="model-reasoning-caption">
+          <span id={`${id}-levels`}>{t("chat.reasoningMenuTitle")}</span>
+          {steps.length > 4 && <button type="button" aria-expanded={expanded} aria-controls={`${id}-choices`}
+            onClick={() => setExpandedModel(expanded ? null : modelKey)}>
+            {expanded ? t("i18n.collapse") : t("chat.moreReasoningLevels")}
+            <UiIcon name="dropdown" size={13} />
+          </button>}
         </div>
-        {steps.length > 1 ? <div className="model-reasoning-sliderGroup" data-dragging={dragging} data-inactive={!dragging && explicit === "off"}>
-          <div className="model-reasoning-track" style={{ "--reasoning-ratio": sliderValue / (steps.length - 1) } as CSSProperties}>
-            <div className="model-reasoning-fill" aria-hidden="true" />
-            <div className="model-reasoning-dots" aria-hidden="true">{steps.map(level => <span key={level} />)}</div>
-            <span className="model-reasoning-thumb" aria-hidden="true" />
-            <input ref={sliderRef} type="range" min={0} max={steps.length - 1} step="any" value={sliderValue}
-              disabled={!canChangeReasoning} aria-label={t("chat.reasoningMenuTitle")}
-              aria-valuetext={activeIndex < 0 ? reasoningLabel : `${label(steps[Math.max(0, activeIndex)])} (${steps[Math.max(0, activeIndex)]})`}
-              onPointerDown={event => {
-                if (!canChangeReasoning || event.button !== 0) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setDrag({ key: sliderKey, value: Number(event.currentTarget.value) });
-              }}
-              onPointerUp={event => {
-                if (!dragging) return;
-                chooseLevel(steps[Math.round(Number(event.currentTarget.value))]);
-                setDrag(null);
-              }}
-              onPointerCancel={() => setDrag(null)}
-              onLostPointerCapture={() => setDrag(null)}
-              onClick={event => { if (event.detail === 0) chooseLevel(steps[Math.round(Number(event.currentTarget.value))]); }}
+        {hasReasoning ? <div className="model-reasoning-choices" role="group" aria-labelledby={`${id}-levels`} id={`${id}-choices`}
+          style={{ gridTemplateColumns: `repeat(${Math.min(4, visibleSteps.length)}, minmax(0, 1fr))` }}>
+          {visibleSteps.map((level, index) => {
+            const selected = level === explicit;
+            const saved = level === savedDefaultThinkingLevel;
+            const name = label(level);
+            return <button type="button" key={level} className="model-reasoning-choice" data-level={level}
+              title={saved ? `${name} · ${t("chat.defaultThinking")}` : name}
+              disabled={!canChangeReasoning} aria-pressed={selected}
+              onClick={() => chooseLevel(level)}
               onKeyDown={event => {
+                if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
                 const direction = { ArrowRight: 1, ArrowUp: 1, PageUp: 1, ArrowLeft: -1, ArrowDown: -1, PageDown: -1 }[event.key];
                 if (direction === undefined && event.key !== "Home" && event.key !== "End") return;
                 event.preventDefault();
-                setDrag(null);
-                const next = event.key === "Home" ? 0 : event.key === "End" ? steps.length - 1
-                  : selectedIndex < 0 ? 0 : Math.max(0, Math.min(steps.length - 1, selectedIndex + (direction ?? 0)));
-                chooseLevel(steps[next]);
-              }}
-              onChange={event => {
-                const value = Number(event.target.value);
-                if (dragging) setDrag({ key: sliderKey, value });
-                else chooseLevel(steps[Math.round(value)]);
-              }} />
-          </div>
-          <div className="model-reasoning-scale" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }} aria-hidden="true">
-            {steps.map((level, index) => <span key={level} title={label(level)} data-active={index === activeIndex}>{label(level)}</span>)}
-          </div>
-        </div> : steps.length === 1 ? <div className="model-reasoning-single"><button type="button" aria-pressed={!automatic && explicit === steps[0]} disabled={!canChangeReasoning} onClick={() => chooseLevel(steps[0])}>{label(steps[0])}</button></div>
-          : <p className="model-reasoning-hint">{t("chat.reasoningUnavailable")}</p>}
+                const next = event.key === "Home" ? 0 : event.key === "End" ? visibleSteps.length - 1
+                  : Math.max(0, Math.min(visibleSteps.length - 1, index + (direction ?? 0)));
+                event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
+                chooseLevel(visibleSteps[next]);
+              }}>
+              <ReasoningWave level={level} active={selected && !modelSwitching} />
+              <span dir="auto">{name}</span>
+              {(saved || selected) && <UiIcon name={saved ? "star" : "check"} filled={saved} size={12}
+                className="model-reasoning-badge" />}
+            </button>;
+          })}
+        </div> : <p className="model-reasoning-hint">{t("chat.reasoningUnavailable")}</p>}
         {explicit && thinkingLevelMap?.[explicit] != null && thinkingLevelMap[explicit] !== explicit && <p className="model-reasoning-hint">{thinkingLevelMap[explicit]} · {explicit}</p>}
         {isStreaming && <p className="model-reasoning-hint">{t("chat.reasoningNextRequest")}</p>}
-        {onSetDefaultThinkingLevel && explicit && (explicit === "off" ? offAvailable : steps.includes(explicit)) && <button type="button" className="model-reasoning-saveDefault"
-          disabled={!canChangeReasoning || isSavedDefault} onClick={() => onSetDefaultThinkingLevel(explicit)}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill={isSavedDefault ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m12 3 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z" /></svg>
+        {onSetDefaultThinkingLevel && hasReasoning && <button type="button" role="switch" aria-checked={isSavedDefault}
+          aria-label={t("chat.saveDefaultThinking")} aria-busy={savingDefault || undefined} aria-disabled={savingDefault || undefined} className="model-reasoning-saveDefault"
+          disabled={!canChangeReasoning || !explicit || !steps.includes(explicit)} onClick={toggleDefault}>
+          <UiIcon name="star" size={16} filled={isSavedDefault} />
           {t(isSavedDefault ? "chat.defaultThinking" : "chat.saveDefaultThinking")}
+          <span className="model-reasoning-switch" aria-hidden="true" />
         </button>}
       </>}
     </div>, document.body)}

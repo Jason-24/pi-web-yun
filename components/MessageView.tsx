@@ -1,4 +1,5 @@
 "use client";
+import { UiIcon } from "./UiIcon";
 import { Disclosure } from "./Disclosure";
 
 import { Fragment, memo, useCallback, useState, useRef, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
@@ -325,14 +326,9 @@ function MessageCopyButton({ text, visible = true }: { text: string; visible?: b
       onMouseLeave={(e) => { if (!copied) e.currentTarget.style.color = "var(--text-dim)"; }}
     >
       {copied ? (
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
+        <UiIcon name="check" size={14} />
       ) : (
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-        </svg>
+        <UiIcon name="copy" size={14} />
       )}
       <span className="message-action-label">{copied ? t("i18n.copied") : t("i18n.copy")}</span>
     </button>
@@ -587,10 +583,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                   onMouseEnter={(e) => { e.currentTarget.style.color = "var(--accent)"; }}
                   onMouseLeave={(e) => { e.currentTarget.style.color = "var(--text-dim)"; }}
                 >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="15 10 20 15 15 20" />
-                    <path d="M4 4v7a4 4 0 0 0 4 4h12" />
-                  </svg>
+                  <UiIcon name="return" size={14} />
                    <span className="message-action-label">{t("i18n.editFromHere")}</span>
                 </button>
               )}
@@ -611,9 +604,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                     whiteSpace: "nowrap",
                   }}
                 >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
+                  <UiIcon name="close" size={14} />
                   <span className="message-action-label">{t("i18n.cancel")}</span>
                 </button>
               )}
@@ -635,12 +626,7 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
                   onMouseEnter={(e) => { if (!forking) e.currentTarget.style.color = "var(--accent)"; }}
                   onMouseLeave={(e) => { if (!forking) e.currentTarget.style.color = "var(--text-dim)"; }}
                 >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="6" y1="3" x2="6" y2="15" />
-                    <circle cx="18" cy="6" r="3" />
-                    <circle cx="6" cy="18" r="3" />
-                    <path d="M18 9a9 9 0 0 1-9 9" />
-                  </svg>
+                  <UiIcon name="branch" size={14} />
                    <span className="message-action-label">{forking ? t("i18n.creating") : t("i18n.newSession")}</span>
                 </button>
               )}
@@ -666,9 +652,7 @@ export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = n
       {estimatedTokens > 0 && (
         <span style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0, whiteSpace: "nowrap", color: "var(--text)" }} title={t("i18n.estimatedTokens")}>
           <span style={{ display: "flex", alignItems: "center", gap: 2, fontSize: 11, fontWeight: 400 }}>
-            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
-              <line x1="5" y1="1.5" x2="5" y2="8.5" /><polyline points="2 6 5 8.5 8 6" />
-            </svg>
+            <UiIcon name="down" size={10} />
             <span>{estimatedTokens}</span>
           </span>
           {tps !== null && (
@@ -1298,7 +1282,7 @@ function ToolCallBlock({ block, result, notRun, duration, startedAt, clock, onOp
             title={t("subagent.openTab")}
             aria-label={t("subagent.openTab")}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" /></svg>
+            <UiIcon name="agent" size={15} />
           </button>
         )}
         <button

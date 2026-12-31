@@ -134,6 +134,18 @@ test("a malformed cwd is not treated as a request to change global defaults", as
   assert.equal(await readFile(settingsPath, "utf8"), before);
 });
 
+test("clearing the thinking preference preserves every other setting and invalidates the list", async () => {
+  const before = await settings();
+  assert.equal((await save({ provider: "first-run-fixture", modelId: "one", thinkingLevel: null })).status, 400);
+  assert.deepEqual(await settings(), before);
+  assert.deepEqual(await save({ thinkingLevel: null }), {
+    status: 200, body: { ok: true, defaultThinkingLevel: null },
+  });
+  delete before.defaultThinkingLevel;
+  assert.deepEqual(await settings(), before);
+  assert.equal((await models()).body.savedDefaultThinkingLevel, null);
+});
+
 test("an opened project can save before its first chat and still reports project overrides", async () => {
   allowFileRoot(project);
   assert.equal((await save({ cwd: project, thinkingLevel: "medium" })).status, 200);
@@ -143,6 +155,7 @@ test("an opened project can save before its first chat and still reports project
   const refused = await save({ cwd: project, thinkingLevel: "low" });
   assert.equal(refused.status, 409);
   assert.equal(refused.body.reason, "project-scope");
+  assert.equal((await save({ cwd: project, thinkingLevel: null })).status, 409);
   assert.deepEqual(refused.body.keys, ["defaultThinkingLevel"]);
   assert.equal((await settings()).defaultThinkingLevel, "medium");
 });

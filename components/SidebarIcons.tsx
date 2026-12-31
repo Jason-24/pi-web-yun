@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
+import { UiIcon } from "./UiIcon";
 
 /**
  * Small stroke icons for the session sidebar: rows, group headers, menus and
- * the files tab. One 24 grid, stroked with `currentColor`, so the parent's
+ * the files tab. Stroked with `currentColor`, so the parent's
  * color (muted, dim, accent, danger) decides how they look. Decorative by
  * default (`aria-hidden`); pass `label` when the icon is the only thing that
  * says what it means (the running spinner in a row's status slot).
@@ -16,18 +17,12 @@ export interface SidebarIconProps {
 }
 
 /** Two collaborators, shared by the workspace rail and Agents settings. */
-export function AgentsIcon({ strokeWidth = 1.7, ...props }: SidebarIconProps & { strokeWidth?: number }) {
-  return <SidebarIcon {...props} strokeWidth={strokeWidth}>
-    <circle cx="9" cy="8" r="3" />
-    <path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 5.2a3 3 0 0 1 0 5.6M18 14.2a4 4 0 0 1 3 3.8v2" />
-  </SidebarIcon>;
+export function AgentsIcon(props: SidebarIconProps & { strokeWidth?: number }) {
+  return <UiIcon name="people" size={13} {...props} />;
 }
 
-export function HistoryIcon({ strokeWidth = 1.7, ...props }: SidebarIconProps & { strokeWidth?: number }) {
-  return <SidebarIcon {...props} strokeWidth={strokeWidth}>
-    <path d="M4 8a8.5 8.5 0 1 1-1 4" />
-    <path d="M4 3.5V8h4.5M12 7.5v5l3.5 2" />
-  </SidebarIcon>;
+export function HistoryIcon(props: SidebarIconProps & { strokeWidth?: number }) {
+  return <UiIcon name="history" size={13} {...props} />;
 }
 
 function SidebarIcon({ size = 13, className, label, strokeWidth = 2, children }: SidebarIconProps & {
@@ -53,28 +48,16 @@ function SidebarIcon({ size = 13, className, label, strokeWidth = 2, children }:
 }
 
 export function PlusIcon(props: SidebarIconProps) {
-  return <SidebarIcon {...props}><path d="M12 5v14M5 12h14" /></SidebarIcon>;
+  return <UiIcon name="plus" size={13} {...props} />;
 }
 
 /** Horizontal dots: the "⋯" of a row or group. */
 export function MoreIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-      <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="more" size={13} {...props} />;
 }
 
 export function ArchiveIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <rect x="3" y="4" width="18" height="5" rx="1" />
-      <path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9" />
-      <path d="M10 13h4" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="archive" size={13} {...props} />;
 }
 
 export function RestoreIcon(props: SidebarIconProps) {
@@ -108,23 +91,16 @@ export function PinOffIcon(props: SidebarIconProps) {
 
 /**
  * Points right; a class on it turns it down for an expanded section. Section
- * headers pass `strokeWidth={3}`: at their 12px that is a 1.5px line, as
+ * headers pass `strokeWidth={2.5}` to keep a 1.5px line at 12px, as
  * firm as their bold label. Elsewhere (menus, the archive's Back, the
  * pickers) it keeps the stroke of the icons beside it.
  */
-export function ChevronIcon({ strokeWidth, ...props }: SidebarIconProps & { strokeWidth?: number }) {
-  return <SidebarIcon {...props} strokeWidth={strokeWidth}><path d="m9 6 6 6-6 6" /></SidebarIcon>;
+export function ChevronIcon(props: SidebarIconProps & { strokeWidth?: number }) {
+  return <UiIcon name="next" size={13} {...props} />;
 }
 
 export function BranchIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <line x1="6" y1="3" x2="6" y2="15" />
-      <circle cx="18" cy="6" r="3" />
-      <circle cx="6" cy="18" r="3" />
-      <path d="M18 9a9 9 0 0 1-9 9" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="branch" size={13} {...props} />;
 }
 
 export function ConversationBranchesIcon(props: SidebarIconProps) {
@@ -187,40 +163,23 @@ export function DotOutlineIcon(props: SidebarIconProps) {
 }
 
 export function CheckIcon(props: SidebarIconProps) {
-  return <SidebarIcon {...props}><path d="M20 6 9 17l-5-5" /></SidebarIcon>;
+  return <UiIcon name="check" size={13} {...props} />;
 }
 
 export function CloseIcon(props: SidebarIconProps) {
-  return <SidebarIcon {...props}><path d="M18 6 6 18M6 6l12 12" /></SidebarIcon>;
+  return <UiIcon name="close" size={13} {...props} />;
 }
 
 export function SidebarToggleIcon({ open, ...props }: SidebarIconProps & { open: boolean }) {
-  return (
-    <SidebarIcon {...props} strokeWidth={1.7}>
-      <rect x="3" y="4" width="18" height="16" rx="3" />
-      <path d="M9 4v16" />
-      <path d={open ? "m16 9-3 3 3 3" : "m13 9 3 3-3 3"} />
-    </SidebarIcon>
-  );
+  return <UiIcon name={open ? "sidebar-close" : "sidebar"} size={13} {...props} />;
 }
 
 export function FolderIcon({ open = false, ...props }: SidebarIconProps & { open?: boolean }) {
-  return (
-    <SidebarIcon {...props}>
-      <path d={open
-        ? "M6 14l1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.5 6a2 2 0 0 1-1.94 1.5H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2"
-        : "M3 8a2 2 0 0 1 2-2h3.4l1.9 1.9H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"} />
-    </SidebarIcon>
-  );
+  return <UiIcon name={open ? "folder-open" : "folder"} size={13} {...props} />;
 }
 
 export function ComposeIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
-      <path d="m16 3 5 5M10 14l1-4L18 3a2.12 2.12 0 0 1 3 3l-7 7Z" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="compose" size={13} {...props} />;
 }
 
 export function FileIcon(props: SidebarIconProps) {
@@ -233,12 +192,7 @@ export function FileIcon(props: SidebarIconProps) {
 }
 
 export function FolderPlusIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <path d="M3 8a2 2 0 0 1 2-2h3.4l1.9 1.9H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-      <path d="M12 11v5M9.5 13.5h5" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="folder-plus" size={13} {...props} />;
 }
 
 /** The folder with an arrow out of it: in the OS file manager, outside Pi Web. */
@@ -252,94 +206,45 @@ export function FolderOpenIcon(props: SidebarIconProps) {
 }
 
 export function TerminalIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <polyline points="4 17 10 11 4 5" />
-      <line x1="12" y1="19" x2="20" y2="19" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="terminal" size={13} {...props} />;
 }
 
 export function ClockIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="clock" size={13} {...props} />;
 }
 
 export function SearchIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-4-4" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="search" size={13} {...props} />;
 }
 
 export function UploadIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <path d="m17 8-5-5-5 5" />
-      <path d="M12 3v12" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="upload" size={13} {...props} />;
 }
 
 export function DownloadIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <path d="m7 10 5 5 5-5" />
-      <path d="M12 15V3" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="download" size={13} {...props} />;
 }
 
 export function CopyIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="copy" size={13} {...props} />;
 }
 
 export function RefreshIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-      <path d="M3 3v5h5" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="refresh" size={13} {...props} />;
 }
 
 /** Git changes: a commit on a line. */
 export function ChangesIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M3 12h6M15 12h6" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="commit" size={13} {...props} />;
 }
 
 /** What the file tree lists: the files tab's ignored-files switch. */
 export function EyeIcon(props: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props}>
-      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-      <circle cx="12" cy="12" r="3" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="eye" size={13} {...props} />;
 }
 
 export function MessageIcon(props: SidebarIconProps) {
-  return <SidebarIcon {...props}>
-    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-  </SidebarIcon>;
+  return <UiIcon name="chat" size={13} {...props} />;
 }
 
 /** "@ mention in chat": the files tab's and the file viewer's insert-a-reference button. */
@@ -359,12 +264,7 @@ export function MentionPathIcon({ size = 13, className }: { size?: number; class
 }
 
 export function MentionIcon({ size = 11, ...props }: SidebarIconProps) {
-  return (
-    <SidebarIcon {...props} size={size} strokeWidth={2.2}>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
-    </SidebarIcon>
-  );
+  return <UiIcon name="mention" size={size} {...props} />;
 }
 
 /**

@@ -2,9 +2,9 @@
 
 import type { MessageKey } from "@/lib/i18n/types";
 
-import { useId, type ReactNode, type Ref } from "react";
+import { useId, type Ref } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import { HistoryIcon } from "./SidebarIcons";
+import { UiIcon } from "./UiIcon";
 import { AppUpdateButton } from "./AppUpdateButton";
 
 export type WorkspacePanel = "archive" | "history" | "system" | "tools" | "agents" | "branches" | "session" | "debug";
@@ -16,29 +16,12 @@ export const WORKSPACE_VIEW_LABELS: Record<WorkspaceView, MessageKey> = {
   agents: "agentSwitcher.title", branches: "i18n.branches", session: "session.title", debug: "debug.title",
 };
 
-function ViewIcon({ view }: { view: WorkspaceView }) {
-  if (view === "history") return <HistoryIcon size={20} />;
-  let shape: ReactNode;
-  switch (view) {
-    case "home":
-      shape = <><path d="m3.5 10 8.5-7 8.5 7v8.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" /><path d="M9 20.5v-6h6v6" /></>;
-      break;
-    case "chat":
-      shape = <path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3v-14a2 2 0 0 1 1-2Z" />;
-      break;
-    case "system":
-      shape = <><path d="M6 3.5h8l4 4v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2Z" /><path d="M14 3.5v4h4M8 11l2 2-2 2m4 0h3" /></>;
-      break;
-    case "tools":
-      shape = <><rect x="3.5" y="7.5" width="17" height="13" rx="2" /><path d="M9 7.5v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3.5 13h17M10.5 13v1.5h3V13" /></>;
-      break;
-    case "settings":
-      shape = <><path d="M4 7h10M18 7h2M4 17h2m4 0h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></>;
-      break;
-    default:
-      return null;
+function ViewIcon({ view, active }: { view: WorkspaceView; active: boolean }) {
+  if (view === "home" || view === "chat" || view === "system" || view === "tools") {
+    return <UiIcon name={active ? `${view}-filled` : view} size={20} />;
   }
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shape}</svg>;
+  if (view === "history" || view === "settings") return <UiIcon name={view} size={20} />;
+  return null;
 }
 
 interface Props {
@@ -77,7 +60,7 @@ export function WorkspaceNavigation({ activeView, conversationAvailable, inspect
         data-workspace-view={view} aria-label={label} aria-describedby={disabled ? sessionRequiredId : undefined}
         title={disabled ? `${label} · ${t("navigation.sessionRequired")}` : label}
         aria-current={activeView === view ? "page" : undefined} disabled={disabled} onClick={() => onNavigate(view)}>
-        <ViewIcon view={view} /><span className="workbench-settings-label">{label}</span>
+        <ViewIcon view={view} active={activeView === view} /><span className="workbench-settings-label">{label}</span>
       </button>;
     })}
   </nav>;
