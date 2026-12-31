@@ -22,6 +22,7 @@ const {
   providerRuntimeName,
   providerSidebarLabel,
   providerMatchesSearch,
+  readModelsConfigDraft,
   removeModelEntries,
   renameProviderEntry,
   savedModelIds,
@@ -36,12 +37,36 @@ const {
   updateHeaderRow,
 } = await jiti.import("./models-config-helpers.ts");
 
+test("the models editor refuses malformed rows before they become an autosave draft", () => {
+  for (const model of [null, {}, { name: "Missing ID" }, { id: 42 }, { id: null }]) {
+    const config = { providers: { relay: { models: [{ id: "keep" }, model] } } };
+    assert.throws(() => readModelsConfigDraft(config), { message: 'providers["relay"].models[1].id' });
+    assert.equal(config.providers.relay.models.length, 2);
+  }
+  for (const provider of [null, [], { models: {} }, { name: 1 }, { models: [{ id: "m", name: {} }] },
+    { models: [{ id: "m", input: {} }] }]) {
+    assert.throws(() => readModelsConfigDraft({ providers: { relay: provider } }), TypeError);
+  }
+  for (const config of [null, [], { providers: [] }, { providers: "invalid" }]) {
+    assert.throws(() => readModelsConfigDraft(config), TypeError);
+  }
+});
+
+test("reading a models draft preserves extension fields, overrides and editable empty IDs", () => {
+  const config = { extra: 1, providers: {
+    relay: { custom: true, models: [{ id: "m", input: ["text"], extra: 42 }, { id: "" }] },
+    managed: { modelOverrides: { m: { contextWindow: 4096 } } },
+  } };
+  assert.equal(readModelsConfigDraft(config), config);
+  assert.deepEqual(readModelsConfigDraft({ extra: 1 }), { extra: 1, providers: {} });
+});
+
 test("the models.json draft is measured against the file as loaded and as saved", async () => {
   const source = await readFile(new URL("./ModelsConfig.tsx", import.meta.url), "utf8");
   assert.match(source, /setConfig\(normalized\);\s*setSavedConfigJson\(JSON\.stringify\(normalized\)\);/);
   assert.match(source, /setSavedOk\(true\);\s*setSavedConfigJson\(draftSnapshot\);/);
   assert.match(source, /!sameModelsConfigDraft\(config, savedConfig\)/);
-  assert.match(source, /onDirtyChange\?\.\(dirty\)/);
+  assert.match(source, /onDirtyChange\?\.\(dirty, saving\)/);
 });
 
 test("the models.json footer has no manual save before the file loads", () => {

@@ -380,6 +380,11 @@ export function AppShell() {
   }, []);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const settingsExitRef = useRef<((afterClose: () => void) => void) | null>(null);
+  const runAfterSettingsClose = useCallback((navigate: () => void) => {
+    if (settingsExitRef.current) settingsExitRef.current(navigate);
+    else navigate();
+  }, []);
   const [settingsModelsTarget, setSettingsModelsTarget] = useState<ModelsSettingsTarget | null>(null);
   // The plain Settings button opens a phone's Settings on its list of sections; shortcuts open theirs.
   const [settingsOpenAtHome, setSettingsOpenAtHome] = useState(false);
@@ -1494,7 +1499,7 @@ export function AppShell() {
         once,
         onClick: () => {
           window.focus();
-          if (targetSession) handleSelectSession(targetSession);
+          if (targetSession) runAfterSettingsClose(() => handleSelectSession(targetSession));
         },
       });
     };
@@ -1510,7 +1515,7 @@ export function AppShell() {
         }
       });
     }
-  }, [handleSelectSession, locale, notificationPreferences]);
+  }, [handleSelectSession, locale, notificationPreferences, runAfterSettingsClose]);
 
   const handleAgentEnd = useCallback((end: AgentEndInfo) => {
     // The sidebar's reload merges the selected session's new row into it
@@ -2495,8 +2500,7 @@ export function AppShell() {
       setSettingsSection(getLastSettingsSection(projectTrustCwd));
     });
   };
-  const navigateWorkspace = (view: WorkspaceView) => {
-    if (view === "settings") return showSettings();
+  const openWorkspaceView = (view: Exclude<WorkspaceView, "settings">) => {
     setExpandedPane("conversation");
     dismissSidebarPeek();
     if (view === "home") {
@@ -2538,6 +2542,11 @@ export function AppShell() {
     if (isMobile) setSidebarOpen(false);
   };
 
+  const navigateWorkspace = (view: WorkspaceView) => {
+    if (view === "settings") return showSettings();
+    runAfterSettingsClose(() => openWorkspaceView(view));
+  };
+
   const settingsNavigation = <WorkspaceNavigation activeView={currentView}
     conversationAvailable={Boolean(selectedSession || effectiveNewSessionCwd)} inspectionAvailable={showChat} sessionAvailable={Boolean(selectedSession)} mobile={isMobile}
     homeButtonRef={sidebarHomeRef} onHomeHover={sidebarPeek.show} onHomeLeave={sidebarPeek.scheduleHide} onPrepareSettings={prepareSettings} onNavigate={navigateWorkspace} />;
@@ -2545,6 +2554,7 @@ export function AppShell() {
   const sidebarContent = (
     <>
       <SessionSidebar
+        requestNavigation={runAfterSettingsClose}
         onOpenArchive={openArchiveWorkspace}
         onArchiveStateChange={setArchiveSnapshot}
         fileExplorerTarget={isWorkbenchDesktop || (filePickerActive && fileWorkspaceOpen) ? fileExplorerDock : null}
@@ -3320,6 +3330,7 @@ export function AppShell() {
           <Suspense fallback={null}>
             {settingsSection && (
               <SettingsPanel embedded
+                workspaceExitRef={settingsExitRef}
                 returnSessionTitle={showChat ? (selectedSession ? sessionDisplayTitle(selectedSession) : translate("navigation.chat")) : undefined}
                 workspaceActions={inlineSettingsActions && (
                   <div ref={topBarRef} className="settings-workspace-actions">

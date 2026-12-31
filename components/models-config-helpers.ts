@@ -1,3 +1,6 @@
+import { isRecord } from "@/lib/is-record";
+import type { ModelsJson } from "./model-config-types";
+
 export interface CompatEntry {
   compat?: Record<string, unknown>;
 }
@@ -87,6 +90,28 @@ export function serializeHeaderRows(rows: readonly HeaderRow[]): Record<string, 
 /** The parts of models.json the rename tracking needs. */
 export interface ModelsConfigDraft {
   providers?: Record<string, { models?: { id: string; name?: string }[] }>;
+}
+
+/** Check the structure the list renders before accepting a draft. Never drop
+ * a malformed row since the next autosave replaces the whole file. */
+export function readModelsConfigDraft(value: unknown): ModelsJson {
+  if (!isRecord(value)) throw new TypeError("models.json");
+  if (value.providers === undefined) return { ...value, providers: {} };
+  if (!isRecord(value.providers)) throw new TypeError("providers");
+  for (const [id, provider] of Object.entries(value.providers)) {
+    const path = `providers[${JSON.stringify(id)}]`;
+    if (!isRecord(provider)) throw new TypeError(path);
+    if (provider.name != null && typeof provider.name !== "string") throw new TypeError(`${path}.name`);
+    if (provider.models === undefined) continue;
+    if (!Array.isArray(provider.models)) throw new TypeError(`${path}.models`);
+    for (const [index, model] of provider.models.entries()) {
+      const row = `${path}.models[${index}]`;
+      if (!isRecord(model) || typeof model.id !== "string") throw new TypeError(`${row}.id`);
+      if (model.name != null && typeof model.name !== "string") throw new TypeError(`${row}.name`);
+      if (model.input != null && !Array.isArray(model.input) && typeof model.input !== "string") throw new TypeError(`${row}.input`);
+    }
+  }
+  return value as ModelsJson;
 }
 
 /** Snapshot of the model ids models.json holds, by provider and slot. */

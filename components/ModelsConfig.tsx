@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useId, useState, useEffect, useEffectEvent, useCallback, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useContext, useId, useState, useEffect, useEffectEvent, useLayoutEffect, useCallback, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { useI18n } from "@/hooks/useI18n";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
@@ -21,6 +21,7 @@ import {
   moveModelEntry,
   providerRuntimeName,
   providerSidebarLabel,
+  readModelsConfigDraft,
   savedModelIds,
   savedProviderNames,
   sortModelEntries,
@@ -260,12 +261,13 @@ function DefaultModelSetting({ defaults, onConfigure }: {
   </details>;
 }
 
-export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTarget = null, onDirtyChange }: {
+export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTarget = null, onDirtyChange, pauseAutosave = false }: {
   onClose: () => void; embedded?: boolean; cwd?: string | null;
   /** The pane to open on instead of the remembered one, or the Add provider picker. */
   initialTarget?: ModelsSettingsTarget | null;
   /** Reports whether closing Settings would discard a models.json draft. */
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange?: (dirty: boolean, saving: boolean) => void;
+  pauseAutosave?: boolean;
 }) {
   const { t } = useI18n();
   const navigation = useContext(ConfigDetailNavigationContext);
@@ -404,9 +406,9 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
 
   useEffect(() => {
     fetch("/api/models-config")
-      .then((r) => readJsonOrThrow<ModelsJson>(r))
+      .then((r) => readJsonOrThrow<unknown>(r))
       .then((d) => {
-        const normalized = d.providers ? d : { ...d, providers: {} };
+        const normalized = readModelsConfigDraft(d);
         setConfig(normalized);
         setSavedConfigJson(JSON.stringify(normalized));
         savedProvidersRef.current = new Set(Object.keys(normalized.providers ?? {}));
@@ -766,21 +768,23 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, initialTar
     return () => clearTimeout(timer);
   }, [savedOk, savedConfigJson]);
 
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
+  // Publish the new baseline and write state together before Settings decides
+  // whether an exit requested during the write would discard a later edit.
+  useLayoutEffect(() => {
+    onDirtyChange?.(dirty, saving);
+  }, [dirty, saving, onDirtyChange]);
 
   // Save shortly after the last edit. A pending provider id waits for Rename,
   // and a model without an id waits until one is typed.
   const incomplete = Object.values(config.providers ?? {}).some((entry) => entry.models?.some((model) => !model.id.trim()));
-  const readyToSave = dirty && !saving && !loadError && !pendingRename && !incomplete && !saveError;
-  useEffect(() => {
+  const readyToSave = dirty && !pauseAutosave && !saving && !loadError && !pendingRename && !incomplete && !saveError;
+  useLayoutEffect(() => {
     if (!readyToSave) return;
     const timer = setTimeout(() => void saveDraft(), 700);
     return () => clearTimeout(timer);
   }, [config, readyToSave]);
   useEffect(() => () => {
-    onDirtyChange?.(false);
+    onDirtyChange?.(false, false);
   }, [onDirtyChange]);
 
   const discardChanges = useCallback(() => {

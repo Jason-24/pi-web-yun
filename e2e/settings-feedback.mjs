@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { openProviderSettings, openSettings } from "./settings.mjs";
+import { replyToWorkspace } from "./settings-workspace-fixture.mjs";
 
 const browser = await chromium.launch({ headless: true, channel: process.env.E2E_BROWSER_CHANNEL || (process.platform === "win32" ? "msedge" : undefined) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: "en-US", reducedMotion: "reduce" });
@@ -25,13 +26,10 @@ await context.route("**/api/**", async (route) => {
     : route.fulfill({json:{oauthProviders:[],apiKeyProviders:[{id:"deepseek",displayName:"DeepSeek",configured:true,modelCount:2}]}});
   if (path === "/api/models/enabled" && route.request().method() === "PUT") resyncs.push(route.request().postDataJSON());
   if (path === "/api/models/enabled") return route.fulfill({ json: { allEnabled: true, patterns: null, stalePatterns: [], enabledTotal: 2, availableTotal: 2, scope: "global", editable: true, providers: [] } });
-  if (path === "/api/sessions") return route.fulfill({ json: { sessions: [], runningSessionIds: [], awaitingInputSessionIds: [] } });
-  if (path === "/api/sessions/ui-state") return route.fulfill({ json: { state: { version: 1, revision: 1, sessions: {}, projects: {} } } });
-  if (path === "/api/home") return route.fulfill({ json: { home: "C:/Users/test" } });
-  return route.fulfill({ json: {} });
+  return replyToWorkspace(path, route.request(), json => route.fulfill({ json }));
 });
 try {
- await page.goto(`${process.env.E2E_URL || "http://127.0.0.1:30141"}/`,{waitUntil:"domcontentloaded",timeout:120000});
+ await page.goto(`${process.env.E2E_URL || "http://127.0.0.1:30141"}/?home=1`,{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole('button',{name:'Open project',exact:true}).waitFor();
  const settings=await openSettings(page,'Models');
  const notice=settings.locator('.models-load-notice');
@@ -78,7 +76,43 @@ try {
  assert.equal(configs[1].providers.relay.baseUrl, 'https://fixture.invalid/v2');
  assert.equal(configs[2].providers['relay-new'].baseUrl, 'https://fixture.invalid/v3');
  assert.deepEqual(resyncs.map(body => body.renames), [[], [], [{ from: 'relay', to: 'relay-new' }]]);
- await page.keyboard.press('Escape');
+
+ // Reverting during a PUT looks clean against the old snapshot. Closing must
+ // wait for that write, then compare the draft with what was actually saved.
+ const nextWrite = page.waitForRequest(r => r.url().endsWith('/api/models-config') && r.method() === 'PUT');
+ holdSave = new Promise(resolve => { release = resolve; });
+ await baseUrl.fill('https://fixture.invalid/v4');
+ await nextWrite;
+ await baseUrl.fill('https://fixture.invalid/v3');
+ await settings.locator('.settings-workspace-back').click();
+ assert.ok(await settings.isVisible(), 'An in-flight write cannot silently lose a reverted edit');
+ release();
+ const discard = page.getByRole('dialog', { name: 'Discard unsaved settings?' });
+ await discard.waitFor();
+ await page.waitForTimeout(900); // Past the autosave delay while the decision is pending.
+ assert.equal(configs.length, 4, 'Confirming discard pauses autosave');
+ await discard.getByRole('button', { name: 'Keep editing' }).click();
+ await footer.getByText(/^Saved/).waitFor();
+ assert.equal(configs[4].providers['relay-new'].baseUrl, 'https://fixture.invalid/v3');
+
+ await page.locator('.workbench-home-button').hover();
+ const session = page.locator('[data-sidebar-peek] .session-tree-session a').first();
+ await session.waitFor({timeout:5000});
+ await baseUrl.fill('https://fixture.invalid/sidebar');
+ await session.click();
+ await discard.waitFor({timeout:5000});
+ await discard.getByRole('button', { name: 'Keep editing' }).click();
+ assert.equal(await baseUrl.inputValue(), 'https://fixture.invalid/sidebar');
+ assert.equal(new URL(page.url()).searchParams.get('session'), null);
+
+ await baseUrl.fill('https://fixture.invalid/discard');
+ await page.locator('.workbench-home-button').click();
+ await discard.waitFor();
+ await page.waitForTimeout(900);
+ await discard.getByRole('button', { name: 'Discard and close' }).click();
+ await settings.waitFor({state:'hidden'});
+ assert.equal(configs.length, 5, 'Leaving through the rail discards the pending edit without a PUT');
+ await openSettings(page, 'Models');
  await settings.getByText('No models are available. Configure a provider first, then try again.',{exact:true}).waitFor();
  await settings.locator('.model-defaults-empty').getByRole('button',{name:'Add provider',exact:true}).click();
  await page.getByRole('dialog').waitFor();

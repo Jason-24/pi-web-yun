@@ -200,6 +200,8 @@ export interface SelectSessionOptions {
 }
 
 interface Props {
+  /** Confirm leaving the workspace before changing the sidebar's cwd or session. */
+  requestNavigation: (navigate: () => void) => void;
   /** The application hosts archived sessions in the central workspace. */
   onOpenArchive?: (projectKey?: string) => void;
   onArchiveStateChange?: (snapshot: ArchiveSnapshot) => void;
@@ -311,7 +313,7 @@ export { sameIdsOr };
 export { nearestEnabledKey, handOffDisabledKeyFocus };
 
 export const SessionSidebar = memo(SessionSidebarView);
-function SessionSidebarView({ onOpenArchive, onArchiveStateChange, fileExplorerTarget, fileDockVisible = true, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange, onRemovedProjectsChange, visible = true }: Props) {
+function SessionSidebarView({ requestNavigation, onOpenArchive, onArchiveStateChange, fileExplorerTarget, fileDockVisible = true, selectedSessionId, onSelectSession, onSelectSideChat, onNewSession, onOpenSettings, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onRevealFiles, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionActivityChange, onSessionsChange, onRemovedProjectsChange, visible = true }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
@@ -1050,14 +1052,14 @@ function SessionSidebarView({ onOpenArchive, onArchiveStateChange, fileExplorerT
   // so the chat shows the old session until it can show the new one instead of
   // a "Loading session..." frame. The cwd moves with the pick, not before it.
   const handleSelectSessionFromList = useCallback((s: SessionInfo, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
-    const select = () => {
+    const select = () => requestNavigation(() => {
       setAllSessions((current) => current.some((session) => session.id === s.id) ? current : [s, ...current]);
       if (s.cwd) setSelectedCwd(s.cwd);
       onSelectSession(s, false, entryId, blockIndex, options);
-    };
+    });
     if (s.id === selectedSessionIdRef.current) select();
     else selectWhenSessionViewReady(s.id, select, SELECT_WAIT_MS, Date.parse(s.modified));
-  }, [onSelectSession, setAllSessions]);
+  }, [onSelectSession, requestNavigation, setAllSessions]);
 
   // A row the pointer rests on, or presses, is read ahead. Never the open
   // session: its view is cached when the chat leaves it, wider than a read.
@@ -1072,13 +1074,13 @@ function SessionSidebarView({ onOpenArchive, onArchiveStateChange, fileExplorerT
   // path like a session pick, and the shell gets the target's project so it
   // adopts it up front: a session in another project closes the previous
   // project's file tabs instead of being mistaken for identity hydration.
-  const startNewSessionIn = useCallback(({ cwd, projectKey, projectRoot, carryComposer }: NewSessionTarget) => {
+  const startNewSessionIn = useCallback(({ cwd, projectKey, projectRoot, carryComposer }: NewSessionTarget) => requestNavigation(() => {
     if (projectKey && projectRoot) rememberOpenedProject(projectKey, projectRoot);
     // A worktree without sessions has no other source of identity yet.
     rememberProject({ cwd, projectKey, projectRoot });
     setSelectedCwd(cwd);
     onNewSession?.(createTempSessionId(), cwd, projectKey, carryComposer ? { carryComposer: true } : undefined);
-  }, [onNewSession, rememberProject, rememberOpenedProject]);
+  }), [onNewSession, rememberProject, rememberOpenedProject, requestNavigation]);
   // The handle below is made once: it calls the newest closure.
   const startNewSessionInRef = useRef(startNewSessionIn);
   startNewSessionInRef.current = startNewSessionIn;
@@ -1086,11 +1088,14 @@ function SessionSidebarView({ onOpenArchive, onArchiveStateChange, fileExplorerT
   const deleteArchivedSessionRef = useRef<(sessionId: string) => Promise<boolean>>(async () => false);
   const deleteArchivedSessionsRef = useRef<(sessionIds: readonly string[]) => Promise<boolean>>(async () => false);
 
+  const selectSideChat = useCallback((session: SessionInfo) => {
+    requestNavigation(() => onSelectSideChat(session));
+  }, [onSelectSideChat, requestNavigation]);
   const openSessionRef = useRef<(sessionId: string) => boolean>(() => false);
   openSessionRef.current = (sessionId) => {
     const session = allSessions.find((item) => item.id === sessionId);
     if (!session) return false;
-    if (session.relation?.kind === "side" && session.id !== selectedSessionId) onSelectSideChat(session);
+    if (session.relation?.kind === "side" && session.id !== selectedSessionId) selectSideChat(session);
     else handleSelectSessionFromList(session);
     return true;
   };
@@ -1459,7 +1464,7 @@ function SessionSidebarView({ onOpenArchive, onArchiveStateChange, fileExplorerT
   // stay as they were.
   const openArchiveView = useCallback((projectKey?: string) => {
     setMenu(null);
-    if (onOpenArchive) { onOpenArchive(projectKey); return; }
+    if (onOpenArchive) return requestNavigation(() => onOpenArchive(projectKey));
     setArchiveView(true);
     // Search results would cover it.
     setSessionSearchOpen(false);
@@ -1472,7 +1477,7 @@ function SessionSidebarView({ onOpenArchive, onArchiveStateChange, fileExplorerT
     }
     treeRevealIdRef.current += 1;
     setArchiveReveal({ id: treeRevealIdRef.current, at: Date.now(), rowKey: `archive:${projectKey}`, block: "start" });
-  }, [archiveCollapsed, onOpenArchive, setArchiveView, switchTab]);
+  }, [archiveCollapsed, onOpenArchive, requestNavigation, setArchiveView, switchTab]);
 
   // Opening the archive hides the tree that held focus (the footer link, a
   // menu's opener, the toast's View) and Back removes the archive's own
@@ -2861,7 +2866,7 @@ function SessionSidebarView({ onOpenArchive, onArchiveStateChange, fileExplorerT
           )}
           selectedSessionId={selectedSessionId}
           onSelectSession={handleSelectSessionFromList}
-          onSelectSideChat={onSelectSideChat}
+          onSelectSideChat={selectSideChat}
           sessions={allSessions}
           archivedSessionIds={archiveIndex.ids}
           projectNames={projectNames}

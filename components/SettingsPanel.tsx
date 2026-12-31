@@ -2,7 +2,7 @@
 
 import { UiIcon } from "./UiIcon";
 import dynamic from "next/dynamic";
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { useBackToClose } from "@/hooks/useBackToClose";
 import { dropPageEntries } from "@/lib/back-entries";
 import { useI18n } from "@/hooks/useI18n";
@@ -51,8 +51,11 @@ const AgentsConfig = memo(dynamic(() => import("./AgentsConfig").then((mod) => m
 const PluginsConfig = memo(dynamic(() => import("./PluginsConfig").then((mod) => mod.PluginsConfig)));
 const McpConfig = memo(dynamic(() => import("./McpConfig").then((mod) => mod.McpConfig)));
 
+type SettingsExit = { afterClose?: () => void };
+
 interface Props {
   embedded?: boolean;
+  workspaceExitRef?: Ref<(afterClose: () => void) => void>;
   workspaceActions?: ReactNode;
   returnSessionTitle?: string;
   cwd: string | null;
@@ -806,6 +809,7 @@ function usePhoneSettingsLevel(isPhone: boolean, openAtHome: boolean) {
 
 export function SettingsPanel({
   embedded = false,
+  workspaceExitRef,
   workspaceActions,
   returnSessionTitle,
   cwd,
@@ -876,29 +880,46 @@ export function SettingsPanel({
     observer.observe(nav);
     return () => observer.disconnect();
   }, [isPhone, section, t]);
-  const onClose = useCallback(() => {
+  const finishExit = useCallback(({ afterClose }: SettingsExit) => {
     dropHistory();
     closeSettings();
+    afterClose?.();
   }, [closeSettings, dropHistory]);
   const dirtySectionsRef = useRef<Set<SettingsSection>>(new Set());
-  const [confirmClose, setConfirmClose] = useState<"close" | "archive" | null>(null);
+  const [modelsSaving, setModelsSaving] = useState(false);
+  const [exitAfterSave, setExitAfterSave] = useState<SettingsExit | null>(null);
+  const [confirmClose, setConfirmClose] = useState<SettingsExit | null>(null);
   const reportDirty = useCallback((id: SettingsSection, dirty: boolean) => {
     if (dirty) dirtySectionsRef.current.add(id);
     else dirtySectionsRef.current.delete(id);
   }, []);
-  const onModelsDirtyChange = useCallback((dirty: boolean) => reportDirty("models", dirty), [reportDirty]);
+  const onModelsDirtyChange = useCallback((dirty: boolean, saving: boolean) => {
+    reportDirty("models", dirty);
+    setModelsSaving(saving);
+  }, [reportDirty]);
   const onAgentsDirtyChange = useCallback((dirty: boolean) => reportDirty("agents", dirty), [reportDirty]);
   const onMcpDirtyChange = useCallback((dirty: boolean) => reportDirty("mcp", dirty), [reportDirty]);
-  const requestExit = useCallback((destination: "close" | "archive") => {
+  const requestExit = useCallback((destination: SettingsExit) => {
+    // A submitted write cannot be discarded. Wait for its result and check
+    // the draft against the file that actually made it to disk.
+    if (modelsSaving) {
+      setExitAfterSave(destination);
+      return;
+    }
     if (dirtySectionsRef.current.size > 0) {
       setConfirmClose(destination);
       return;
     }
-    onClose();
-    if (destination === "archive") onOpenArchive();
-  }, [onClose, onOpenArchive]);
-  const requestClose = useCallback(() => requestExit("close"), [requestExit]);
-  const requestArchive = useCallback(() => requestExit("archive"), [requestExit]);
+    finishExit(destination);
+  }, [finishExit, modelsSaving]);
+  useEffect(() => {
+    if (!exitAfterSave || modelsSaving) return;
+    setExitAfterSave(null);
+    requestExit(exitAfterSave);
+  }, [exitAfterSave, modelsSaving, requestExit]);
+  useImperativeHandle(workspaceExitRef, () => afterClose => requestExit({ afterClose }), [requestExit]);
+  const requestClose = useCallback(() => requestExit({}), [requestExit]);
+  const requestArchive = useCallback(() => requestExit({ afterClose: onOpenArchive }), [requestExit, onOpenArchive]);
   // The system Back: up a level, as the header's Back, then out of Settings.
   // Held at every level (#2228/#2278), so the entries under Settings' own ones
   // stay put; Back at home goes through requestClose so a dirty section confirms.
@@ -1109,7 +1130,8 @@ export function SettingsPanel({
           {sectionHost("typography", <TypographySettings />)}
           {sectionHost("notifications", <NotificationSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} />)}
           {sectionHost("tools", <ToolSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} />)}
-          {sectionHost("models", <ModelsConfig embedded cwd={cwd} initialTarget={initialSection === "models" ? modelsTarget : null} onDirtyChange={onModelsDirtyChange} onClose={requestClose} />)}
+          {sectionHost("models", <ModelsConfig embedded cwd={cwd} initialTarget={initialSection === "models" ? modelsTarget : null}
+            onDirtyChange={onModelsDirtyChange} pauseAutosave={!!(confirmClose || exitAfterSave)} onClose={requestClose} />)}
           {/* Visited sections stay mounted, so the ones whose answer depends on trust take the page's
               status and load again in place when trusting from Settings › MCP changes it. */}
           {cwd && sectionHost("skills", <SkillsConfig embedded key={cwd} cwd={cwd} trust={projectTrust} onTrustProject={onOpenTrustDialog} onProjectTrustChanged={onProjectTrustChanged} onClose={requestClose} />)}
@@ -1126,11 +1148,7 @@ export function SettingsPanel({
           cancelLabel={t("settings.keepEditing")}
           confirmLabel={t("settings.discardAndClose")}
           onCancel={() => setConfirmClose(null)}
-          onConfirm={() => {
-            setConfirmClose(null);
-            dirtySectionsRef.current.clear();
-            requestExit(confirmClose);
-          }}
+          onConfirm={() => finishExit(confirmClose)}
         />
       )}
     </div>
