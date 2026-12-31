@@ -4,7 +4,9 @@
 .model-reasoning-trigger:disabled { opacity: .5; cursor: default; }
 .model-reasoning-trigger > svg { flex: none; }
 .model-reasoning-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
-.model-reasoning-level { flex: none; white-space: nowrap; }
+.model-reasoning-level { flex: none; max-width: min(10em, 42%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Size the slot to the widest localized/provider label, without measuring text on each click. */
+.model-reasoning-level::after { content: attr(data-labels); display: block; height: 0; white-space: pre; visibility: hidden; }
 .model-reasoning-trigger:focus-visible, .model-reasoning-card button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .model-reasoning-card {
   --wave-color: #516bfa;
@@ -38,6 +40,10 @@ html.dark .model-reasoning-card { --wave-color: #91a2ff; --wave-ink: #acbaff; }
 .model-reasoning-reset { width: 34px; height: 34px; margin-inline-end: -6px; padding: 0; flex: none; }
 .model-reasoning-reset:disabled { opacity: .42; cursor: default; }
 .model-reasoning-caption { border-top: 1px solid var(--border); justify-content: space-between; min-height: 44px; font-size: var(--ui-control); font-weight: 600; }
+.model-reasoning-mapping {
+  flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: end; color: var(--text-muted); font-size: var(--ui-caption); font-weight: 400;
+}
 .model-reasoning-caption button { padding: 6px; margin-inline-end: -6px; font-size: var(--ui-caption); font-weight: 400; }
 .model-reasoning-caption button[aria-expanded="true"] svg { transform: rotate(180deg); }
 .model-reasoning-choices { display: grid; gap: 7px; margin-bottom: 16px; }

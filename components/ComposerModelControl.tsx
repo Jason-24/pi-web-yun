@@ -72,6 +72,8 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
     return mapped != null && mapped !== level ? mapped : t(`chat.reasoningShort.${level}`);
   };
   const reasoningLabel = explicit ? label(explicit) : t("i18n.default");
+  const mapped = explicit && thinkingLevelMap?.[explicit];
+  const mappingHint = mapped != null && mapped !== explicit ? `${mapped} · ${explicit}` : null;
   const modelName = model ? (options.find(item => item.provider === model.provider && item.modelId === model.modelId)
     ?? allOptions?.find(item => item.provider === model.provider && item.modelId === model.modelId))?.name ?? model.modelId
     : options.length ? t("chat.selectModel") : t("chat.noModels");
@@ -171,10 +173,14 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
       title={modelSwitching ? t("chat.switchingModel") : !options.length && !model ? t("chat.noAvailableModels")
         : `${modelName}${onThinkingLevelChange ? ` · ${reasoningLabel}` : ""}`}
       onClick={() => { setPosition(null); setExpandedModel(null); setOpen(value => !value); }}>
-      {modelSwitching && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: "spin 0.8s linear infinite" }} aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /></svg>}
       <span className="model-reasoning-name">{modelName}</span>
-      {onThinkingLevelChange && <><span aria-hidden="true">·</span><span className="model-reasoning-level">{reasoningLabel}</span></>}
-      <UiIcon name="dropdown" size={12} className="chat-composer-caret" />
+      {onThinkingLevelChange && <>
+        <span aria-hidden="true">·</span>
+        <span className="model-reasoning-level" data-labels={[t("i18n.default"), ...steps.map(label)].join("\n")}>{reasoningLabel}</span>
+      </>}
+      {modelSwitching
+        ? <svg className="chat-composer-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: "spin 0.8s linear infinite" }} aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /></svg>
+        : <UiIcon name="dropdown" size={12} className="chat-composer-caret" />}
     </button>
     {open && createPortal(<div ref={panelRef} id={id} role="dialog" aria-label={t("chat.modelReasoning")}
       tabIndex={-1} className="model-reasoning-card composer-model-card" style={{ ...position, visibility: position ? "visible" : "hidden" }}
@@ -206,6 +212,7 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
       {onThinkingLevelChange && <>
         <div className="model-reasoning-caption">
           <span id={`${id}-levels`}>{t("chat.reasoningMenuTitle")}</span>
+          {mappingHint && <span className="model-reasoning-mapping" dir="auto" title={mappingHint}>{mappingHint}</span>}
           {steps.length > 4 && <button type="button" aria-expanded={expanded} aria-controls={`${id}-choices`}
             onClick={() => setExpandedModel(expanded ? null : modelKey)}>
             {expanded ? t("i18n.collapse") : t("chat.moreReasoningLevels")}
@@ -239,7 +246,6 @@ export function ComposerModelControl({ options, allOptions, onShowAll, model, is
             </button>;
           })}
         </div> : <p className="model-reasoning-hint">{t("chat.reasoningUnavailable")}</p>}
-        {explicit && thinkingLevelMap?.[explicit] != null && thinkingLevelMap[explicit] !== explicit && <p className="model-reasoning-hint">{thinkingLevelMap[explicit]} · {explicit}</p>}
         {isStreaming && <p className="model-reasoning-hint">{t("chat.reasoningNextRequest")}</p>}
         {onSetDefaultThinkingLevel && hasReasoning && <button type="button" role="switch" aria-checked={isSavedDefault}
           aria-label={t("chat.saveDefaultThinking")} aria-busy={savingDefault || undefined} aria-disabled={savingDefault || undefined} className="model-reasoning-saveDefault"

@@ -139,9 +139,22 @@ try {
   await choice("low").click();
   await expectLevel("low");
   assert.match(await trigger.textContent(), /quick/);
+  const reasoningLayout = () => page.evaluate(() => {
+    const selectors = [".model-reasoning-card", ".model-reasoning-choices", ".composer-model-trigger",
+      ".chat-composer-options", ".chat-composer-card", ".user-message-bubble"];
+    return selectors.map(selector => {
+      const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+      return [selector, x, y, width, height];
+    });
+  });
+  const mappedLayout = await reasoningLayout();
+  await choice("off").click();
+  await expectLevel("off");
+  assert.deepEqual(await reasoningLayout(), mappedLayout, "removing the mapping hint keeps the menu and chat in place");
   await choice("high").click();
   await expectLevel("high");
   assert.match(await trigger.textContent(), /turbo/);
+  assert.deepEqual(await reasoningLayout(), mappedLayout, "renamed levels share one stable slot in the composer");
   await chooseModel("Jfclaw-1.0");
   assert.deepEqual(await choices.allTextContents(), ["关闭", "低", "高", "最高"]);
   await choice("low").click();
