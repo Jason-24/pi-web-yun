@@ -9,6 +9,55 @@ import { openSettings, closeSettings } from "./settings.mjs";
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:30141";
 const artifacts = resolve("test-results/glass");
 mkdirSync(artifacts, { recursive: true });
+
+async function checkSelectedRow(page) {
+  const row = page.locator("#session-sidebar .session-tree-session.is-selected");
+  const fill = () => row.evaluate(el => getComputedStyle(el).backgroundImage);
+  const selected = await fill();
+  assert.match(selected, /gradient/);
+  await row.locator(".session-tree-more-action").click();
+  await page.getByRole("menuitem", { name: /^Rename/ }).click();
+  await row.getByRole("textbox").waitFor();
+  assert.equal(await fill(), "none");
+  assert.equal(await row.evaluate(el => getComputedStyle(el).boxShadow), "none");
+  await page.keyboard.press("Escape");
+  assert.equal(await fill(), selected);
+  await row.locator(".session-tree-more-action").click();
+  await page.getByRole("menuitem", { name: /^Delete…/ }).click();
+  const cancel = row.getByRole("button", { name: "Cancel", exact: true });
+  await cancel.waitFor();
+  assert.equal(await fill(), "none");
+  assert.match(await row.evaluate(el => getComputedStyle(el).boxShadow), /inset/, "the confirmation keeps its warning border");
+  await cancel.click();
+  assert.equal(await fill(), selected);
+}
+
+async function checkLooseleafContrast(page) {
+  const ratios = await page.locator(".workspace-main").evaluate(main => {
+    const style = getComputedStyle(main);
+    const ctx = document.createElement("canvas").getContext("2d");
+    const luminance = (...layers) => {
+      for (const color of layers) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, byte => {
+        const v = byte / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    // Test the full blue wash under the workspace, without relying on the
+    // lighter center of the radial gradient or a particular window size.
+    const background = luminance(style.getPropertyValue("--glass-depth"), style.backgroundColor);
+    return ["warning", "danger", "success"].map(name => {
+      const foreground = luminance(style.getPropertyValue("--" + name));
+      return [name, (background + 0.05) / (foreground + 0.05)];
+    });
+  });
+  for (const [name, ratio] of ratios) assert.ok(ratio >= 4.5, `${name} over blue glass: ${ratio.toFixed(2)}:1`);
+}
+
 const browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined });
 try {
   for (const width of [1120, 390, 320]) {
@@ -57,6 +106,7 @@ try {
     try {
       await page.goto(base + "/?session=" + session.id, { waitUntil: "domcontentloaded", timeout: 120000 });
       await input.fill("Draft");
+      await page.waitForFunction(() => !!window.idleAgentHolder);
       const original = await material();
       assert.equal(await hasGlass(), false);
       const general = await openSettings(page);
@@ -132,6 +182,7 @@ try {
       await capture("dark");
       if (width === 1120) {
         assert.equal(await sidebarFilter(), "none", "the docked sidebar needs no live blur");
+        await checkSelectedRow(page);
         const appearance = await openSettings(page);
         await page.locator(".workbench-home-button").hover();
         await peek.locator(".sidebar-brand").click();
@@ -148,23 +199,29 @@ try {
         await closeSettings(page);
         await page.waitForFunction(() => getComputedStyle(document.querySelector(".chat-content")).backgroundImage.includes("radial-gradient"));
         assert.equal(await hasGlass(), true);
+        await checkLooseleafContrast(page);
         const composer = page.locator(".chat-composer-card");
         const composerSurface = () => composer.evaluate(el => {
           const style = getComputedStyle(el);
+          const ctx = document.createElement("canvas").getContext("2d");
+          ctx.fillStyle = style.backgroundColor;
+          ctx.fillRect(0, 0, 1, 1);
           return {
             shadow: style.boxShadow,
-            backgroundColor: style.backgroundColor,
+            alpha: ctx.getImageData(0, 0, 1, 1).data[3],
           };
         });
         assert.match(await composer.evaluate(el => getComputedStyle(el).backgroundImage), /gradient/);
         await input.blur();
         const blurred = await composerSurface();
         assert.ok(blurred.shadow.includes("inset") && blurred.shadow.includes("2px 2px 0px"), "the notebook outline keeps the glass rim");
-        assert.notEqual(blurred.backgroundColor, "rgb(255, 253, 246)", "the notebook composer stays translucent");
+        assert.ok(blurred.alpha > 0 && blurred.alpha < 255, "the notebook composer stays translucent");
         await input.focus();
         const focused = await composerSurface();
+        assert.notEqual(focused.shadow, blurred.shadow, "focus changes the notebook outline");
         assert.ok(focused.shadow.includes("inset") && focused.shadow.includes("2px 2px 0px"), "the focus outline keeps the glass rim");
         await capture("looseleaf");
+        await checkSelectedRow(page);
         await openSettings(page);
         const selection = appearance.locator('.settings-section-tab[aria-current="page"]');
         const selectionFill = () => selection.evaluate(el => getComputedStyle(el).backgroundImage);

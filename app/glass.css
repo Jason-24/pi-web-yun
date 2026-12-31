@@ -30,6 +30,9 @@
       --glass-light: #ffc95d;
       --glass-depth: #78acff;
       --glass-frost: color-mix(in srgb, var(--bg) 40%, transparent);
+      --glass-warning: color-mix(in srgb, var(--text) 30%, var(--warning));
+      --glass-danger: color-mix(in srgb, var(--text) 30%, var(--danger));
+      --glass-success: color-mix(in srgb, var(--text) 30%, var(--success));
       --glass-shadow: rgb(39 65 107 / .24);
       --glass-sheen:
         linear-gradient(117deg, rgb(255 255 255 / .56), transparent 26%, rgb(255 255 255 / .35) 36%, transparent 37%),
@@ -81,7 +84,11 @@
       --workspace-shadow: var(--glass-rim), 2px 3px 0 var(--text);
     }
     html[data-glass][data-theme="looseleaf"] .workspace-main {
-      background: radial-gradient(ellipse 85% 60% at 50% 40%, var(--bg), transparent);
+      /* Status text can extend over the blue edge, including on top of a paper dot. */
+      background: radial-gradient(ellipse 85% 60% at 50% 40%, var(--bg), transparent), var(--glass-frost);
+      --warning: var(--glass-warning);
+      --danger: var(--glass-danger);
+      --success: var(--glass-success);
     }
     html[data-glass][data-theme="looseleaf"] .workspace-shell .chat-content { background: var(--paper-dots); }
 
